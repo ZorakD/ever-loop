@@ -7,9 +7,9 @@ import { useOffice } from "./context.ts";
 /** What is on someone's computer: the pictures they look at, the files they write, the commands they run. */
 
 const TABS = [
-  { kind: "picture", label: "Pictures" },
-  { kind: "file", label: "Files" },
-  { kind: "command", label: "Commands" },
+  { kind: "picture", label: "Imágenes" },
+  { kind: "file", label: "Archivos" },
+  { kind: "command", label: "Comandos" },
   { kind: "web", label: "Web" },
 ] as const;
 type Tab = "now" | ScreenItem["kind"];
@@ -24,7 +24,7 @@ export function ScreenView({ name }: { name: string }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [all, setAll] = useState(false);
   const items = stage.screenOf(name);
-  if (!items.length) return <p>There is nothing on this screen yet. Pictures, files and commands show up here as {name} works.</p>;
+  if (!items.length) return <p>Todavía no hay nada en esta pantalla. Aquí irán apareciendo archivos, búsquedas e imágenes mientras {name} trabaja.</p>;
 
   const of = (kind: ScreenItem["kind"]) => items.filter((i) => i.kind === kind);
   const tabs = TABS.filter(({ kind }) => of(kind).length);
@@ -39,7 +39,7 @@ export function ScreenView({ name }: { name: string }) {
       {tabs.length > 1 && (
         <div className="tabs" role="group" aria-label="What to show">
           <button type="button" aria-pressed={open === "now"} onClick={() => choose("now")}>
-            Latest
+            Lo más reciente
           </button>
           {tabs.map(({ kind, label }) => (
             <button type="button" key={kind} aria-pressed={open === kind} onClick={() => choose(kind)}>

@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#171412" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>EverLoop Ideas</title>
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #171412;
+      --card: #221e1b;
+      --field: #2b2622;
+      --line: rgba(255, 245, 232, 0.1);
+      --ink: #f6f1ea;
+      --soft: #a79c91;
+      --oiga: #e08a3c;
+      --zorak: #4ca3b5;
+      --ok: #5aa87c;
+      --bad: #d96b6b;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0;
+      min-height: 100dvh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    main {
+      max-width: 540px;
+      margin: 0 auto;
+      padding: max(18px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom));
+      display: grid;
+      gap: 14px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand img { width: 32px; height: 32px; border-radius: 9px; }
+    .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+    .brand small { display: block; font-size: 11.5px; color: var(--soft); }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      font-size: 12px;
+      color: var(--soft);
+    }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+    .status-pill[data-state="offline"] .dot { background: var(--oiga); }
+    .status-pill[data-state="syncing"] .dot { background: var(--zorak); }
+    .status-pill[data-state="setup"] .dot { background: var(--bad); }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 18px;
+      padding: 14px;
+      display: grid;
+      gap: 12px;
+    }
+    textarea, input {
+      width: 100%;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--field);
+      color: var(--ink);
+      font: inherit;
+      padding: 13px 14px;
+      outline: none;
+    }
+    textarea:focus, input:focus { border-color: var(--oiga); }
+    #ideaInput {
+      font-size: 17px;
+      line-height: 1.4;
+      min-height: 92px;
+      resize: none;
+    }
+    #noteInput { font-size: 14px; }
+
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .chip {
+      border: 1px solid var(--line);
+      background: transparent;
+      color: var(--soft);
+      border-radius: 999px;
+      padding: 7px 12px;
+      font: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip[aria-pressed="true"] { background: var(--ink); color: #161310; border-color: transparent; }
+    .chip[data-ch="oiga-esto"][aria-pressed="true"] { background: var(--oiga); color: #161310; }
+    .chip[data-ch="zorak-d"][aria-pressed="true"] { background: var(--zorak); color: #0e161a; }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+    }
+    .btn {
+      border: 0;
+      border-radius: 14px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+      padding: 13px 16px;
+      transition: transform 0.1s ease, opacity 0.15s ease;
+    }
+    .btn:active { transform: scale(0.98); }
+    .btn-primary {
+      flex: 1;
+      background: var(--oiga);
+      color: #161310;
+      font-size: 15.5px;
+    }
+    .btn-primary:disabled { opacity: 0.4; cursor: default; }
+    .btn-ghost {
+      background: var(--field);
+      color: var(--ink);
+      font-size: 13.5px;
+      padding: 10px 13px;
+    }
+    .install-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: rgba(76, 163, 181, 0.14);
+      border: 1px solid rgba(76, 163, 181, 0.35);
+      border-radius: 14px;
+      padding: 10px 12px;
+      font-size: 13px;
+    }
+    .install-bar button {
+      flex: none;
+      background: var(--zorak);
+      color: #0e161a;
+      border: 0;
+      border-radius: 10px;
+      padding: 8px 12px;
+      font: inherit;
+      font-weight: 650;
+      cursor: pointer;
+    }
+
+    .toast {
+      min-height: 20px;
+      font-size: 13px;
+      color: var(--ok);
+      text-align: center;
+    }
+    .toast[data-warn="true"] { color: var(--oiga); }
+    .toast[data-err="true"] { color: var(--bad); }
+
+    .list-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--soft);
+    }
+    ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+    li.item {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 11px 13px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    li.item b { display: block; font-size: 14.5px; line-height: 1.35; }
+    li.item small { display: block; margin-top: 3px; font-size: 12px; color: var(--soft); }
+    .badge {
+      flex: none;
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      background: rgba(224, 138, 60, 0.18);
+      color: #f3b26d;
+      font-weight: 600;
+    }
+    .badge.done { background: rgba(90, 168, 124, 0.18); color: #8ad3a8; }
+
+    details.setup {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 12px 14px;
+      font-size: 13.5px;
+      color: var(--soft);
+    }
+    details.setup summary { cursor: pointer; font-weight: 600; color: var(--ink); }
+    details.setup .setup-body { margin-top: 10px; display: grid; gap: 9px; }
+    details.setup p { margin: 0; line-height: 1.45; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand">
+        <img src="/icon.svg" alt="" />
+        <div>
+          <h1>EverLoop Ideas</h1>
+          <small>Oiga esto &amp; ZorakD · Offline-first</small>
+        </div>
+      </div>
+      <button type="button" id="statusPill" class="status-pill" data-state="ready" title="Toca para sincronizar ahora">
+        <span class="dot"></span>
+        <span id="statusText">Listo</span>
+      </button>
+    </header>
+
+    <div id="installBar" class="install-bar hidden">
+      <span>Instala <b>EverLoop Ideas</b> como app en tu pantalla principal (funciona sin señal).</span>
+      <button type="button" id="installBtn">Instalar app</button>
+    </div>
+
+    <form id="captureForm" class="card">
+      <textarea
+        id="ideaInput"
+        placeholder="¿Qué se te ocurrió? Escribe y dale Enter..."
+        autocomplete="off"
+        autocapitalize="sentences"
+        enterkeyhint="done"
+        autofocus
+      ></textarea>
+
+      <input id="noteInput" type="text" placeholder="Nota opcional (enfoque / detalle)..." autocomplete="off" />
+
+      <div class="chips" role="group" aria-label="Canal opcional">
+        <button type="button" class="chip" data-ch="" aria-pressed="true">Por definir</button>
+        <button type="button" class="chip" data-ch="oiga-esto" aria-pressed="false">Oiga esto</button>
+        <button type="button" class="chip" data-ch="zorak-d" aria-pressed="false">ZorakD</button>
+        <button type="button" class="chip" data-ch="ambos" aria-pressed="false">Ambos</button>
+      </div>
+
+      <div class="actions">
+        <button type="submit" id="saveBtn" class="btn btn-primary" disabled>Guardar idea</button>
+      </div>
+    </form>
+
+    <div id="toast" class="toast" aria-live="polite"></div>
+
+    <section id="queueSection" class="hidden">
+      <div class="list-head">
+        <span id="queueTitle">En cola</span>
+        <button type="button" id="syncNowBtn" class="btn btn-ghost">Subir ahora</button>
+      </div>
+      <ul id="queueList" style="margin-top:8px"></ul>
+    </section>
+
+    <section id="recentSection" class="hidden">
+      <div class="list-head">
+        <span>Últimas enviadas al PC</span>
+      </div>
+      <ul id="recentList" style="margin-top:8px"></ul>
+    </section>
+
+    <details id="setupBox" class="setup">
+      <summary id="setupSummary">Conectar con tu PC (configuración de 1 vez)</summary>
+      <div class="setup-body">
+        <p>Pega una sola vez tu <b>Token de GitHub</b> (<code>EVERLOOP_GITHUB_TOKEN</code>). Se guarda solo en tu celular y permite subir tus ideas automáticamente a tu repo privado <code>ZorakD/ever-loop-results</code> apenas haya señal.</p>
+        <input id="tokenInput" type="password" placeholder="github_pat_..." autocomplete="off" />
+        <div class="actions">
+          <button type="button" id="saveTokenBtn" class="btn btn-primary">Guardar conexión</button>
+          <button type="button" id="clearTokenBtn" class="btn btn-ghost">Borrar</button>
+        </div>
+      </div>
+    </details>
+  </main>
+
+  <script>
+    const REPO = "ZorakD/ever-loop-results";
+    const BRANCH = "main";
+    const FILE_PATH = "inbox-ideas.md";
+    const KEY_TOKEN = "everloop_gh_token_v1";
+    const KEY_QUEUE = "everloop_queue_v1";
+    const KEY_RECENT = "everloop_recent_v1";
+
+    const DEFAULT_TEMPLATE = `# Bandeja rápida desde el celular\n\nEscribe una idea por línea debajo de \`## Nuevas ideas\`.\n\n## Nuevas ideas\n\n`;
+
+    const $ = (id) => document.getElementById(id);
+    const ideaInput = $("ideaInput");
+    const noteInput = $("noteInput");
+    const saveBtn = $("saveBtn");
+    const toast = $("toast");
+    const statusPill = $("statusPill");
+    const statusText = $("statusText");
+    const queueSection = $("queueSection");
+    const queueTitle = $("queueTitle");
+    const queueList = $("queueList");
+    const recentSection = $("recentSection");
+    const recentList = $("recentList");
+    const setupBox = $("setupBox");
+    const setupSummary = $("setupSummary");
+    const tokenInput = $("tokenInput");
+
+    let selectedChannel = "";
+    let syncing = false;
+    let deferredInstall = null;
+
+    const installBar = $("installBar");
+    const installBtn = $("installBtn");
+
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      deferredInstall = e;
+      installBar.classList.remove("hidden");
+    });
+    window.addEventListener("appinstalled", () => {
+      deferredInstall = null;
+      installBar.classList.add("hidden");
+      flash("App instalada en tu pantalla principal ✓");
+    });
+    installBtn.addEventListener("click", async () => {
+      if (!deferredInstall) return;
+      deferredInstall.prompt();
+      await deferredInstall.userChoice.catch(() => {});
+      deferredInstall = null;
+      installBar.classList.add("hidden");
+    });
+
+    // Permite configurar el token en 1 toque via hash privado (#token=...) y limpia la URL al instante.
+    if (location.hash.startsWith("#token=")) {
+      const tok = decodeURIComponent(location.hash.slice(7)).trim();
+      if (tok) localStorage.setItem(KEY_TOKEN, tok);
+      history.replaceState(null, "", location.pathname);
+    }
+
+    const getToken = () => (localStorage.getItem(KEY_TOKEN) || "").trim();
+    const readJson = (k, fallback) => {
+      try { return JSON.parse(localStorage.getItem(k) || "") || fallback; } catch { return fallback; }
+    };
+    const saveQueue = (q) => localStorage.setItem(KEY_QUEUE, JSON.stringify(q));
+    const saveRecent = (r) => localStorage.setItem(KEY_RECENT, JSON.stringify(r.slice(0, 12)));
+
+    function flash(msg, kind = "ok") {
+      toast.textContent = msg;
+      toast.dataset.warn = String(kind === "warn");
+      toast.dataset.err = String(kind === "err");
+      clearTimeout(flash._t);
+      flash._t = setTimeout(() => { toast.textContent = ""; }, 4200);
+    }
+
+    function updateStatus() {
+      const token = getToken();
+      const q = readJson(KEY_QUEUE, []);
+      if (syncing) {
+        statusPill.dataset.state = "syncing";
+        statusText.textContent = "Subiendo...";
+      } else if (!token) {
+        statusPill.dataset.state = "setup";
+        statusText.textContent = q.length ? `Sin conectar (${q.length})` : "Falta conectar";
+        setupBox.open = true;
+      } else if (!navigator.onLine) {
+        statusPill.dataset.state = "offline";
+        statusText.textContent = q.length ? `Offline · ${q.length} en cola` : "Sin señal (guarda local)";
+      } else if (q.length) {
+        statusPill.dataset.state = "offline";
+        statusText.textContent = `${q.length} pendiente${q.length === 1 ? "" : "s"}`;
+      } else {
+        statusPill.dataset.state = "ready";
+        statusText.textContent = "Conectado";
+      }
+      setupSummary.textContent = token ? "Conexión con tu PC (activa ✓)" : "Conectar con tu PC (configuración de 1 vez)";
+    }
+
+    function renderLists() {
+      const q = readJson(KEY_QUEUE, []);
+      const r = readJson(KEY_RECENT, []);
+
+      queueSection.classList.toggle("hidden", q.length === 0);
+      queueTitle.textContent = `En cola (${q.length})`;
+      queueList.innerHTML = "";
+      for (const item of q) {
+        const li = document.createElement("li");
+        li.className = "item";
+        li.innerHTML = `<div><b></b><small></small></div><span class="badge">En cola</span>`;
+        li.querySelector("b").textContent = item.title;
+        const meta = [item.channel || "Por definir", item.note].filter(Boolean).join(" · ");
+        li.querySelector("small").textContent = meta;
+        queueList.appendChild(li);
+      }
+
+      recentSection.classList.toggle("hidden", r.length === 0);
+      recentList.innerHTML = "";
+      for (const item of r.slice(0, 6)) {
+        const li = document.createElement("li");
+        li.className = "item";
+        li.innerHTML = `<div><b></b><small></small></div><span class="badge done">Enviada ✓</span>`;
+        li.querySelector("b").textContent = item.title;
+        li.querySelector("small").textContent = item.channel || "Por definir";
+        recentList.appendChild(li);
+      }
+      updateStatus();
+    }
+
+    function toBase64Utf8(str) {
+      const bytes = new TextEncoder().encode(str);
+      let bin = "";
+      for (const b of bytes) bin += String.fromCharCode(b);
+      return btoa(bin);
+    }
+
+    function fromBase64Utf8(b64) {
+      const bin = atob(b64.replace(/\n/g, ""));
+      const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    }
+
+    function formatBullet(item) {
+      const prefix = item.channel ? `[${item.channel}] ` : "";
+      const note = item.note ? ` :: ${item.note}` : "";
+      return `- ${prefix}${item.title}${note}`;
+    }
+
+    async function pushQueue(attempt = 0) {
+      if (syncing) return;
+      const token = getToken();
+      const q = readJson(KEY_QUEUE, []);
+      if (!token || !q.length || !navigator.onLine) {
+        updateStatus();
+        return;
+      }
+
+      syncing = true;
+      updateStatus();
+      const apiUrl = `https://api.github.com/repos/${REPO}/contents/${FILE_PATH}`;
+      const headers = { authorization: `Bearer ${token}`, accept: "application/vnd.github+json" };
+
+      try {
+        const getRes = await fetch(`${apiUrl}?ref=${encodeURIComponent(BRANCH)}`, { headers, cache: "no-store" });
+        let sha = undefined;
+        let current = DEFAULT_TEMPLATE;
+        if (getRes.status === 200) {
+          const data = await getRes.json();
+          sha = data.sha;
+          current = fromBase64Utf8(data.content || "");
+        } else if (getRes.status !== 404) {
+          throw new Error(`GitHub respondió ${getRes.status}`);
+        }
+
+        if (!/^##\s+Nuevas ideas/im.test(current)) {
+          current = `${current.trimEnd()}\n\n## Nuevas ideas\n\n`;
+        }
+        const bullets = q.map(formatBullet).join("\n");
+        const updated = `${current.trimEnd()}\n${bullets}\n`;
+
+        const putRes = await fetch(apiUrl, {
+          method: "PUT",
+          headers: { ...headers, "content-type": "application/json" },
+          body: JSON.stringify({
+            message: `Capture ${q.length} idea(s) from mobile`,
+            branch: BRANCH,
+            ...(sha ? { sha } : {}),
+            content: toBase64Utf8(updated),
+          }),
+        });
+
+        if (putRes.status === 409 && attempt < 2) {
+          syncing = false;
+          return pushQueue(attempt + 1);
+        }
+        if (!putRes.ok) throw new Error(`Error ${putRes.status} al guardar en GitHub`);
+
+        // Remueve solo las ideas que acabamos de subir (respeta las nuevas que entren durante el envío).
+        const sentIds = new Set(q.map((x) => x.id));
+        const remaining = readJson(KEY_QUEUE, []).filter((x) => !sentIds.has(x.id));
+        saveQueue(remaining);
+        const recent = [...q.reverse(), ...readJson(KEY_RECENT, [])];
+        saveRecent(recent);
+        flash(`Listo: ${q.length} idea${q.length === 1 ? "" : "s"} sincronizada${q.length === 1 ? "" : "s"} con tu PC ✓`);
+      } catch (err) {
+        flash(err.message || "Sin señal: quedó en cola local", "warn");
+      } finally {
+        syncing = false;
+        renderLists();
+      }
+    }
+
+    function addIdea() {
+      const title = ideaInput.value.replace(/\s+/g, " ").trim();
+      if (title.length < 2) return;
+      const note = noteInput.value.replace(/\s+/g, " ").trim();
+      const q = readJson(KEY_QUEUE, []);
+      q.push({ id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`, title, note, channel: selectedChannel, at: new Date().toISOString() });
+      saveQueue(q);
+
+      ideaInput.value = "";
+      noteInput.value = "";
+      saveBtn.disabled = true;
+      ideaInput.focus();
+
+      if (!getToken()) flash("Guardada en el celular. Conecta tu token abajo para subirla al PC.", "warn");
+      else if (!navigator.onLine) flash("Guardada sin señal · se subirá sola al volver internet.", "warn");
+      else flash("Guardada · subiendo...");
+
+      renderLists();
+      void pushQueue();
+    }
+
+    ideaInput.addEventListener("input", () => {
+      saveBtn.disabled = ideaInput.value.trim().length < 2;
+    });
+    ideaInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        addIdea();
+      }
+    });
+    $("captureForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      addIdea();
+    });
+
+    document.querySelectorAll(".chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        selectedChannel = btn.dataset.ch || "";
+        document.querySelectorAll(".chip").forEach((b) => b.setAttribute("aria-pressed", String(b === btn)));
+        ideaInput.focus();
+      });
+    });
+
+    $("syncNowBtn").addEventListener("click", () => void pushQueue());
+    statusPill.addEventListener("click", () => void pushQueue());
+
+    $("saveTokenBtn").addEventListener("click", () => {
+      const val = tokenInput.value.trim();
+      if (!val) return;
+      localStorage.setItem(KEY_TOKEN, val);
+      tokenInput.value = "";
+      setupBox.open = false;
+      flash("Conexión guardada ✓");
+      renderLists();
+      void pushQueue();
+    });
+
+    $("clearTokenBtn").addEventListener("click", () => {
+      localStorage.removeItem(KEY_TOKEN);
+      tokenInput.value = "";
+      flash("Conexión borrada", "warn");
+      renderLists();
+    });
+
+    window.addEventListener("online", () => void pushQueue());
+    window.addEventListener("offline", updateStatus);
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        ideaInput.focus();
+        void pushQueue();
+      }
+    });
+
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    renderLists();
+    if (getToken() && navigator.onLine) void pushQueue();
+  </script>
+</body>
+</html>

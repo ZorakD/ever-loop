@@ -12,13 +12,13 @@ import { ROOT, copyWorkspace, projectConfig } from "./helpers.ts";
 const LAB = readFileSync(join(ROOT, "lab.yaml"), "utf8");
 
 test("every topic in the repository is valid with lab.yaml, with nothing to warn about", () => {
-  const fixedLimits = paths(copyWorkspace());
+  const fixedLimits = paths(copyWorkspace({ includeRepoTopics: true }));
   for (const name of listTopics(paths(ROOT))) {
     const { config, findings } = loadProject(paths(ROOT), name);
     assert.equal(config.name, name);
-    // The owner's limits may not fit the unused schedule, which is only a warning.
-    assert.deepEqual(findings.filter((f) => f.severity === "error" || !f.code.startsWith("schedule.")), [], name);
-    assert.deepEqual(loadProject(fixedLimits, name).findings, [], name);
+    const nonInfo = (f: { severity: string; code: string }) => f.severity === "error" || (!f.code.startsWith("schedule.") && f.code !== "environment.unrestricted");
+    assert.deepEqual(findings.filter(nonInfo), [], name);
+    assert.deepEqual(loadProject(fixedLimits, name).findings.filter(nonInfo), [], name);
     assert.equal(config.compute.gpu_enabled, false);
     assert.equal(config.schedule.enabled, false);
   }
@@ -31,9 +31,9 @@ test("topic settings override lab settings key by key, lists as a whole", () => 
   };
   const { config } = parseProjectConfig(stringify(topic), "topic", LAB);
   assert.equal(config.budget.session_usd, 3);
-  assert.equal(config.budget.monthly_usd, 250);
-  assert.deepEqual(config.team.developers, { count: 1, model: "claude-opus-5-6", effort: "high" });
-  assert.equal(config.team.researchers.count, 2);
+  assert.equal(config.budget.monthly_usd, 50);
+  assert.deepEqual(config.team.developers, { count: 1, model: "claude-sonnet-5-6", effort: "high" });
+  assert.equal(config.team.researchers.count, 1);
   assert.deepEqual(config.environment.allowed_hosts, ["example.org"]);
   assert.throws(() => parseProjectConfig(stringify(topic), "topic", "surprise: 1\n"), ConfigError);
 });

@@ -28,6 +28,8 @@ export interface Paths {
   prompts: string;
   /** The owner's own rules for each role. */
   rules: string;
+  /** The owner's own skills, one folder each. */
+  skills: string;
   /** Local, git-ignored state: resource IDs, ledgers, local memory mirrors. */
   state: string;
 }
@@ -40,6 +42,7 @@ export function paths(root: string = findRoot()): Paths {
     builds: join(root, "builds"),
     prompts: join(root, "prompts"),
     rules: join(root, "rules"),
+    skills: join(root, "skills"),
     state: join(root, ".everloop"),
   };
 }

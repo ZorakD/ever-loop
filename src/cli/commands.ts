@@ -63,22 +63,44 @@ function client(): Anthropic {
   return cachedClient;
 }
 
+/** Drop the cached SDK client after credentials change. */
+export function resetClient(): void {
+  cachedClient = null;
+}
+
 const fromFile = new Set<string>();
 
+export function isEnvFromFile(key: string): boolean {
+  return fromFile.has(key);
+}
+
+const isAllowedEnvKey = (key: string): boolean => key === "ANTHROPIC_API_KEY" || key.startsWith("EVERLOOP_");
+
 /**
- * Read EVERLOOP_* settings from the git-ignored .env file. Variables already
- * set in the shell win. Other names are ignored on purpose: an empty
- * ANTHROPIC_API_KEY copied from .env.example would hide an `ant` sign-in.
- * It can be read again later: what came from the file follows the file.
+ * Read EVERLOOP_* settings and a non-empty ANTHROPIC_API_KEY from the
+ * git-ignored .env file. Variables already set in the shell win. Empty values
+ * and other names are ignored on purpose: an empty ANTHROPIC_API_KEY copied
+ * from .env.example must not hide an `ant` sign-in. It can be read again later:
+ * what came from the file follows the file.
  */
 export function loadEnvFile(root: string): void {
   const file = join(root, ".env");
-  if (!existsSync(file)) return;
-  for (const [key, value] of Object.entries(parseEnv(readFileSync(file, "utf8")))) {
-    if (!key.startsWith("EVERLOOP_") || !value || (process.env[key] && !fromFile.has(key))) continue;
+  const parsed = existsSync(file) ? parseEnv(readFileSync(file, "utf8")) : {};
+  let anthropicChanged = false;
+  for (const key of [...fromFile]) {
+    if (!parsed[key]) {
+      delete process.env[key];
+      fromFile.delete(key);
+      if (key === "ANTHROPIC_API_KEY") anthropicChanged = true;
+    }
+  }
+  for (const [key, value] of Object.entries(parsed)) {
+    if (!isAllowedEnvKey(key) || !value || (process.env[key] && !fromFile.has(key))) continue;
+    if (key === "ANTHROPIC_API_KEY" && process.env[key] !== value) anthropicChanged = true;
     process.env[key] = value;
     fromFile.add(key);
   }
+  if (anthropicChanged) resetClient();
 }
 
 export function requireTopic(name: string, paths: Paths): LoadedProject {
@@ -176,11 +198,23 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
   } catch {
     checks.push([false, "tar not found (needed to package the experiment harness)"]);
   }
+  const names = ctx.args[0] ? [ctx.args[0]] : listProjects(ctx.paths);
+  const needsPython = names.some((n) => {
+    try {
+      return Boolean(loadProject(ctx.paths, n).config.harness);
+    } catch {
+      return false;
+    }
+  });
   const py = findPython(ctx.paths);
   if (py) {
     const r = spawnSync(py, ["-c", "import sys, numpy; print(sys.version.split()[0], numpy.__version__)"], { encoding: "utf8" });
     checks.push(r.status === 0 ? [true, `Python ${r.stdout.trim().replace(" ", " with numpy ")} (${py})`] : ["warn", `${py} found but numpy is missing (run: npm run setup:python)`]);
-  } else checks.push(["warn", "Python 3.10+ not found (only needed for the offline demo and harness tests)"]);
+  } else if (needsPython) {
+    checks.push(["warn", "Python 3.10+ not found (only needed for the offline demo and harness tests)"]);
+  } else {
+    checks.push([true, "Python no es necesario para este canal"]);
+  }
 
   const cred = credentialHint();
   if (cred === "none found") checks.push(["warn", "no Anthropic credentials found (run: ant auth login); offline demo still works"]);
@@ -198,7 +232,6 @@ export async function cmdDoctor(ctx: Ctx): Promise<void> {
 
   if (vercel.ok === null) out(`  ${mark.info()} ${vercel.message}`);
 
-  const names = ctx.args[0] ? [ctx.args[0]] : listProjects(ctx.paths);
   const checkedRepos = new Map<string, Awaited<ReturnType<typeof checkResultsRepository>>>();
   for (const name of names) {
     out();

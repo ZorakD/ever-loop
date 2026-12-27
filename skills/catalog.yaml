@@ -1,0 +1,202 @@
+# Whose skills these are, and what they give an agent. `what` is for the owner; agents see the
+# description in each SKILL.md. The order here is the order in the lists.
+
+copywriting:
+  title: Copywriting (escritura persuasiva)
+  group: writing
+  what: Textos específicos, honestos y con gancho que jamás suenan a IA genérica.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/copywriting
+  license: MIT
+
+copy-editing:
+  title: Edición y pulido de guion
+  group: writing
+  what: Limpia grasa narrativa en varias pasadas conservando intacta tu voz personal.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/copy-editing
+  license: MIT
+
+content-strategy:
+  title: Estrategia de contenido
+  group: writing
+  what: Convierte tus metas en pilares temáticos, prioridades y calendario editorial.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/content-strategy
+  license: MIT
+
+social:
+  title: Redes sociales y formato corto
+  group: writing
+  what: Ganchos, ritmo ágil y guiones nativos pensados para Instagram Reels y TikTok.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/social
+  license: MIT
+
+customer-research:
+  title: Investigación de audiencia
+  group: writing
+  what: Detecta qué conversa, pregunta y siente de verdad la gente sobre un tema.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/customer-research
+  license: MIT
+
+emails:
+  title: Secuencias de correo / newsletter
+  group: writing
+  what: Secuencias de correos con asuntos, ritmo y narrativa coherente.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/emails
+  license: MIT
+
+seo-audit:
+  title: Auditoría SEO
+  group: writing
+  what: Diagnostica posicionamiento en buscadores y prioriza mejoras concretas.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/seo-audit
+  license: MIT
+
+ai-seo:
+  title: Búsqueda y descubrimiento en IA
+  group: writing
+  what: Optimiza contenido para ser citado y encontrado en motores de búsqueda e IAs.
+  by: Corey Haines
+  url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/ai-seo
+  license: MIT
+
+scientific-critical-thinking:
+  title: Lectura crítica y verificación
+  group: research
+  what: Evalúa si la evidencia real sostiene una afirmación (antídoto contra mitos y humo).
+  by: K-Dense
+  url: https://github.com/K-Dense-AI/scientific-agent-skills/tree/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/scientific-critical-thinking
+  license: MIT
+
+experimental-design:
+  title: Diseño de experimentos
+  group: research
+  what: "Planea pruebas justas con controles, repeticiones y criterios claros."
+  by: K-Dense
+  url: https://github.com/K-Dense-AI/scientific-agent-skills/tree/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/experimental-design
+  license: MIT
+
+statistical-analysis:
+  title: Análisis estadístico
+  group: research
+  what: Interpreta cifras y estudios sin exagerar ni distorsionar conclusiones.
+  by: K-Dense
+  url: https://github.com/K-Dense-AI/scientific-agent-skills/tree/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/statistical-analysis
+  license: MIT
+
+scientific-visualization:
+  title: Gráficos y visualización de datos
+  group: research
+  what: Gráficas claras, honestas y fáciles de entender en pantalla.
+  by: K-Dense
+  url: https://github.com/K-Dense-AI/scientific-agent-skills/tree/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/scientific-visualization
+  license: MIT
+
+design-taste-frontend:
+  title: Criterio visual (Taste)
+  group: design
+  what: "Cuida composición, jerarquía visual y evita la estética genérica de IA."
+  by: Leonxlnx
+  url: https://github.com/Leonxlnx/taste-skill/tree/12af471f627f866411b4bd785b19646d3672784c/skills/taste-skill
+  license: MIT
+
+ui-ux-pro-max:
+  title: UI/UX Pro Max
+  group: design
+  what: "Biblioteca de paletas, pares tipográficos y reglas de usabilidad."
+  by: Next Level Builder
+  url: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/tree/ff766afaf358fc23462bc1c59a0a94839bfcdee4/.claude/skills/ui-ux-pro-max
+  license: MIT
+
+frontend-design:
+  title: Diseño visual con identidad
+  group: design
+  what: Empuja hacia una estética propia en lugar de plantillas repetidas.
+  by: Anthropic
+  url: https://github.com/anthropics/skills/tree/719bc4d770751e89b8937629f83a2f87bcdef070/skills/frontend-design
+  license: Apache-2.0
+
+emil-design-eng:
+  title: Micro-interacciones y ritmo visual
+  group: design
+  what: "Detalles de acabado: timing, transiciones y respuesta táctil."
+  by: Emil Kowalski
+  url: https://github.com/emilkowalski/skills/tree/82d613b20ae1ef6e8c1951232d8f8edabf784f95/skills/emil-design-eng
+  license: MIT
+
+apple-design:
+  title: Estética fluida (estilo Apple)
+  group: design
+  what: Profundidad, tipografía limpia y movimiento natural.
+  by: Emil Kowalski
+  url: https://github.com/emilkowalski/skills/tree/82d613b20ae1ef6e8c1951232d8f8edabf784f95/skills/apple-design
+  license: MIT
+
+vercel-react-best-practices:
+  title: Buenas prácticas React / Next.js
+  group: code
+  what: Reglas de rendimiento para aplicaciones web (solo para builds técnicos).
+  by: Vercel
+  url: https://github.com/vercel-labs/agent-skills/tree/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/react-best-practices
+  license: MIT
+
+systematic-debugging:
+  title: Depuración sistemática
+  group: code
+  what: Encuentra la causa raíz de un fallo antes de tocar código.
+  by: Jesse Vincent
+  url: https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195/skills/systematic-debugging
+  license: MIT
+
+test-driven-development:
+  title: Desarrollo guiado por pruebas (TDD)
+  group: code
+  what: Escribe primero la prueba y luego la lógica (solo para código).
+  by: Jesse Vincent
+  url: https://github.com/obra/superpowers/tree/522986dabe61efd8bee711a6ffe30df679cf6195/skills/test-driven-development
+  license: MIT
+
+security-and-hardening:
+  title: Seguridad de aplicaciones
+  group: code
+  what: Formularios, sesiones, secretos y dependencias seguras.
+  by: Addy Osmani
+  url: https://github.com/addyosmani/agent-skills/tree/702dac3bb2282d8c88c003acb15070e21331cd08/skills/security-and-hardening
+  license: MIT
+
+performance-optimization:
+  title: Optimización de rendimiento
+  group: code
+  what: Mide cuellos de botella reales y comprueba la mejora con datos.
+  by: Addy Osmani
+  url: https://github.com/addyosmani/agent-skills/tree/702dac3bb2282d8c88c003acb15070e21331cd08/skills/performance-optimization
+  license: MIT
+
+break-ui:
+  title: Pruebas extremas de interfaz
+  group: testing
+  what: Prueba casos borde reales (listas vacías, textos largos) para ver qué falla.
+  by: Emil Kowalski
+  url: https://github.com/emilkowalski/skills/tree/82d613b20ae1ef6e8c1951232d8f8edabf784f95/skills/break-ui
+  license: MIT
+
+web-design-guidelines:
+  title: Guía de interfaz web
+  group: testing
+  what: Revisa foco, formularios, movimiento y legibilidad.
+  by: Vercel
+  url: https://github.com/vercel-labs/agent-skills/tree/18e8440f8e9eebe072fe1617bf19af957e942a97/skills/web-design-guidelines
+  license: MIT
+
+accessibility-engineering:
+  title: Accesibilidad y contraste
+  group: testing
+  what: Verifica teclado, contraste WCAG AA y lectura clara.
+  by: Addy Osmani
+  url: https://github.com/addyosmani/agent-skills/tree/702dac3bb2282d8c88c003acb15070e21331cd08/skills/accessibility-engineering
+  license: MIT

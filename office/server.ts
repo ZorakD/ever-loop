@@ -1,9 +1,13 @@
+process.env.NEXT_TELEMETRY_DISABLED ??= "1";
+
 import { createServer } from "node:http";
 import next from "next";
 import { createClient } from "../src/anthropic/client.ts";
 import { loadEnvFile } from "../src/cli/commands.ts";
 import { openPath } from "../src/cli/ui.ts";
 import { paths } from "../src/paths.ts";
+import { activeTopic } from "../src/topics.ts";
+import { syncAllMobile } from "./server/content.ts";
 import { handler } from "./server/http.ts";
 import { Office } from "./server/office.ts";
 
@@ -17,11 +21,21 @@ const app = next({ dev, dir: import.meta.dirname, hostname: "localhost", port, h
 await app.prepare();
 
 const page = app.getRequestHandler();
-const office = new Office({ client: createClient(), paths: p, openPath });
+const office = new Office({ client: createClient(), createClient, paths: p, openPath });
 server.on("request", handler({ office, port: () => port, page: (req, res) => void page(req, res), dev }));
 server.on("error", (e: NodeJS.ErrnoException) => {
   console.error(e.code === "EADDRINUSE" ? `Port ${port} is taken. Is the office open already? If not, choose another one: PORT=4311 npm start` : e.message);
   process.exit(1);
 });
 // Only this computer can reach it.
-server.listen(port, "127.0.0.1", () => console.log(`The office is open at http://localhost:${port}\nCtrl-C closes it. A running session goes on.`));
+server.listen(port, "127.0.0.1", () => {
+  console.log(`The office is open at http://localhost:${port}\nCtrl-C closes it. A running session goes on.`);
+  // Sincroniza automáticamente al prender EverLoop Office (y cada 90 s) las ideas, fechas e instrucciones enviadas desde el celular.
+  const syncPhone = () => {
+    const topic = activeTopic(p);
+    if (!topic) return;
+    void syncAllMobile(office, topic).catch(() => {});
+  };
+  setTimeout(syncPhone, 1500).unref();
+  setInterval(syncPhone, 90_000).unref();
+});

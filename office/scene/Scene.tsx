@@ -1,20 +1,27 @@
 "use client";
 
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
+import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
+import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Group, Mesh, PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import type { FloorInfo } from "../server/types.ts";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
-import type { Light } from "../world/light.ts";
+import { personNameEs } from "../ui/es.ts";
+import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
+import { isDark, type Light } from "../world/light.ts";
 import { ROLE_COLORS } from "../world/look.ts";
-import { DESKS, ROOM } from "../world/plan.ts";
+import { DESKS, FURNITURE as F, LEVEL, ROOM, SCRATCHER, TEEPEE, WALL, WALL_PERCH } from "../world/plan.ts";
 import type { Stage } from "../world/stage.ts";
+import type { World } from "../world/world.ts";
+import { beside, Building, groundOf, heightOf } from "./Building.tsx";
+import { LAND, X, Z } from "./building/shapes.tsx";
 import { Lighting } from "./Light.tsx";
+import { OriCat } from "./Ori.tsx";
+import { PEOPLE } from "./people/index.ts";
 import { Person, topOf } from "./Person.tsx";
 import { Room, THING_AT, type Thing } from "./Room.tsx";
 
-/** Room the panels take at the edges, in pixels. The office is centered in what is left. */
 export interface Insets {
   top: number;
   right: number;
@@ -26,26 +33,32 @@ export interface SceneProps {
   stage: Stage;
   insets: Insets;
   light: Light;
+  daylight: Light;
+  design: DesignId;
+  style: StyleId;
+  boardLook: BoardId;
+  showStreetInside: boolean;
+  floorId: string;
+  floorTitle: string;
+  timeZone: string;
   chosen: string | null;
-  /** Fewer movements, for people who asked their computer for that. */
+  facing: boolean;
+  atRetro?: boolean;
   still: boolean;
   things: Record<Thing, string>;
-  /** Counts up when the whole office should be shown again. */
   home: number;
-  /** Whether the owner moved the camera, or it is back where it belongs. */
   onMoved(moved: boolean): void;
   onChoose(name: string): void;
+  onFloor(floorId: string): void;
   onThing(thing: Thing): void;
-  /** The computer of this person was clicked. */
   onComputer(name: string): void;
-  /** The message in a bubble was clicked. */
   onMessage(id: string): void;
-  /** Something changed that is shown outside the 3D view. */
   onChange(): void;
-  /** The room is drawn, and runs smoothly from here on. */
   onReady(): void;
 }
 
+const FURTHEST = 420;
+const FAR = FURTHEST + 70;
 const FONT = '"Mona Sans Variable", sans-serif';
 
 export function Scene(props: SceneProps) {
@@ -53,12 +66,17 @@ export function Scene(props: SceneProps) {
   const [, redraw] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
   const [thing, setThing] = useState<Thing | null>(null);
-  /** The desk whose computer is pointed at. */
   const [desk, setDesk] = useState<string | null>(null);
+  const [storey, setStorey] = useState<string | null>(null);
   const [font, setFont] = useState("sans-serif");
-  const [sharpness, setSharpness] = useState(2);
   const labels = useRef(new Map<string, HTMLElement>());
-  const { world } = stage;
+  const dragging = useRef(false);
+  const { world, storeys } = stage;
+  const inside = stage.lid === 1;
+  const outside = stage.outside && stage.lid === 0;
+  const fullExterior = stage.outside || stage.lid < 1;
+  const showExterior = fullExterior || props.showStreetInside;
+  const people = inside ? [...world.actors.values()] : [];
   const computers = new Map(
     [...stage.computers()].map(([id, name]) => {
       const picture = stage.pictures.get(name);
@@ -72,13 +90,15 @@ export function Scene(props: SceneProps) {
     return () => void (current = false);
   }, []);
 
-  // The room moves under a mouse that stays where it is, so nothing is pointed at any more.
   useEffect(() => {
-    const clear = () => (setHovered(null), setThing(null), setDesk(null));
+    const clear = () => (setHovered(null), setThing(null), setDesk(null), setStorey(null));
     clear();
     const settled = setTimeout(clear, 900);
     return () => clearTimeout(settled);
-  }, [props.insets, chosen]);
+  }, [props.insets, chosen, stage.outside]);
+
+  // Disable raycasting interior furniture/people while the building roof is closed or while orbiting the camera.
+  const pointing = useMemo<typeof events>(() => (store) => ({ ...events(store), filter: (hits) => (stage.lid === 1 && !dragging.current ? hits : []) }), [stage]);
 
   const label = (name: string) => (el: HTMLElement | null) => {
     if (el) labels.current.set(name, el);
@@ -86,37 +106,80 @@ export function Scene(props: SceneProps) {
   };
 
   return (
-    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null}>
-      <Canvas shadows={{ type: PCFShadowMap }} gl={{ antialias: false, powerPreference: "high-performance" }} dpr={[1, sharpness]} camera={{ fov: 21, near: 4, far: 220, position: [14, 18, 22] }}>
+    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null || storey !== null}>
+      <Canvas
+        shadows={{ type: PCFShadowMap }}
+        events={pointing}
+        gl={{ antialias: false, powerPreference: "high-performance" }}
+        dpr={[1, 1.35]}
+        camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}
+      >
+        <Rig {...props} dragging={dragging} />
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
-        <Rig {...props} />
-        <Pace sharpness={sharpness} onSharpness={setSharpness} />
-        <Lighting goal={props.light} world={world} />
-        <Room
-          world={world}
-          busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
-          board={world.board}
-          font={font}
-          computers={computers}
-          onThing={props.onThing}
-          onComputer={props.onComputer}
-          onHover={setThing}
-          onDesk={setDesk}
-        />
-        {[...world.actors.values()].map((a) => (
-          <Person key={a.name} actor={a} chosen={a.name === chosen} still={props.still} onChoose={() => onChoose(a.name)} onHover={(over) => setHovered(over ? a.name : null)} />
-        ))}
+        <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} showExterior={showExterior} still={props.still} />
+        {showExterior && (
+          <Building stage={stage} design={props.design} style={props.style} dark={isDark(props.daylight)} hovered={storey} />
+        )}
+        <Inside stage={stage}>
+          <Room
+            world={world}
+            busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
+            boardLook={props.boardLook}
+            news={stage.news}
+            floorId={props.floorId}
+            floorTitle={props.floorTitle}
+            timeZone={props.timeZone}
+            night={props.light.night}
+            font={font}
+            computers={computers}
+            onThing={props.onThing}
+            onComputer={props.onComputer}
+            onHover={setThing}
+            onDesk={setDesk}
+          />
+          {[...world.actors.values()].map((a) => (
+            <Person
+              key={a.name}
+              actor={a}
+              style={PEOPLE[props.style]}
+              world={world}
+              chosen={a.name === chosen}
+              still={props.still}
+              onChoose={() => onChoose(a.name)}
+              onHover={(over) => setHovered(over ? a.name : null)}
+            />
+          ))}
+          <OriCat ori={world.ori} still={props.still} onClick={() => props.onThing("ori")} onHover={(over) => setThing(over ? "ori" : null)} />
+          <HoverRing thing={inside ? thing : null} desk={inside ? desk : null} world={world} />
+        </Inside>
       </Canvas>
       <div className="labels">
-        {[...world.actors.values()].filter((a) => a.queues <= 0).map((a) => (
+        {outside &&
+          storeys.map((f: FloorInfo, i: number) => (
+            <div key={f.id} ref={label(`storey ${i}`)} className="storey">
+              <button
+                type="button"
+                data-on={storey === f.id}
+                onClick={() => props.onFloor(f.id)}
+                onPointerEnter={() => setStorey(f.id)}
+                onPointerLeave={() => setStorey(null)}
+              >
+                <i data-on={f.atWork.length > 0}>{i + 1}</i>
+                <span>
+                  <b>{f.name}</b>
+                  {f.atWork.length > 0 ? <em>Trabajando</em> : <small>Entrar al piso</small>}
+                </span>
+              </button>
+            </div>
+          ))}
+        {people.map((a) => (
           <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
             {a.bubble ? (
               <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
-                <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>{a.bubble.owner ? "You" : a.name}</strong>
+                <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>{a.bubble.owner ? "Tú" : personNameEs(a.name)}</strong>
                 {a.bubble.text}
               </button>
             ) : (
-              // Not a stop for the Tab key: the list on the left has the same people.
               <button
                 type="button"
                 className="tag"
@@ -126,24 +189,24 @@ export function Scene(props: SceneProps) {
                 onPointerEnter={() => setHovered(a.name)}
                 onPointerLeave={() => setHovered(null)}
               >
-                {a.name}
+                {personNameEs(a.name)}
                 <StepIcon doing={a.doing} state={a.state} />
                 {hovered === a.name && a.doing && <em>{a.doing}</em>}
               </button>
             )}
           </div>
         ))}
-        {thing && (
+        {inside && thing && (
           <div key={thing} ref={label(`thing ${thing}`)} className="label" data-front>
             <span className="tag" data-thing>
-              {things[thing]}
+              <i>✦</i> {thing === "ori" ? world.ori.labelEs : things[thing]}
             </span>
           </div>
         )}
-        {desk && computers.has(desk) && (
+        {inside && desk && computers.has(desk) && (
           <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
             <span className="tag" data-thing>
-              {computers.get(desk)!.name}'s computer
+              <i>✦</i> Pantalla de {personNameEs(computers.get(desk)!.name)}
             </span>
           </div>
         )}
@@ -152,24 +215,82 @@ export function Scene(props: SceneProps) {
   );
 }
 
-/** From this many people on, those who rest show their name only when pointed at. */
+function Inside({ stage, children }: { stage: Stage; children: ReactNode }) {
+  const all = useRef<Group>(null!);
+  useFrame(() => void (all.current.visible = stage.lid > 0));
+  return <group ref={all}>{children}</group>;
+}
+
+const RING_AT: Record<Thing, [number, number, number]> = {
+  door: [-8.55, 4.6, 0.52],
+  board: [WALL, -5.45, 0.75],
+  shelf: [4.25, -5.3, 0.85],
+  ideas: [-8.48, -4.55, 0.62],
+  safe: [F.safe.x, F.safe.z, 0.44],
+  phone: [-6.22, -3.47, 0.36],
+  retro: [F.retroCorner.x - 0.08, F.retroCorner.z, 0.82],
+  ori: [TEEPEE.x, TEEPEE.z, 0.32],
+  teepee: [TEEPEE.x, TEEPEE.z, 0.44],
+  scratcher: [SCRATCHER.x, SCRATCHER.z, 0.44],
+  perch: [WALL_PERCH.x + 0.24, WALL_PERCH.z - 0.08, 0.38],
+};
+
+function HoverRing({ thing, desk, world }: { thing: Thing | null; desk: string | null; world: World }) {
+  const ringRef = useRef<Mesh>(null);
+  useFrame(() => {
+    if (ringRef.current && !desk && thing === "ori") {
+      ringRef.current.position.set(world.ori.x, world.ori.y + 0.028, world.ori.z);
+    }
+  });
+  let x = 0;
+  let y = 0.028;
+  let z = 0;
+  let r = 0.6;
+  if (desk) {
+    const found = DESKS.find((d) => d.id === desk);
+    if (!found) return null;
+    x = found.x;
+    z = found.z;
+    r = 0.92;
+  } else if (thing) {
+    [x, z, r] = thing === "ori" ? [world.ori.x, world.ori.z, 0.32] : RING_AT[thing];
+    if (thing === "ori") y = world.ori.y + 0.028;
+    else if (thing === "perch") y = 1.28;
+  } else {
+    return null;
+  }
+  return (
+    <mesh ref={ringRef} position={[x, y, z]} rotation-x={-Math.PI / 2}>
+      <ringGeometry args={[r - 0.04, r, 64]} />
+      <meshBasicMaterial color="#f2a24c" transparent opacity={0.82} depthWrite={false} />
+    </mesh>
+  );
+}
+
 const CROWD = 8;
 
-/** Lets time pass, and keeps names and bubbles above heads. */
-function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
+function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
   const version = useRef(-1);
   const drawn = useRef(0);
   const at = useMemo(() => new Vector3(), []);
   const lifted = useMemo(() => new WeakMap<HTMLElement, number>(), []);
   const { camera, size } = useThree();
-  useFrame((_, delta) => {
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
     const { world } = stage;
-    // The first pictures take long, because everything is sent to the graphics chip.
     if (++drawn.current === 6) onReady();
     world.still = still;
     stage.tick(delta);
-    const now = [world.version, world.board, ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`), ...[...stage.pictures.values()].map((p) => p.id)].join("|");
+    const now = [
+      world.version,
+      world.board,
+      world.ori.labelEs,
+      stage.outside,
+      stage.lid === 0 || stage.lid === 1 ? stage.lid : "moving",
+      ...[...world.actors.values()].map((a) => `${a.name} ${a.bubble?.id} ${a.state} ${a.doing} ${a.desk?.id}`),
+      ...[...stage.pictures.values()].map((p) => p.id),
+    ].join("|");
     if (now !== shown.current) {
       shown.current = now;
       onRedraw();
@@ -178,113 +299,162 @@ function Loop({ stage, insets, still, labels, onRedraw, onChange, onReady }: Sce
       version.current = stage.version;
       onChange();
     }
+    for (let i = 0, lowest = Infinity; ; i++) {
+      const el = labels.current.get(`storey ${i}`);
+      if (!el) break;
+      at.set(...beside(stage, i)).project(camera);
+      const y = Math.min((0.5 - at.y * 0.5) * size.height, lowest - el.offsetHeight / 2);
+      lowest = y - el.offsetHeight / 2 - 5;
+      el.style.transform = `translate3d(${((at.x * 0.5 + 0.5) * size.width).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateY(-50%)`;
+    }
     const placed: Array<{ el: HTMLElement; x: number; y: number; w: number; h: number; z: number; front: boolean }> = [];
     for (const [name, el] of labels.current) {
+      if (name.startsWith("storey ")) continue;
       const a = world.actors.get(name);
       if (a) {
-        at.set(a.x, topOf(a), a.z);
+        at.set(a.x, topOf(a, PEOPLE[style]), a.z);
       } else if (name.startsWith("desk ")) {
-        const d = DESKS.find((x) => x.id === name.slice(5))!;
+        const d = DESKS.find((x) => x.id === name.slice(5));
+        if (!d) continue;
         at.set(d.x, 1.3, d.z);
+      } else if (name === "thing ori") {
+        at.set(world.ori.x, world.ori.y + 0.48, world.ori.z);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
       at.project(camera);
+      if (at.z < -1 || at.z > 1) {
+        el.style.visibility = "hidden";
+        continue;
+      }
+      el.style.visibility = "";
       const [w, h] = [el.offsetWidth, el.offsetHeight];
       let x = (at.x * 0.5 + 0.5) * size.width;
       let y = (0.5 - at.y * 0.5) * size.height;
-      // What is said stays readable at the edges.
       if (a?.bubble) {
         x = Math.min(Math.max(x, w / 2 + 8), size.width - insets.right - w / 2 - 8);
         y = Math.max(y, insets.top + h);
       }
       placed.push({ el, x, y, w, h, z: at.z, front: el.dataset.front === "true" });
     }
-    // Names do not cover each other: the one further back moves up.
     placed.sort((a, b) => b.y - a.y);
     placed.forEach((l, i) => {
       let y = l.y;
       for (const other of placed.slice(0, i)) if (Math.abs(l.x - other.x) < (l.w + other.w) / 2 + 3 && y > other.y - other.h - 3 && y - l.h < other.y) y = other.y - other.h - 3;
-      const up = (lifted.get(l.el) ?? 0) + (l.y - y - (lifted.get(l.el) ?? 0)) * Math.min(1, delta * 10);
+      const up = (lifted.get(l.el) ?? 0) + (l.y - y - (lifted.get(l.el) ?? 0)) * Math.min(1, delta * 14);
       lifted.set(l.el, up);
       l.y = l.y - up;
-      l.el.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px) translate(-50%, -100%)`;
+      l.el.style.transform = `translate3d(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
       l.el.style.zIndex = String(Math.round((1 - l.z) * 1e5) + (l.front ? 1e5 : 0));
     });
   });
   return null;
 }
 
-/** On a slow computer the picture gets less sharp, so that it stays smooth. */
-function Pace({ sharpness, onSharpness }: { sharpness: number; onSharpness(sharpness: number): void }) {
-  const seen = useRef({ pictures: 0, seconds: 0, before: 0, done: false });
-  useFrame((_, delta) => {
-    const s = seen.current;
-    // Nothing is drawn while the tab is hidden.
-    if (s.done || delta > 0.25) return;
-    // The first ones after a change are always slow.
-    if (++s.pictures > 30) s.seconds += delta;
-    if (s.pictures < 150) return;
-    const each = s.seconds / (s.pictures - 30);
-    s.pictures = s.seconds = 0;
-    if (s.before && each > s.before * 0.9) {
-      // It did not help, so sharpness was not the reason.
-      s.done = true;
-      onSharpness(sharpness + 0.5);
-    } else if (each > 1 / 45 && sharpness > 1) {
-      s.before = each;
-      onSharpness(sharpness - 0.5);
-    } else s.done = s.before > 0;
-  });
-  return null;
-}
-
 const MIDDLE = new Vector3(0, 0.6, 0);
 const UP = new Vector3(0, 1, 0);
-/** On a tall screen the long side of the room goes up instead of across. */
-const direction = (width: number, height: number) => (width < height * 0.9 ? new Vector3().setFromSphericalCoords(1, 0.72, 1.12) : new Vector3().setFromSphericalCoords(1, 1.0, 0.62));
+const direction = (width: number, height: number) =>
+  width < height * 0.9 ? new Vector3().setFromSphericalCoords(1, 0.72, 1.12) : new Vector3().setFromSphericalCoords(1, 1.0, 0.62);
 
-/** The camera: shows the whole office, or goes to someone who was chosen. */
-function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "stage" | "insets" | "chosen" | "still" | "home" | "onMoved">) {
+interface Whole {
+  middle: Vector3;
+  from: Vector3;
+  corners: Vector3[];
+  even: boolean;
+}
+
+const cornersOf = (xs: number[], ys: number[], zs: number[]) =>
+  xs.flatMap((x) => ys.flatMap((y) => zs.map((z) => new Vector3(x, y, z))));
+const OPEN_FLOOR = cornersOf([ROOM.left - 0.3, ROOM.right + 0.3], [-0.6, ROOM.height + 0.3], [ROOM.back - 0.3, ROOM.front + 0.3]);
+const OUTSIDE = new Vector3().setFromSphericalCoords(1, 1.2, 0.66);
+
+function wholeOf(stage: Stage, design: DesignId, width: number, height: number): Whole {
+  if (!stage.outside) return { middle: MIDDLE, from: direction(width, height), corners: OPEN_FLOOR, even: false };
+  const [low, high] = [groundOf(stage), heightOf(stage, design)];
+  const land = cornersOf([LAND.x - LAND.w, LAND.x + LAND.w], [low - 0.5], [LAND.z - LAND.d, LAND.z + LAND.d]);
+  return {
+    middle: new Vector3(0, low + high / 2, 0),
+    from: OUTSIDE,
+    corners: [...land, ...cornersOf([-X - 1.2, X + 1.2], [low + high], [-Z - 1.2, Z + 1.2])],
+    even: true,
+  };
+}
+
+const AT_BOARD = { middle: new Vector3(WALL, 1.48, ROOM.back), from: new Vector3().setFromSphericalCoords(1, 1.28, 0.28) };
+const AROUND_BOARD = { wide: 4.3, high: 2.8 };
+const AT_RETRO = { middle: new Vector3(6.65, 0.72, 2.35), from: new Vector3().setFromSphericalCoords(1, 1.16, -0.72) };
+const AROUND_RETRO = { wide: 3.1, high: 2.05 };
+
+function Rig({
+  stage,
+  design,
+  insets,
+  chosen,
+  facing,
+  atRetro,
+  still,
+  home,
+  onMoved,
+  dragging,
+}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atRetro" | "still" | "home" | "onMoved"> & { dragging: RefObject<boolean> }) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
   const goal = useRef<{ name: string | null } | null>({ name: null });
   const offset = useRef({ x: (insets.right - insets.left) / 2, y: (insets.bottom - insets.top) / 2 });
   const first = useRef(true);
-  /** Goes from 1 to 0 while the camera comes in. */
   const opening = useRef(0);
+  const level = useRef(stage.level);
+  const lift = useRef(0);
+  const { outside } = stage;
 
   useEffect(() => {
     const c = new OrbitControls(camera, gl.domElement);
     controls.current = c;
     c.target.copy(MIDDLE);
     c.enableDamping = true;
-    c.dampingFactor = 0.12;
-    c.minDistance = 8;
-    c.maxDistance = 150;
+    c.dampingFactor = 0.1;
+    c.rotateSpeed = 0.42;
+    c.zoomSpeed = 0.65;
+    c.panSpeed = 0.6;
+    c.minDistance = 6;
+    c.maxDistance = FURTHEST;
     c.minPolarAngle = 0.35;
     c.maxPolarAngle = 1.35;
-    // The open sides stay in front.
-    c.minAzimuthAngle = -0.35;
-    c.maxAzimuthAngle = Math.PI / 2 + 0.2;
+    // Rotación libre de 360° en horizontal alrededor del estudio.
+    c.minAzimuthAngle = -Infinity;
+    c.maxAzimuthAngle = Infinity;
     camera.position.copy(direction(size.width, size.height)).multiplyScalar(40).add(MIDDLE);
     if (!still) opening.current = 1;
-    // The owner looks around. A click alone does not count.
     const el = gl.domElement;
     let down: { x: number; y: number } | null = null;
     const taken = () => {
-      if (!goal.current) return;
+      const hadAuto = goal.current !== null || opening.current > 0 || lift.current !== 0;
       goal.current = null;
-      onMoved(true);
+      opening.current = 0;
+      lift.current = 0;
+      if (hadAuto) onMoved(true);
     };
-    const press = (e: PointerEvent) => (down = { x: e.clientX, y: e.clientY });
-    const move = (e: PointerEvent) => down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4 && taken();
-    const release = () => (down = null);
+    const press = (e: PointerEvent) => {
+      down = { x: e.clientX, y: e.clientY };
+    };
+    const move = (e: PointerEvent) => {
+      if (!down) return;
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 3) {
+        dragging.current = true;
+        taken();
+      }
+    };
+    const release = () => {
+      down = null;
+      dragging.current = false;
+    };
     el.addEventListener("pointerdown", press);
     el.addEventListener("wheel", taken, { passive: true });
     addEventListener("pointermove", move);
     addEventListener("pointerup", release);
     addEventListener("pointercancel", release);
+    addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
     return () => {
       c.dispose();
       el.removeEventListener("pointerdown", press);
@@ -292,62 +462,85 @@ function Rig({ stage, insets, chosen, still, home, onMoved }: Pick<SceneProps, "
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", release);
       removeEventListener("pointercancel", release);
+      removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", release);
     };
-  }, [camera, gl, onMoved]);
+  }, [camera, gl, onMoved, dragging]);
 
   useEffect(() => {
     goal.current = { name: chosen };
     onMoved(false);
-  }, [chosen, home, onMoved]);
-  // Another size or another panel: show the whole office again, unless the owner looks at something.
+  }, [chosen, facing, atRetro, home, outside, design, onMoved]);
   useEffect(() => void (goal.current ??= first.current ? { name: null } : null), [size.width, size.height]);
 
-  useFrame((_, delta) => {
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
     const c = controls.current;
     if (!c) return;
-    const ease = first.current ? 1 : 1 - Math.exp(-delta * 5);
+    if (level.current !== stage.level) {
+      const by = (level.current - stage.level) * LEVEL;
+      level.current = stage.level;
+      camera.position.y += by;
+      c.target.y += by;
+      lift.current += by;
+    }
+    const ease = first.current || still ? 1 : 1 - Math.exp(-delta * (stage.lid < 1 ? 3.8 : 5));
     const o = offset.current;
     o.x += ((insets.right - insets.left) / 2 - o.x) * ease;
     o.y += ((insets.bottom - insets.top) / 2 - o.y) * ease;
     camera.setViewOffset(size.width, size.height, o.x, o.y, size.width, size.height);
     if (goal.current) {
-      const a = goal.current.name === null ? undefined : stage.world.actors.get(goal.current.name);
-      const target = a ? new Vector3(a.x, 0.8, a.z) : MIDDLE;
-      const whole = direction(size.width, size.height);
-      const distance = a ? 14 : fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
+      lift.current = 0;
+      const a = goal.current.name === null ? undefined : !stage.outside ? stage.world.actors.get(goal.current.name) : undefined;
+      const freeW = Math.max(120, size.width - insets.right - insets.left);
+      const freeH = Math.max(120, size.height - insets.top - insets.bottom);
+      const perMeter = size.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
+      const whole = wholeOf(stage, design, size.width, size.height);
+      const all =
+        facing && !stage.outside
+          ? { middle: AT_BOARD.middle, distance: Math.max((AROUND_BOARD.wide * perMeter) / freeW, (AROUND_BOARD.high * perMeter) / freeH, 8) }
+          : atRetro && !stage.outside
+            ? { middle: AT_RETRO.middle, distance: Math.max((AROUND_RETRO.wide * perMeter) / freeW, (AROUND_RETRO.high * perMeter) / freeH, 9.2) }
+            : fit(whole, freeW, freeH, size.height, camera.fov);
+      const target = a ? new Vector3(a.x, 0.8, a.z) : all.middle;
+      const distance = a ? 18.5 : all.distance;
       const from = camera.position.clone().sub(c.target);
-      if (!a) from.normalize().lerp(whole, ease).setLength(camera.position.distanceTo(c.target));
+      const desiredFrom = facing && !stage.outside ? AT_BOARD.from : atRetro && !stage.outside ? AT_RETRO.from : whole.from;
+      if (!a) from.normalize().lerp(desiredFrom, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
       from.setLength(from.length() + (distance - from.length()) * ease);
       camera.position.copy(c.target).add(from);
+    } else if (lift.current !== 0) {
+      const step = still || Math.abs(lift.current) < 0.002 ? lift.current : lift.current * (1 - Math.exp(-delta * 6.5));
+      camera.position.y -= step;
+      c.target.y -= step;
+      lift.current -= step;
     }
     first.current = false;
     if (opening.current > 0) {
-      if (!stage.shut) opening.current = Math.max(0, opening.current - Math.min(delta, 0.05) / 2.2);
+      if (!stage.shut) opening.current = Math.max(0, opening.current - delta / 0.65);
       const far = opening.current ** 3;
-      const whole = direction(size.width, size.height);
-      const to = fit(whole, size.width - insets.right - insets.left, size.height - insets.top - insets.bottom, size.height, camera.fov);
-      camera.position.copy(whole.applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to * (1 + far * 0.35)).add(MIDDLE);
+      const whole = wholeOf(stage, design, size.width, size.height);
+      const to = fit(whole, Math.max(120, size.width - insets.right - insets.left), Math.max(120, size.height - insets.top - insets.bottom), size.height, camera.fov);
+      camera.position.copy(whole.from.clone().applyAxisAngle(UP, -0.5 * far)).multiplyScalar(to.distance * (1 + far * 0.35)).add(to.middle);
     }
     c.update();
+    camera.updateMatrixWorld();
   });
   return null;
 }
 
-/** How far away the camera has to be for the whole room to fit into the free part of the view. */
-export function fit(from: Vector3, width: number, height: number, full: number, fov: number): number {
-  const eye = new PerspectiveCamera(fov, 1, 1, 220);
+function fit({ from, middle, corners, even }: Whole, width: number, height: number, full: number, fov: number): { middle: Vector3; distance: number } {
   const perPixel = (2 * Math.tan((fov * Math.PI) / 360)) / full;
-  const corners = [ROOM.left - 0.3, ROOM.right + 0.3].flatMap((x) => [-0.6, ROOM.height + 0.3].flatMap((y) => [ROOM.back - 0.3, ROOM.front + 0.3].map((z) => new Vector3(x, y, z))));
-  for (let d = 18; d < 150; d += 0.5) {
-    eye.position.copy(from).multiplyScalar(d).add(MIDDLE);
-    eye.lookAt(MIDDLE);
-    eye.updateMatrixWorld();
-    const fits = corners.every((corner) => {
-      const v = corner.clone().applyMatrix4(eye.matrixWorldInverse);
-      return Math.abs(v.x / -v.z) < (width / 2) * perPixel && Math.abs(v.y / -v.z) < (height / 2) * perPixel;
-    });
-    if (fits) return d;
+  const right = new Vector3().crossVectors(UP, from).normalize();
+  const up = new Vector3().crossVectors(from, right);
+  const at = middle.clone();
+  let distance = 18;
+  for (const [axis, half] of [[right, (width / 2) * perPixel], [up, (height / 2) * perPixel]] as const) {
+    const reach = (side: number) => Math.max(...corners.map((c) => c.clone().sub(middle)).map((c) => (side * c.dot(axis)) / half + c.dot(from)));
+    const [a, b] = [reach(1), reach(-1)];
+    distance = Math.max(distance, even ? (a + b) / 2 : Math.max(a, b));
+    if (even) at.addScaledVector(axis, (half * (a - b)) / 2);
   }
-  return 150;
+  return { middle: at, distance: Math.min(distance, FURTHEST) };
 }

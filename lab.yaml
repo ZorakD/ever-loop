@@ -3,25 +3,25 @@
 # what to research, and can override any value here.
 
 team:
-  manager:                  # plans, delegates, checks results, publishes
-    model: claude-opus-5-6
+  manager:                  # Showrunner: coordina, cuida el pipeline y publica
+    model: claude-sonnet-5-6
     effort: high
-  researchers:              # read papers, data and code; no shell access
-    count: 2
+  researchers:              # Investigador: verifica hechos, estudios y fuentes reales
+    count: 1
     model: claude-sonnet-5-6
     effort: medium
-  developers:               # build and run the experiments, or what you want built
-    count: 2
-    model: claude-opus-5-6
-    effort: high
-  designers:                # only for builds: decide how it looks and reads
-    count: 1
-    model: claude-opus-5-6
-    effort: high
-  testers:                  # only for builds: try out what others built
+  developers:               # Solo para proyectos de código/builds (no se usa en mode: content)
     count: 1
     model: claude-sonnet-5-6
     effort: high
+  designers:                # Guionista en mode: content (o diseñador en builds)
+    count: 1
+    model: claude-sonnet-5-6
+    effort: high
+  testers:                  # Editor Crítico en mode: content (o tester en builds)
+    count: 1
+    model: claude-sonnet-5-6
+    effort: medium
 
 agent:
   web_research: true
@@ -29,11 +29,11 @@ agent:
 
 # The daily and monthly ceilings are compared with the spend of ALL topics.
 budget:
-  session_usd: 20           # hard cap for one session, shared by the whole team
-  daily_usd: 20             # at least session_usd, or no session can start
-  monthly_usd: 250
-  gpu_monthly_usd: 10       # no paid GPU provider is enabled
-  anthropic_monthly_credits_usd: 500
+  session_usd: 5            # hard cap for one session, shared by the whole team
+  daily_usd: 10             # at least session_usd, or no session can start
+  monthly_usd: 50
+  gpu_monthly_usd: 0        # no paid GPU provider is enabled
+  anthropic_monthly_credits_usd: 50
 
 limits:                     # soft limits, stated to the manager
   max_experiments_per_session: 3
@@ -41,16 +41,15 @@ limits:                     # soft limits, stated to the manager
 
 schedule:
   enabled: false            # a schedule also needs `everloop schedule --apply`
-  timezone: America/Los_Angeles
-  # Weekdays at 06:00 is up to 23 runs in 31 days. At $20 a session that is
-  # $460, over monthly_usd, so choose fewer days (or a lower cap) before enabling.
-  cron: "0 6 * * 1-5"
+  timezone: America/Bogota
+  # Twice a week (9 runs/31 days x $5 = $45 <= $50 monthly ceiling). Off by default.
+  cron: "0 9 * * 1,4"
 
 # Where finished work is published. The access token goes in .env as
 # EVERLOOP_GITHUB_TOKEN, never in this file. Remove this block to keep results
 # in memory and session outputs only.
 results_repository:
-  url: https://github.com/juansebsol/ever-loop-results
+  url: https://github.com/ZorakD/ever-loop-results
 
 environment:
   networking: limited

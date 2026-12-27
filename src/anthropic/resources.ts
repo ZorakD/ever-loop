@@ -33,9 +33,11 @@ export type TeamRole = "researcher" | "designer" | "developer" | "tester";
 export type Role = "manager" | TeamRole;
 export const ROLES = ["manager", "researcher", "designer", "developer", "tester"] as const satisfies readonly Role[];
 
-/** Whom the manager can call on. Only builds need designers and testers. */
+/** Whom the manager can call on. Builds use all four; content topics use the editorial trio (no developers). */
 export function teamRoles(c: ProjectConfig): readonly TeamRole[] {
-  return c.mode === "build" ? ["researcher", "designer", "developer", "tester"] : ["researcher", "developer"];
+  if (c.mode === "build") return ["researcher", "designer", "developer", "tester"];
+  if (c.mode === "content") return ["researcher", "designer", "tester"];
+  return ["researcher", "developer"];
 }
 
 export function rolesOf(c: ProjectConfig): readonly Role[] {
@@ -47,6 +49,22 @@ const TEAM_KEYS = { researcher: "researchers", designer: "designers", developer:
 /** Model, effort and count of a team member. */
 export function memberSettings(c: ProjectConfig, role: TeamRole): ProjectConfig["team"]["researchers"] {
   return c.team[TEAM_KEYS[role]];
+}
+
+/** Skills turned on for one role. */
+export function skillsOf(c: ProjectConfig, role: Role): string[] {
+  const m = role === "manager" ? c.team.manager : memberSettings(c, role);
+  return m.skills ?? [];
+}
+
+/** Every distinct skill enabled for at least one active role on this topic. */
+export function allSkills(c: ProjectConfig): string[] {
+  return [...new Set(rolesOf(c).flatMap((r) => skillsOf(c, r)))];
+}
+
+/** Whether a role has shell access (used to warn if a skill includes scripts). */
+export function roleHasBash(role: Role): boolean {
+  return ROLE_TOOLS[role].has("bash");
 }
 
 /** Tools per role. Researchers get no shell, so they cannot run code or push to the results repository. Testers judge what is there. */
@@ -117,9 +135,11 @@ export function buildMemoryStoreParams(c: ProjectConfig): MemoryStoreCreate {
     description:
       c.mode === "build"
         ? `Long-term memory of the EverLoop build "${c.name}": what the owner wants, the plan and whether it is approved, state, notes, decisions and session journal. Start with README.md.`
-        : `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
-          "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
-          "Start with README.md.",
+        : c.mode === "content"
+          ? `Long-term editorial memory for channel "${c.name}": editorial bible, active pipeline (idea -> premise -> script -> rundown -> edit -> published), idea bank, verified research dossiers, premises, scripts, discarded ideas and session journal. Start with README.md.`
+          : `Long-term research memory for EverLoop topic "${c.name}": objective, direction, state, hypothesis backlog, ` +
+            "experiment records and index, failures, discoveries, literature notes, decisions and session journal. " +
+            "Start with README.md.",
     metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.managedBy]: "everloop" },
   };
 }
@@ -166,13 +186,37 @@ const DESCRIPTIONS: Partial<typeof BUILD_DESCRIPTIONS> = {
     "Give it the experiment id, the frozen definition, the brief to read, its working directory, and the time limit.",
 };
 
-export function buildAgentParams(c: ProjectConfig, role: Role, systemPrompt: string, team: ProjectState["team"] = {}): AgentCreate {
+const CONTENT_DESCRIPTIONS: Partial<typeof BUILD_DESCRIPTIONS> = {
+  manager: (c) => `Showrunner / editorial director for: ${c.title}. Manages the pipeline, delegates research, scripting and critical review, maintains memory and publishes finished pieces.`,
+  researcher: () =>
+    "Fact-checker and researcher for content topics. Verifies technical terms, studies, news and history with real sources and URLs. Cannot run code. " +
+    "Give it one focused question, what to verify, source limits, and the file to write.",
+  designer: () =>
+    "Scriptwriter for content topics. Develops structured premises with distinct narrative paths, multiple hook options, scripts in the creator's authentic voice and realistic 2-column A/V rundowns. " +
+    "Give it the idea, verified research file, editorial bible paths, target platform and output file.",
+  tester: () =>
+    "Critical editor for content topics. Audits drafts written by others for authentic creator voice, narrative depth, retention, zero AI filler and channel alignment. Changes nothing directly. " +
+    "Give it the draft path, verified facts path, editorial bible path and what to audit.",
+};
+
+export function buildAgentParams(
+  c: ProjectConfig,
+  role: Role,
+  systemPrompt: string,
+  team: ProjectState["team"] = {},
+  skills: NonNullable<AgentCreate["skills"]> = [],
+): AgentCreate {
+  const description =
+    c.mode === "content"
+      ? (CONTENT_DESCRIPTIONS[role] ?? BUILD_DESCRIPTIONS[role])(c)
+      : ((c.mode === "build" ? undefined : DESCRIPTIONS[role]) ?? BUILD_DESCRIPTIONS[role])(c);
   return {
     name: agentName(c, role),
-    description: ((c.mode === "build" ? undefined : DESCRIPTIONS[role]) ?? BUILD_DESCRIPTIONS[role])(c).slice(0, 2048),
+    description: description.slice(0, 2048),
     model: modelFor(c, role),
     system: systemPrompt,
     tools: [buildToolset(c, role)],
+    ...(skills.length ? { skills } : {}),
     ...(role === "manager" ? { multiagent: buildTeam(c, team) } : {}),
     metadata: { [METADATA_KEYS.topic]: c.name, [METADATA_KEYS.role]: role, [METADATA_KEYS.managedBy]: "everloop" },
   };
@@ -220,7 +264,7 @@ export function buildResources(c: ProjectConfig, s: Pick<SessionInputs, "memoryS
       memory_store_id: s.memoryStoreId,
       access: "read_write",
       instructions:
-        `The ${c.mode === "build" ? "memory of this build" : "topic's research memory"}. Read README.md first: it lists what to read before anything else and who ` +
+        `The ${c.mode === "build" ? "memory of this build" : c.mode === "content" ? "editorial memory of this channel" : "topic's research memory"}. Read README.md first: it lists what to read before anything else and who ` +
         "writes which file. Update it as you work.",
     },
   ];

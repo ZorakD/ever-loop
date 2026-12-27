@@ -73,11 +73,12 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
+      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "set-cadence", "apply-curation"].includes(parsed.data.action);
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);
         } finally {
-          await office.reload();
+          await office.reload(localFast);
         }
       });
       return send(res, 200, { said });

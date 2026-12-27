@@ -12,6 +12,11 @@ import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts"
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
+import { applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, saveStudio, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
+import { ENV_KEYS, writeEnvKey } from "./env.ts";
+import { updateTeamMember } from "./team.ts";
+import { backupPrivateVault, restorePrivateVault, scheduleVaultBackup, vaultStatus } from "./vault.ts";
 import type { Office } from "./office.ts";
 
 /**
@@ -29,6 +34,10 @@ const spend = {
   overDaily: z.boolean().default(false),
   withoutPublishing: z.boolean().default(false),
 };
+
+const isoDate = z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/, "usa formato AAAA-MM-DD").optional();
+const datesSchema = z.object({ script: isoDate, shoot: isoDate, edit: isoDate, publish: isoDate }).optional();
+const pillarsSchema = z.partialRecord(z.enum(PILLAR_IDS), z.enum(PILLAR_STATES)).optional();
 
 export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("tell"), session: z.string(), text: text(20_000).min(1), now: z.boolean() }),
@@ -56,6 +65,40 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
   z.object({ action: z.literal("sync") }),
   z.object({ action: z.literal("schema") }),
+  z.object({ action: z.literal("set-env"), name: z.enum(ENV_KEYS), value: z.string().trim().min(1, "enter a value first").max(2000) }),
+  z.object({ action: z.literal("clear-env"), name: z.enum(ENV_KEYS) }),
+  z.object({ action: z.literal("add-idea"), topic: name, title: text(200).min(2, "escribe un título primero"), note: text(2000).default(""), group: text(80).default(""), channels: z.array(name).max(4).optional(), parentId: z.string().max(64).optional(), toPipeline: z.boolean().default(false) }),
+  z.object({
+    action: z.literal("update-idea"),
+    topic: name,
+    id: z.string().min(1),
+    title: text(200).min(2).optional(),
+    note: text(2000).optional(),
+    group: text(80).optional(),
+    channels: z.array(name).max(4).optional(),
+    pillars: pillarsSchema,
+    questions: z.array(text(300)).max(8).optional(),
+    status: z.enum(STATUSES).optional(),
+    stage: z.enum(STAGES).optional(),
+    dates: datesSchema,
+    nextStep: text(400).optional(),
+    discardReason: text(400).optional(),
+  }),
+  z.object({ action: z.literal("delete-idea"), topic: name, id: z.string().min(1) }),
+  z.object({ action: z.literal("set-cadence"), topic: name, current: text(120).min(1), target: text(120).min(1), horizon: text(120).min(1), notes: text(500).optional() }),
+  z.object({ action: z.literal("sync-mobile"), topic: name }),
+  z.object({ action: z.literal("open-mobile-qr") }),
+  z.object({ action: z.literal("apply-curation"), topic: name, dismiss: z.boolean().default(false) }),
+  z.object({
+    action: z.literal("update-member"),
+    topic: name,
+    role: z.enum(ROLES),
+    model: z.enum(MODEL_IDS).optional(),
+    effort: z.enum(EFFORT_LEVELS).optional(),
+    skills: z.array(skillId).max(20).optional(),
+  }),
+  z.object({ action: z.literal("backup-vault") }),
+  z.object({ action: z.literal("restore-vault") }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -118,6 +161,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "update-team":
       await o.run(["provision", a.topic]);
       if (o.teamNeeds(requireTopic(a.topic, paths))) throw new Error("the team is still not up to date");
+      scheduleVaultBackup(paths);
       return "The team is up to date.";
 
     case "mark-idea": {
@@ -133,28 +177,35 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "new-topic":
       await o.run(["topic", "new", a.name, "--goal", a.goal]);
+      scheduleVaultBackup(paths);
       return `The topic ${a.name} is created. Switch to it when you want the team to work on it.`;
 
     case "switch-topic": {
       const before = activeTopic(paths);
       await o.run(["topic", "switch", a.topic, "--yes"]);
+      scheduleVaultBackup(paths);
       return `The topic is now ${a.topic}.${before && before !== a.topic ? ` ${before} is paused and keeps everything it learned.` : ""}`;
     }
 
     case "steer": {
       const direction = addDirection(requireTopic(a.topic, paths).dir, a.text);
       if (readState(paths, a.topic).memory_store_id) await o.memory(a.topic).write(DIRECTION_PATH, direction);
+      scheduleVaultBackup(paths);
       return "Saved. It applies from the next session on, until you change it.";
     }
 
     case "add-rule":
       addRule(paths, a.role, a.text);
+      scheduleVaultBackup(paths);
       return "Added. Every team gets it before its next session.";
 
-    case "remove-rule":
+    case "remove-rule": {
       // The file may have been edited since the list was shown.
       if (listRules(paths, a.role)[a.index] !== a.rule) throw new Error("the rules changed meanwhile, so nothing was removed. Look at the list again");
-      return `Removed: ${removeRule(paths, a.role, a.index)}`;
+      const removed = removeRule(paths, a.role, a.index);
+      scheduleVaultBackup(paths);
+      return `Removed: ${removed}`;
+    }
 
     case "open-rules": {
       const file = ensureRules(paths, a.role);
@@ -202,6 +253,151 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 
     case "schema":
       return o.run(["schema"]);
+
+    case "set-env": {
+      const { shellOverride } = writeEnvKey(paths.root, a.name, a.value);
+      if (a.name === "ANTHROPIC_API_KEY") o.refreshClient();
+      const v = vaultStatus(paths);
+      if (v && a.name === v.tokenEnv && v.needsRestore && !process.env.NODE_TEST_CONTEXT) {
+        const r = await restorePrivateVault(paths);
+        await o.reload();
+        return `Token guardado y estudio restaurado automáticamente desde ${r.repoSlug} (${r.restored} archivos recuperados: ${r.topics.join(", ") || "configuración lista"}).`;
+      }
+      return shellOverride
+        ? `Saved ${a.name} to .env. Note: your shell already sets ${a.name}, which takes precedence until you unset it.`
+        : `Saved ${a.name} to .env. It is active now.`;
+    }
+
+    case "clear-env": {
+      const { shellOverride } = writeEnvKey(paths.root, a.name, null);
+      if (a.name === "ANTHROPIC_API_KEY") o.refreshClient();
+      return shellOverride
+        ? `Removed ${a.name} from .env. Note: your shell still sets ${a.name}.`
+        : `Removed ${a.name} from .env.`;
+    }
+
+    case "add-idea": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const group = autoCategorize(a.title, a.note, a.group);
+      const item = {
+        id: slugId(a.title, board.items),
+        title: a.title,
+        note: a.note,
+        group,
+        ...(board.shared ? { channels: a.channels ?? [] } : {}),
+        ...(a.parentId ? { parentId: a.parentId } : {}),
+        status: a.toPipeline ? ("pipeline" as const) : ("seed" as const),
+        stage: "idea" as const,
+        dates: {},
+        updatedAt: new Date().toISOString().slice(0, 10),
+      };
+      board.items.unshift(item);
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      return `Idea "${item.title}" guardada en ${group}.`;
+    }
+
+    case "update-idea": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const idx = board.items.findIndex((i) => i.id === a.id);
+      if (idx < 0) throw new Error("esa idea ya no está en el tablero");
+      const prev = board.items[idx]!;
+      const nextStage = a.stage ?? prev.stage;
+      let nextStatus = a.status ?? prev.status;
+      if (a.stage === "published") nextStatus = "published";
+      else if (a.stage && a.stage !== "idea" && nextStatus === "seed") nextStatus = "pipeline";
+      const nextTitle = a.title ?? prev.title;
+      const nextNote = a.note ?? prev.note;
+      board.items[idx] = {
+        ...prev,
+        ...(a.title !== undefined ? { title: a.title } : {}),
+        ...(a.note !== undefined ? { note: a.note } : {}),
+        ...(a.group !== undefined ? { group: autoCategorize(nextTitle, nextNote, a.group) } : {}),
+        ...(a.channels !== undefined ? { channels: a.channels } : {}),
+        ...(a.pillars !== undefined ? { pillars: { ...(prev.pillars ?? {}), ...a.pillars } } : {}),
+        ...(a.questions !== undefined ? { questions: a.questions } : {}),
+        status: nextStatus,
+        stage: nextStage,
+        ...(a.dates !== undefined ? { dates: cleanDates({ ...prev.dates, ...a.dates }) } : {}),
+        ...(a.nextStep !== undefined ? { nextStep: a.nextStep } : {}),
+        ...(a.discardReason !== undefined ? { discardReason: a.discardReason } : {}),
+        updatedAt: new Date().toISOString().slice(0, 10),
+      };
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      return `Actualizado: "${board.items[idx]!.title}".`;
+    }
+
+    case "delete-idea": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const found = board.items.find((i) => i.id === a.id);
+      if (!found) throw new Error("esa idea ya no está en el tablero");
+      board.items = board.items.filter((i) => i.id !== a.id);
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      return `Eliminada: "${found.title}".`;
+    }
+
+    case "set-cadence": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      board.cadence = { current: a.current, target: a.target, horizon: a.horizon, ...(a.notes ? { notes: a.notes } : {}) };
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      return "Meta de cadencia guardada. El Showrunner la tendrá presente en las próximas sesiones.";
+    }
+
+    case "sync-mobile": {
+      requireTopic(a.topic, paths);
+      const r = await syncAllMobile(o, a.topic);
+      const bits: string[] = [];
+      if (r.added > 0) bits.push(`${r.added} idea${r.added === 1 ? "" : "s"} nueva${r.added === 1 ? "" : "s"}`);
+      if (r.updatedIdeas > 0) bits.push(`${r.updatedIdeas} ajuste${r.updatedIdeas === 1 ? "" : "s"} de agenda`);
+      if (r.steered > 0) bits.push(`${r.steered} instrucción${r.steered === 1 ? "" : "es"} al Showrunner`);
+      if (r.agendaPushed) bits.push("calendario enviado al celular");
+      return bits.length ? `Sincronizado con el celular: ${bits.join(", ")}.` : "Todo al día entre tu celular y tu PC.";
+    }
+
+    case "open-mobile-qr": {
+      const file = await createMobileQrPage(o);
+      o.open(file);
+      return "Abierto el QR de conexión en tu navegador. Escanéalo con la cámara de tu celular.";
+    }
+
+    case "apply-curation": {
+      requireTopic(a.topic, paths);
+      const r = await applyCuration(o, a.topic, a.dismiss);
+      if (r.dismissed) return "Propuesta de perfilado descartada. Tus tarjetas quedaron intactas.";
+      const parts = [
+        `${r.updated} idea${r.updated === 1 ? "" : "s"} perfilada${r.updated === 1 ? "" : "s"}`,
+        ...(r.addedBranches ? [`${r.addedBranches} ramificaci${r.addedBranches === 1 ? "ón" : "ones"}`] : []),
+        `${r.addedSynergies} sinergia${r.addedSynergies === 1 ? "" : "s"}`,
+      ];
+      return `Listo: ${parts.join(", ")} aplicadas al banco.`;
+    }
+
+    case "update-member": {
+      requireTopic(a.topic, paths);
+      updateTeamMember(paths, a.topic, a.role, { model: a.model, effort: a.effort, skills: a.skills });
+      scheduleVaultBackup(paths);
+      return `Ajustes de ${a.role} guardados en ${a.topic}. Dale a "Configurar o actualizar el equipo" (gratis) antes de la próxima sesión.`;
+    }
+
+    case "backup-vault": {
+      const r = await backupPrivateVault(paths);
+      return r.changed > 0
+        ? `Respaldo actualizado en ${r.repoSlug} (${r.changed} archivo${r.changed === 1 ? "" : "s"} nuevo${r.changed === 1 ? "" : "s"} o modificado${r.changed === 1 ? "" : "s"} de ${r.backedUp}).`
+        : `Tu respaldo privado en ${r.repoSlug} ya está 100% al día (${r.backedUp} archivos).`;
+    }
+
+    case "restore-vault": {
+      const r = await restorePrivateVault(paths);
+      await o.reload();
+      return `Estudio restaurado desde ${r.repoSlug} (${r.restored} archivos recuperados: ${r.topics.join(", ") || "configuración lista"}).`;
+    }
   }
 }
 

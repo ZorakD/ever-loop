@@ -1,5 +1,9 @@
-import type { Role } from "../server/types.ts";
-import { BOARD, DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Desk, type Point, type Rest, type Spot } from "./plan.ts";
+import type { AgentColor, Role } from "../server/types.ts";
+import { Ori } from "./ori.ts";
+import { choose, count, LASTS, together, type Counts } from "./pastimes.ts";
+import { BOARD, DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Desk, type Pastime, type Point, type Rest, type RestSpot, type Spot } from "./plan.ts";
+import { Race } from "./race.ts";
+import { Rally } from "./rally.ts";
 
 /**
  * The people in the office and what they are doing there. It knows nothing
@@ -10,6 +14,7 @@ import { BOARD, DESKS, DOOR, isFree, LOUNGE, STROLL, way, type Desk, type Point,
 export interface Wanted {
   name: string;
   role: Role;
+  color?: AgentColor | null;
   state: "working" | "waiting" | "done";
   /** The latest step, in words. */
   doing: string;
@@ -29,6 +34,7 @@ export type Pose = "walk" | "type" | "read" | "think" | "talk" | "listen" | "sta
 export interface Actor extends Spot {
   name: string;
   role: Role;
+  color: AgentColor | null;
   pose: Pose;
   state: Wanted["state"];
   doing: string;
@@ -37,12 +43,56 @@ export interface Actor extends Spot {
   path: Point[];
   goal: Goal | null;
   desk: Desk | null;
-  /** Until when the manager stays where it is while waiting. */
+  /** Where they do something else, while there is no work for them. */
+  rest: RestSpot<Pastime> | null;
+  /** Until when they do that, or until when the manager stays where it is while waiting. */
   restUntil: number;
-  /** Seconds until it comes in, while the office opens. */
-  queues: number;
-  /** Marches in with a tin head on, which comes off once it is there. */
-  clanker: boolean;
+  /** Increments each time they sit down at a new lounge spot so their prop stays stable during the sit. */
+  restTurn: number;
+  /** When they get up to do something else. */
+  getsUp: number;
+}
+
+export type LoungeProp = "kindle" | "book" | "switch" | "phone";
+export type BeanbagProp = "snes" | "kindle" | "phone" | "book";
+
+/**
+ * What someone seated in the main sofa/armchair lounge holds:
+ * - At most 1 person on the sofa picks up the Nintendo Switch from the coffee table.
+ * - Everyone else alternates naturally between Kindle e-book, smartphone, and physical hardcover book.
+ */
+export function loungePropOf(a: Actor, world: World): LoungeProp | null {
+  if (a.pose !== "book") return null;
+  const onSofa = (x: Actor) => x.pose === "book" && Math.abs(x.z - 1.0) < 0.12;
+  const wantsSwitch = (x: Actor) => {
+    const h = (x.name.charCodeAt(0) + x.name.length * 3 + x.restTurn * 7 + Math.round((x.x + 10) * 10)) % 7;
+    return h < 2;
+  };
+  if (onSofa(a) && wantsSwitch(a)) {
+    const holder = [...world.actors.values()]
+      .filter((x) => onSofa(x) && wantsSwitch(x))
+      .sort((p, q) => p.x - q.x || p.name.localeCompare(q.name))[0];
+    if (holder === a) return "switch";
+  }
+  const seed = (a.name.charCodeAt(0) + a.name.length * 5 + a.restTurn * 3 + Math.round((a.x + 10) * 4)) % 8;
+  if (seed < 3) return "kindle";
+  if (seed < 5) return "phone";
+  if (seed < 7) return "book";
+  return "kindle";
+}
+
+/**
+ * What someone seated on the beanbags in the retro CRT corner does:
+ * - ~50% play the retro SNES looking up at the CRT TV.
+ * - ~50% just chill on the beanbag checking their smartphone, reading on their Kindle, or reading a book.
+ */
+export function beanbagPropOf(a: Actor): BeanbagProp | null {
+  if (a.pose !== "console") return null;
+  const seed = (a.name.charCodeAt(0) + a.name.length * 7 + a.restTurn * 5 + Math.round((a.z + 5) * 10)) % 10;
+  if (seed < 5) return "snes";
+  if (seed < 7) return "phone";
+  if (seed < 9) return "kindle";
+  return "book";
 }
 
 interface Goal extends Spot {
@@ -59,8 +109,8 @@ interface Active extends Talk {
 }
 
 const WALK = 1.9;
-/** How much quicker people march in when the office opens. */
-const HURRY = 1.5;
+const GAMERS = LOUNGE.filter((s) => s.kind === "board game");
+const SOON = 45;
 const same = (a: Spot | null, b: Spot | null) => a !== null && b !== null && a.x === b.x && a.z === b.z;
 
 export class World {
@@ -69,8 +119,13 @@ export class World {
   readonly away = new Set<string>();
   /** Goes up when someone comes or goes. */
   version = 0;
-  /** What the manager told everyone last. It is on the whiteboard. */
+  /** What the manager told everyone last. It is on the board. */
   board = "";
+  /** The games of those who have nothing to do. */
+  readonly rally: Rally;
+  readonly race: Race;
+  /** The studio's black cat wandering around the room and resting in his teepee. */
+  readonly ori: Ori;
   /** How fast time passes. */
   pace = 1;
   /** Places instead of walks, for people who prefer less motion. */
@@ -79,10 +134,15 @@ export class World {
   #queue: Talk[] = [];
   #active: Active[] = [];
   #now = 0;
+  /** Before that, nobody else who rests begins with something new. */
+  #calm = 0;
   readonly #random: () => number;
 
   constructor(random: () => number = Math.random) {
     this.#random = random;
+    this.race = new Race(random);
+    this.rally = new Rally(random);
+    this.ori = new Ori(random);
   }
 
   /** Conversations under way or still to come. */
@@ -110,18 +170,20 @@ export class World {
     for (const p of people) {
       const a = this.actors.get(p.name);
       if (a) {
+        a.role = p.role;
         a.doing = p.doing;
         if (a.state !== p.state) {
           a.state = p.state;
-          a.restUntil = 0;
+          a.restUntil = a.getsUp = 0;
           if (p.state === "done") a.desk = null;
         }
       } else if (placed || p.state !== "done" || !this.away.has(p.name)) {
-        this.actors.set(p.name, { ...DOOR.outside, ...p, pose: "stand", bubble: null, path: [], goal: null, desk: null, restUntil: 0, queues: 0, clanker: false });
+        this.actors.set(p.name, { ...DOOR.outside, ...p, color: p.color ?? null, pose: "stand", bubble: null, path: [], goal: null, desk: null, rest: null, restUntil: 0, restTurn: 0, getsUp: 0 });
         this.away.delete(p.name);
         this.version++;
       }
     }
+    this.#share([], placed);
     if (!placed && !this.still) return;
     if (placed) this.hush();
     // Those at work choose their desks before the others look for a place to rest.
@@ -129,15 +191,9 @@ export class World {
       if (!placed && a.goal) continue;
       a.goal = null;
       const goal = this.#goalOf(a);
-      Object.assign(a, { goal, path: [], x: goal.x, z: goal.z, face: goal.face, pose: goal.pose, queues: 0, clanker: false });
+      Object.assign(a, { goal, path: [], x: goal.x, z: goal.z, face: goal.face, pose: goal.pose });
       if (goal.leaves) this.#leave(a);
     }
-  }
-
-  /** The office opens: everyone comes in through the door, one after the other. */
-  clockIn(): void {
-    [...this.actors.values()].forEach((a, i) => Object.assign(a, { ...DOOR.outside, path: [], goal: null, pose: "stand", queues: 0.35 + i * 0.5, clanker: true }));
-    this.version++;
   }
 
   tick(seconds: number): void {
@@ -145,24 +201,33 @@ export class World {
     this.#now += dt;
     this.#talk(dt);
     for (const a of [...this.actors.values()]) {
-      if (a.queues > 0) {
-        a.queues -= dt;
-        if (a.queues <= 0) this.version++;
-        continue;
-      }
       const talk = this.#active.find((t) => t.from === a.name || t.to === a.name);
       if (talk && this.#inTalk(a, talk, dt)) continue;
       const goal = this.#goalOf(a);
       if (!same(goal, a.goal)) a.path = way(a, goal);
       a.goal = goal;
-      if (!this.#walk(a, dt * (a.clanker ? HURRY : 1))) continue;
-      a.clanker = false;
+      if (!this.#walk(a, dt)) continue;
       if (goal.leaves) this.#leave(a);
       else {
         a.pose = goal.pose;
         this.#turn(a, goal.face, dt);
       }
     }
+    this.#rotate();
+    this.ori.tick(dt, this.still);
+    this.race.tick(
+      this.still ? 0 : Math.min(seconds, 0.1),
+      GAMERS.map((s) => {
+        const a = [...this.actors.values()].find((x) => same(x, s));
+        return a ? { name: a.name, plays: a.pose === "board game" && a.rest === s } : null;
+      }),
+    );
+  }
+
+  /** Whether it is their turn to say something over a coffee. */
+  chats(a: Actor, seconds: number): boolean {
+    const other = [...this.actors.values()].find((x) => x !== a && x.pose === "chat");
+    return other !== undefined && (Math.sin(seconds * 0.9) + 0.5 * Math.sin(seconds * 0.37) > 0) === (a.z < other.z);
   }
 
   #remove(name: string): void {
@@ -187,18 +252,100 @@ export class World {
       return { ...BOARD, pose: "read" };
     }
     if (a.state === "waiting") {
-      a.desk ??= this.#freeDesk(a.role); // the desk stays theirs meanwhile
+      a.desk ??= this.#freeDesk(a.role);
       if (a.goal && (a.path.length || this.#now < a.restUntil)) return a.goal;
       const others = STROLL.filter((s) => !same(s, a.goal) && !this.#taken(s, a));
       const { kind, ...spot } = others[Math.floor(this.#random() * others.length)] ?? STROLL.at(-1)!;
       a.restUntil = this.#now + 18 + this.#random() * 14;
       return { ...spot, pose: kind };
     }
-    const now = a.goal && LOUNGE.find((s) => same(s, a.goal));
-    const place = now ?? LOUNGE.find((s) => !this.#taken(s, a));
-    if (!place) return { ...DOOR.outside, pose: "stand", leaves: true };
-    const { kind, ...spot } = place;
-    return { ...spot, pose: kind };
+    if (a.goal && this.#now < a.getsUp) return a.goal;
+    if (!a.rest) return { ...DOOR.outside, pose: "stand", leaves: true };
+    const { x, z, face, kind } = a.rest;
+    return { x, z, face, pose: kind };
+  }
+
+  /** Now and then somebody has had enough of what they do. A game ends for all who play it, and there is always some time between two changes. */
+  #rotate(): void {
+    const resting = [...this.actors.values()].filter((a) => a.state === "done" && a.rest);
+    const who = (kind: Pastime) => resting.filter((a) => a.rest!.kind === kind);
+    const enough = (a: Actor) => a.restUntil <= this.#now;
+    const players = who("table tennis");
+    this.race.last = who("board game").some(enough);
+    this.rally.last = players.some(enough) || players.length < 2 || !players.every((a) => a.pose === "table tennis" && same(a, a.rest));
+    if (this.still || this.#now < this.#calm) return;
+    for (const a of resting.filter(enough).sort((x, y) => x.restUntil - y.restUntil)) {
+      const { kind } = a.rest!;
+      const group = together(kind) ? who(kind) : [a];
+      if ((kind === "board game" && !this.race.over) || (kind === "table tennis" && !this.rally.over) || group.some((x) => this.#busy(x))) continue;
+      if (!this.#share(group)) for (const x of group) x.restUntil = this.#now + 30;
+      this.#calm = this.#now + 11 + this.#random() * 11;
+      return;
+    }
+  }
+
+  #busy(a: Actor): boolean {
+    return a.path.length > 0 || this.#active.some((t) => t.from === a.name || t.to === a.name);
+  }
+
+  #share(enough: Actor[] = [], placed = false): boolean {
+    const all = [...this.actors.values()];
+    for (const a of all) if (a.state !== "done") a.rest = null;
+    const resting = this.#wanted.map((p) => this.actors.get(p.name)).filter((a) => a?.state === "done") as Actor[];
+    const coffee = !all.some((a) => a.state !== "done" && LOUNGE.some((s) => s.kind === "chat" && same(a.goal, s)));
+    const n = Math.min(resting.length, LOUNGE.filter((s) => coffee || s.kind !== "chat").length);
+    const having = resting.filter((a) => a.rest && !enough.includes(a));
+    let stay = having.filter((a) => !together(a.rest!.kind) || having.some((b) => b !== a && b.rest!.kind === a.rest!.kind));
+    if (stay.length >= n) return true;
+
+    const tired = enough[0]?.rest?.kind;
+    const counted = (people: Actor[]) => count(people.map((a) => a.rest!.kind));
+    const now = counted(stay);
+    const free = stay.filter((a) => !this.#busy(a));
+    const ways = (asks: Counts, joins = !this.race.last) => choose(n, now, { tired, asks, joins, coffee }, this.#random);
+    const wayChoice = ways(counted(free.filter((a) => a.restUntil - this.#now < SOON))) ?? ways(counted(free)) ?? (tired ? null : ways(now, true));
+    if (!wayChoice) return false;
+
+    const asked: Actor[] = [];
+    for (const kind of ["book", "console"] as const) {
+      const here = stay.filter((a) => a.rest!.kind === kind).sort((a, b) => Number(this.#busy(a)) - Number(this.#busy(b)) || a.restUntil - b.restUntil);
+      asked.push(...here.slice(0, wayChoice.asked[kind]));
+    }
+    stay = stay.filter((a) => !asked.includes(a));
+    const open = (Object.entries(wayChoice.to) as Array<[Pastime, number]>)
+      .sort(([a], [b]) => Number(b === tired) - Number(a === tired))
+      .flatMap(([kind, many]) => {
+        const there = stay.filter((a) => a.rest!.kind === kind);
+        const places = LOUNGE.filter((s) => s.kind === kind && !there.some((a) => a.rest === s));
+        const until = there[0]?.restUntil ?? this.#until(kind, placed);
+        return (together(kind) ? places : this.#mixed(places)).slice(0, many - there.length).map((spot) => ({ spot, until: together(kind) ? until : this.#until(kind, placed) }));
+      });
+    const others = resting.filter((a) => !stay.includes(a) && !asked.includes(a));
+    const chosen = [...asked, ...this.#mixed(others.slice(0, open.length - asked.length))];
+    for (const a of others) {
+      const mine = tired ? -1 : open.findIndex((o) => o.spot === a.rest);
+      a.rest = mine < 0 ? null : a.rest;
+      if (mine >= 0) a.restUntil = open.splice(mine, 1)[0]!.until;
+    }
+    let up = 0;
+    for (const a of chosen) {
+      if (a.rest && !asked.includes(a)) continue;
+      const { spot, until } = open.shift()!;
+      if (a.rest !== spot) a.restTurn++;
+      Object.assign(a, { rest: spot, restUntil: until });
+      if (tired) a.getsUp = this.#now + (up++ + this.#random()) * 0.5;
+    }
+    return true;
+  }
+
+  #until(kind: Pastime, placed: boolean): number {
+    const [least, most] = LASTS[kind];
+    const lasts = least + this.#random() * (most - least);
+    return this.#now + (placed ? lasts * (0.2 + 0.8 * this.#random()) : lasts);
+  }
+
+  #mixed<T>(list: readonly T[]): T[] {
+    return list.map((value) => ({ value, at: this.#random() })).sort((a, b) => a.at - b.at).map((x) => x.value);
   }
 
   #taken(spot: Spot, by: Actor): boolean {
@@ -215,7 +362,6 @@ export class World {
   // -------------------------------------------------------------------------
   // Moving
 
-  /** Go on along the path. True once there. */
   #walk(a: Actor, dt: number): boolean {
     if (this.still && a.path.length) {
       const end = a.path.at(-1)!;
@@ -254,7 +400,6 @@ export class World {
   // Talking
 
   #talk(dt: number): void {
-    // Two conversations can go on at once, but nobody is in two, and nobody hears things in the wrong order.
     const busy = new Set(this.#active.flatMap((t) => [t.from, t.to]).filter((n) => n !== null));
     this.#queue = this.#queue.filter((t) => {
       const who = [t.from, t.to].filter((n) => n !== null);
@@ -275,7 +420,6 @@ export class World {
       if (t.left === null) {
         t.waited += dt;
         const ready = [from, to].every((a) => !a || a.path.length === 0) && (t.at !== null || !from);
-        // Someone who takes too long to get there is talked to from afar.
         if (!ready && t.waited < 14) continue;
         for (const a of [from, to]) {
           if (!a?.path.length) continue;
@@ -294,7 +438,6 @@ export class World {
     this.#active = this.#active.filter((t) => t.left === null || t.left > 0);
   }
 
-  /** Someone who waits goes back to the desk to hear a report. */
   #sitDown(a: Actor): void {
     a.desk ??= this.#freeDesk(a.role);
     if (!a.desk) return;
@@ -303,7 +446,6 @@ export class World {
     a.restUntil = this.#now + 20;
   }
 
-  /** What a conversation asks of someone in it. False if they go on with their own things. */
   #inTalk(a: Actor, t: Active, dt: number): boolean {
     if (t.from === a.name) {
       if (t.left !== null) {
@@ -321,7 +463,6 @@ export class World {
       return true;
     }
     if (t.left === null) return false;
-    // A visitor in front of the desk is looked at without turning the chair around.
     a.pose = "listen";
     const from = t.from === null ? null : this.actors.get(t.from)!;
     if (from) this.#turn(a, Math.atan2(from.x - a.x, from.z - a.z), dt);
@@ -334,7 +475,6 @@ export class World {
     const used = this.#active.map((t) => t.at);
     const goal = other.goal ?? this.#goalOf(other);
     if (other.desk && same(goal, other.desk.sit)) return other.desk.visit.find((s) => !used.some((u) => same(u, s))) ?? other.desk.visit[0]!;
-    // Next to where they are or where they are going, on the side the speaker comes from.
     const angle = Math.atan2(from.x - goal.x, from.z - goal.z);
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1, Math.PI]) {
       const spot = { x: goal.x + Math.sin(angle + turn) * 1.05, z: goal.z + Math.cos(angle + turn) * 1.05, face: angle + turn + Math.PI };

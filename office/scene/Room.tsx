@@ -1,15 +1,22 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
 import type { Role } from "../server/types.ts";
+import type { BoardId } from "../world/designs.ts";
 import { ROLE_COLORS } from "../world/look.ts";
-import { DESKS, DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, type Desk } from "../world/plan.ts";
-import type { World } from "../world/world.ts";
+import { DESKS, DOOR, FACE, FURNITURE as F, LOUNGE, ROOM, SCRATCHER, TEEPEE, WALL, WALL_PERCH, type Desk } from "../world/plan.ts";
+import type { News } from "../world/stage.ts";
+import { beanbagPropOf, loungePropOf, type World } from "../world/world.ts";
+import { BoardGame } from "./BoardGame.tsx";
+import { Board } from "./boards.tsx";
+import { background, drawDesktop, painted, partsIn } from "./desktop.ts";
 import { fuse, LIVE } from "./fuse.ts";
 import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
+import { StudioFloorLamps } from "./Lamps.tsx";
+import { OriScratcher, OriTeepee, OriWallPerch } from "./Ori.tsx";
 
 /** Things in the room that open something. */
-export type Thing = "door" | "board" | "shelf" | "ideas" | "safe" | "phone";
+export type Thing = "door" | "board" | "shelf" | "ideas" | "safe" | "phone" | "retro" | "ori" | "teepee" | "scratcher" | "perch";
 
 const PLASTER = "#e9e6df";
 const INK = "#24282f";
@@ -31,7 +38,8 @@ const tint = (color: string, base: string, much: number) => `#${new Color(base).
 const planks = () =>
   once("planks", () => {
     const random = dice(17);
-    return drawn(3072, 2048, (c) => {
+    return drawn(1536, 1024, (c) => {
+      c.scale(0.5, 0.5);
       const rows = 60;
       const h = 2048 / rows;
       for (let row = 0; row < rows; row++) {
@@ -66,10 +74,11 @@ const planks = () =>
 
 function Floor() {
   const [w, d] = [ROOM.right - ROOM.left, ROOM.front - ROOM.back];
+  const [cx, cz] = [(ROOM.left + ROOM.right) / 2, (ROOM.back + ROOM.front) / 2];
   return (
     <>
-      <Box at={[-0.1, -0.2, -0.1]} size={[w + 0.2, 0.19, d + 0.2]} color={INK} finish="satin" round={0.01} />
-      <mesh rotation-x={-Math.PI / 2} receiveShadow>
+      <Box at={[cx - 0.1, -0.2, cz - 0.1]} size={[w + 0.2, 0.19, d + 0.2]} color={INK} finish="satin" round={0.01} />
+      <mesh position={[cx, 0, cz]} rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[w, d]} />
         <meshPhysicalMaterial map={planks()} roughness={0.5} clearcoat={0.12} clearcoatRoughness={0.4} />
       </mesh>
@@ -85,6 +94,7 @@ function Rug({ x, z, w, d, role }: { x: number; z: number; w: number; d: number;
 /** The walls are cut open like in an architect's drawing: dark where the cut goes through. */
 function Walls() {
   const { left, right, back, front, height } = ROOM;
+  const [cx, cz] = [(left + right) / 2, (back + front) / 2];
   const sill = 0.42;
   const top = 2.36;
   const windows = [{ from: -3.5, to: -1.4 }, { from: 1.35, to: 3.6 }] as const;
@@ -93,9 +103,9 @@ function Walls() {
   const piece = (from: number, to: number, y: number, h: number) => <Box key={`${from} ${y}`} at={[left - 0.1, y, (from + to) / 2]} size={[0.2, h, to - from]} color={PLASTER} round={0.002} />;
   return (
     <>
-      <Box at={[0, 0, back - 0.1]} size={[right - left, height, 0.2]} color={PLASTER} round={0.002} />
-      <Box at={[-0.1, height, back - 0.1]} size={[right - left + 0.2, 0.012, 0.2]} color={INK} round={0.002} />
-      <Box at={[left - 0.1, height, (back + front) / 2]} size={[0.2, 0.012, front - back]} color={INK} round={0.002} />
+      <Box at={[cx, 0, back - 0.1]} size={[right - left, height, 0.2]} color={PLASTER} round={0.002} />
+      <Box at={[cx - 0.1, height, back - 0.1]} size={[right - left + 0.2, 0.012, 0.2]} color={INK} round={0.002} />
+      <Box at={[left - 0.1, height, cz]} size={[0.2, 0.012, front - back]} color={INK} round={0.002} />
       <Box at={[right + 0.006, 0, back - 0.1]} size={[0.012, height, 0.2]} color={INK} round={0.002} />
       <Box at={[left - 0.1, 0, front + 0.006]} size={[0.2, height, 0.012]} color={INK} round={0.002} />
       {piece(back - 0.2, windows[0].from, 0, height)}
@@ -125,7 +135,7 @@ function Walls() {
         );
       })}
       {/* A thin line where walls meet the floor. */}
-      <Box at={[0, 0, back + 0.008]} size={[right - left, 0.07, 0.016]} color={PAPER} finish="satin" round={0.003} />
+      <Box at={[cx, 0, back + 0.008]} size={[right - left, 0.07, 0.016]} color={PAPER} finish="satin" round={0.003} />
       <Slats />
     </>
   );
@@ -210,44 +220,60 @@ function Chair({ desk, world }: { desk: Desk; world: World }) {
   );
 }
 
-/** What is on a screen, by role. Lines and blocks: nobody can read it from here. */
-const onScreen = (role: Role) =>
-  once(`screen ${role}`, () => {
+/** The program someone works with, by role (dark Windows / Linux IDE, NLE timeline, or Studio dashboard). */
+const program = (role: Role) =>
+  once(`program ${role}`, () => {
     const random = dice(role.length * 7);
     const color = ROLE_COLORS[role];
-    const texture = drawn(512, 320, (c) => {
-      const dark = role === "developer" || role === "tester";
-      c.fillStyle = dark ? "#171c26" : "#eef1f4";
+    return painted(512, 320, (c) => {
+      c.fillStyle = "#121822";
       c.fillRect(0, 0, 512, 320);
-      const line = (x: number, y: number, w: number, h: number, fill: string) => ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, h / 2), c.fill());
-      if (role === "developer") {
-        c.fillStyle = "#10141c";
-        c.fillRect(0, 0, 112, 320);
-        for (let i = 0; i < 9; i++) line(16, 24 + i * 24, 40 + random() * 44, 6, "#49566c");
-        for (let i = 0, deep = 0; i < 14; i++) {
-          deep = Math.max(0, Math.min(4, deep + Math.floor(random() * 3) - 1));
-          let x = 136 + deep * 18;
-          for (const tone of ["#e0a45c", "#8fb3e8", "#c4ccd8"].slice(0, 1 + Math.floor(random() * 3))) {
-            const w = 24 + random() * 74;
-            line(x, 22 + i * 20, w, 7, tone);
-            x += w + 10;
-          }
-        }
-      } else if (role === "tester") {
+      c.fillStyle = "#0c1017";
+      c.fillRect(0, 0, 104, 320);
+      const line = (x: number, y: number, w: number, h: number, fill: string) => ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, 3), c.fill());
+      for (let i = 0; i < 8; i++) line(14, 22 + i * 26, 38 + random() * 42, 6, i === 1 ? "#4ca3b5" : "#3a4659");
+      if (role === "developer" || role === "designer") {
+        // Two-column script / NLE timeline blocks (Premiere / VS Code dark style)
+        line(124, 20, 180, 12, "#e08a3c");
         for (let i = 0; i < 9; i++) {
-          line(28, 26 + i * 31, 14, 14, i === 5 ? "#e0635a" : "#5fc088");
-          line(58, 29 + i * 31, 120 + random() * 220, 8, "#aab4c4");
+          line(124, 48 + i * 18, 90 + random() * 60, 6, "#4ca3b5");
+          line(292, 48 + i * 18, 110 + random() * 88, 6, "#b7c4d6");
         }
-      } else if (role === "designer") {
-        line(24, 24, 200, 16, "#22262e");
-        for (const [x, y, w, h, fill] of [[24, 60, 288, 232, "#d9cfe6"], [330, 60, 158, 108, color], [330, 184, 158, 108, "#efd9b4"]] as const) ((c.fillStyle = fill), c.beginPath(), c.roundRect(x, y, w, h, 10), c.fill());
+        // Bottom timeline tracks
+        c.fillStyle = "#0e131b";
+        c.fillRect(104, 226, 408, 94);
+        line(120, 240, 150, 14, "#4ca3b5");
+        line(278, 240, 190, 14, "#e08a3c");
+        line(120, 262, 240, 14, "#5aa87c");
+        line(156, 284, 290, 12, color);
+      } else if (role === "tester") {
+        // Creative direction / thumbnail & retention checklist dark view
+        for (let i = 0; i < 8; i++) {
+          line(126, 26 + i * 32, 13, 13, i === 5 ? "#e08a3c" : "#5fc088");
+          line(152, 29 + i * 32, 120 + random() * 190, 7, "#9fb0c7");
+        }
       } else {
-        line(40, 34, 210, 15, "#22262e");
-        for (let i = 0; i < 10; i++) line(40, 76 + i * 22, i % 5 === 4 ? 120 : 260 + random() * 150, 7, "#9aa3af");
-        if (role === "manager") for (let i = 0; i < 6; i++) line(330 + i * 26, 250 - i * 22, 14, 30 + i * 22, color);
+        // Showrunner / Researcher dark workspace + metrics bars
+        line(126, 26, 196, 13, "#eef3fa");
+        for (let i = 0; i < 9; i++) line(126, 62 + i * 22, i % 4 === 3 ? 130 : 210 + random() * 130, 6, "#7e90a8");
+        if (role === "manager") for (let i = 0; i < 6; i++) line(340 + i * 25, 256 - i * 20, 14, 30 + i * 20, i % 2 ? "#4ca3b5" : color);
       }
     });
-    return new MeshBasicMaterial({ map: texture });
+  });
+
+const DOTS = 800;
+
+/** Their desktop with the program on it. */
+const onScreen = (role: Role) =>
+  once(`screen ${role}`, () => {
+    const image = program(role);
+    const show = (photo: HTMLImageElement | null) => (c: CanvasRenderingContext2D) => drawDesktop(c, photo, { image, parts: [{ x: 0, y: 0, w: image.width, h: image.height }] });
+    const material = new MeshBasicMaterial({ map: drawn(DOTS, DOTS * 0.6, show(null)) });
+    void background().then((photo) => {
+      show(photo)((material.map!.image as HTMLCanvasElement).getContext("2d")!);
+      material.map!.needsUpdate = true;
+    });
+    return material;
   });
 
 const LOOKS_UP = 0.06;
@@ -269,14 +295,9 @@ function usePicture(src: string | null, shape: number): MeshBasicMaterial | null
     let current = true;
     const image = new Image();
     image.src = src;
-    image.decode().then(
-      () => {
-        if (!current) return;
-        const wide = 640;
-        const high = Math.round(wide / shape);
-        const { naturalWidth: w, naturalHeight: h } = image;
-        const size = Math.max(wide / w, high / h);
-        setShown(new MeshBasicMaterial({ map: drawn(wide, high, (c) => c.drawImage(image, (wide - w * size) / 2, 0, w * size, h * size)) }));
+    Promise.all([background(), image.decode()]).then(
+      ([photo]) => {
+        if (current) setShown(new MeshBasicMaterial({ map: drawn(DOTS, Math.round(DOTS / shape), (c) => drawDesktop(c, photo, { image, parts: partsIn(image) })) }));
       },
       () => {}, // the last one stays
     );
@@ -294,6 +315,7 @@ function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: num
     <group
       position={at}
       rotation-y={turn}
+      userData={LIVE}
       onClick={
         click &&
         ((e: ThreeEvent<MouseEvent>) => {
@@ -305,22 +327,27 @@ function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: num
       onPointerOver={point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true)))}
       onPointerOut={point && (() => point(false))}
     >
-      {/* Unseen, and a little larger, so that it is easy to hit. */}
-      <mesh position={[0, 0.1 + h / 2, 0]} visible={false}>
-        <boxGeometry args={[w + 0.16, h + 0.26, 0.2]} />
+      {/* Transparent hitbox kept visible to Raycaster (and excluded from fuse via LIVE). */}
+      <mesh position={[0, 0.1 + h / 2, 0]} userData={LIVE}>
+        <boxGeometry args={[w + 0.18, h + 0.28, 0.24]} />
+        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
-      <Box at={[0, 0, 0.05]} size={[0.2, 0.01, 0.16]} color={STEEL} finish="metal" round={0.004} />
-      <Box at={[0, 0, 0.06]} size={[0.07, 0.22, 0.012]} color={STEEL} finish="metal" round={0.005} />
+      {/* Matte dark PC monitor stand (angular base + sturdy dark column, no silver iMac aluminum) */}
+      <Box at={[0, 0, 0.045]} size={[0.24, 0.011, 0.17]} color="#1d222b" finish="satin" round={0.003} />
+      <Box at={[0, 0.011, 0.085]} size={[0.056, 0.22, 0.024]} color="#181c24" finish="satin" round={0.004} />
       <group position={[0, 0.12, 0]} rotation-x={LOOKS_UP}>
-        <Box size={[w, h, 0.018]} color={STEEL} finish="metal" round={0.008} />
-        <mesh position={[0, h / 2, -0.0098]} rotation-y={Math.PI} material={paint("#0d0f13", "gloss")}>
+        <Box size={[w, h, 0.022]} color="#181c24" finish="satin" round={0.004} />
+        <Box at={[0, h * 0.26, 0.011]} size={[w * 0.56, h * 0.44, 0.012]} color="#13171e" finish="satin" round={0.003} />
+        <mesh position={[0, h / 2, -0.0114]} rotation-y={Math.PI} material={paint("#0a0d12", "gloss")}>
           <planeGeometry args={[w - 0.004, h - 0.004]} />
         </mesh>
-        {(on || real) && (
-          <mesh position={[0, h / 2, -0.0106]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE}>
-            <planeGeometry args={[w - 0.028, h - 0.028]} />
+        {(on || real || Boolean(click)) && (
+          <mesh position={[0, h / 2, -0.0122]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE}>
+            <planeGeometry args={[w - 0.022, h - 0.024]} />
           </mesh>
         )}
+        {/* Subtle monitor power LED on bottom-right chin */}
+        <Ball at={[-w / 2 + 0.032, 0.007, -0.012]} r={0.0035} color={on ? "#4ca3b5" : "#e08a3c"} glow={1.6} castShadow={false} />
       </group>
     </group>
   );
@@ -361,11 +388,26 @@ function DeskLamp({ at, side, on }: { at: Vec; side: 1 | -1; on: boolean }) {
   );
 }
 
+/** Dark deskmat + mechanical RGB-accent keyboard + dark ergonomic PC mouse (no white Magic Keyboard/Mouse). */
 const Keyboard = ({ x = 0 }: { x?: number }) => (
   <>
-    <Box at={[x, 0.75, -0.2]} size={[0.32, 0.012, 0.11]} color={PAPER} finish="satin" round={0.005} />
-    <Ball at={[x + 0.25, 0.758, -0.2]} r={0.024} color={PAPER} finish="gloss" scale={[0.9, 0.5, 1.5]} />
+    <Box at={[x + 0.07, 0.747, -0.2]} size={[0.56, 0.003, 0.2]} color="#151922" finish="cloth" round={0.006} castShadow={false} />
+    <Box at={[x, 0.75, -0.2]} size={[0.34, 0.016, 0.125]} color="#1b2029" finish="metal" round={0.004} />
+    <Box at={[x, 0.766, -0.198]} size={[0.316, 0.007, 0.096]} color="#282f3c" finish="satin" round={0.002} />
+    <Box at={[x, 0.752, -0.263]} size={[0.31, 0.003, 0.004]} color="#4ca3b5" glow={1.2} castShadow={false} />
+    <Ball at={[x + 0.26, 0.759, -0.2]} r={0.025} color="#1f242e" finish="satin" scale={[0.92, 0.56, 1.52]} />
+    <Box at={[x + 0.26, 0.771, -0.184]} size={[0.005, 0.005, 0.014]} color="#4ca3b5" glow={0.9} castShadow={false} />
   </>
+);
+
+/** Compact dark workstation PC tower tucked under each agent's desk. */
+const PcTower = ({ x, accent, on }: { x: number; accent: string; on: boolean }) => (
+  <group position={[x, 0, 0.06]}>
+    <Box at={[0, 0.005, 0]} size={[0.19, 0.39, 0.41]} color="#181c24" finish="satin" round={0.008} />
+    <Box at={[0, 0.025, -0.206]} size={[0.16, 0.34, 0.006]} color="#10131a" finish="matte" round={0.003} />
+    <Box at={[-0.064, 0.045, -0.209]} size={[0.006, 0.29, 0.004]} color={on ? accent : "#4ca3b5"} glow={on ? 1.8 : 0.9} castShadow={false} />
+    <Ball at={[0.055, 0.397, -0.16]} r={0.005} color="#e08a3c" glow={1.4} castShadow={false} />
+  </group>
 );
 
 const Mug = ({ at, color }: { at: Vec; color: string }) => <Rod at={at} r={0.032} top={0.038} h={0.085} color={color} finish="gloss" />;
@@ -375,11 +417,41 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
   const color = ROLE_COLORS[role];
   const boss = role === "manager";
   const wide = boss ? 1.8 : 1.5;
+  const { click, point } = useContext(OnDesk);
+  const deskEvents = {
+    onClick:
+      click &&
+      ((e: ThreeEvent<MouseEvent>) => {
+        if (e.delta > 4) return;
+        e.stopPropagation();
+        click();
+      }),
+    onPointerOver: point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true))),
+    onPointerOut: point && (() => point(false)),
+  };
   return (
     <>
       <Chair desk={desk} world={world} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
       <group position={[desk.x, 0, desk.z]} rotation-y={desk.face}>
+        {/* Hitbox completo del escritorio para que cualquier parte active el circulito y abra la pantalla */}
+        {boss ? (
+          <>
+            <mesh position={[0, 0.37, 0]} userData={LIVE} {...deskEvents}>
+              <boxGeometry args={[wide + 0.08, 0.74, 0.84]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+            <mesh position={[0.3, 0.96, 0.04]} userData={LIVE} {...deskEvents}>
+              <boxGeometry args={[1.18, 0.46, 0.78]} />
+              <meshBasicMaterial visible={false} />
+            </mesh>
+          </>
+        ) : (
+          <mesh position={[0, 0.58, 0]} userData={LIVE} {...deskEvents}>
+            <boxGeometry args={[wide + 0.08, 1.16, 0.84]} />
+            <meshBasicMaterial visible={false} />
+          </mesh>
+        )}
         <Box at={[0, 0.715, 0]} size={[wide, 0.032, 0.74]} color={boss ? WALNUT : role === "designer" ? PAPER : OAK} finish={role === "designer" ? "satin" : "wood"} round={0.01} />
         {[-1, 1].map((s) => (
           <group key={s} position={[s * (wide / 2 - 0.12), 0, 0]}>
@@ -390,6 +462,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
           </group>
         ))}
         {boss && <Box at={[0, 0.36, 0.33]} size={[1.52, 0.355, 0.02]} color={WALNUT} finish="wood" round={0.004} />}
+        <PcTower x={wide / 2 - 0.27} accent={color} on={on} />
         <DeskLamp at={[boss ? -0.72 : role === "tester" ? 0.62 : -0.62, 0.747, 0.2]} side={role === "tester" ? 1 : -1} on={on} />
         {boss && (
           <>
@@ -401,50 +474,53 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         )}
         {role === "researcher" && (
           <>
-            <Screen at={[0.02, 0.747, 0.16]} w={0.52} on={on} role={role} />
-            <Keyboard />
+            <Screen at={[-0.14, 0.747, 0.16]} w={0.62} on={on} role={role} turn={-0.06} />
+            <Screen at={[0.42, 0.747, 0.1]} w={0.42} on={on} role={role} turn={0.3} second />
+            <Keyboard x={-0.1} />
             {(["#4a5a6a", "#b58a4a", "#e4ddd0", "#8a4a42"] as const).map((c, i) => (
-              <Box key={c} at={[0.54, 0.747 + i * 0.032, 0.14]} size={[0.24 - i * 0.012, 0.032, 0.17]} color={c} finish="cloth" round={0.004} rotation-y={i * 0.16 - 0.22} />
+              <Box key={c} at={[-0.6, 0.747 + i * 0.032, 0.12]} size={[0.22 - i * 0.012, 0.032, 0.16]} color={c} finish="cloth" round={0.004} rotation-y={i * 0.16 - 0.22} />
             ))}
-            <Box at={[-0.36, 0.747, -0.14]} size={[0.21, 0.004, 0.29]} color={PAPER} round={0.001} rotation-y={-0.14} />
-            <Box at={[-0.33, 0.751, -0.12]} size={[0.21, 0.004, 0.29]} color="#ffffff" round={0.001} rotation-y={0.08} />
-          </>
-        )}
-        {role === "developer" && (
-          <>
-            <Screen at={[-0.18, 0.747, 0.15]} w={0.6} on={on} role={role} turn={-0.1} />
-            <Screen at={[0.42, 0.747, 0.1]} w={0.44} on={on} role={role} turn={0.34} second />
-            <Keyboard x={-0.08} />
-            <Mug at={[0.62, 0.747, -0.18]} color="#5b6b74" />
+            <Box at={[0.38, 0.747, -0.16]} size={[0.21, 0.004, 0.28]} color={PAPER} round={0.001} rotation-y={-0.14} />
+            <Box at={[0.41, 0.751, -0.14]} size={[0.21, 0.004, 0.28]} color="#ffffff" round={0.001} rotation-y={0.08} />
           </>
         )}
         {role === "designer" && (
           <>
-            <Screen at={[-0.12, 0.747, 0.18]} w={0.66} on={on} role={role} />
-            <Box at={[-0.08, 0.75, -0.17]} size={[0.38, 0.01, 0.26]} color={INK} finish="gloss" round={0.004} />
-            {([["#d9b06a", 0], ["#7f9c8c", 1], ["#b8705a", 2], ["#5f6f92", 3]] as const).map(([c, i]) => (
-              <Box key={c} at={[0.44 + (i % 2) * 0.13, 0.747, -0.05 - Math.floor(i / 2) * 0.16]} size={[0.1, 0.006, 0.13]} color={c} round={0.002} rotation-y={0.05 * i - 0.06} />
-            ))}
-            <Rod at={[0.6, 0.747, 0.2]} r={0.035} h={0.1} color={INK} finish="satin" />
-            {[0.16, -0.1, 0.02].map((lean, i) => (
-              <Rod key={lean} at={[0.6 + lean * 0.12, 0.8, 0.2 + (i - 1) * 0.012]} r={0.005} h={0.15} color={[color, BRASS, PAPER][i]!} finish="satin" rotation-z={-lean} sides={8} />
+            <Screen at={[-0.12, 0.747, 0.18]} w={0.68} on={on} role={role} />
+            <Keyboard x={-0.1} />
+            {/* Interfaz de audio + Micrófono dinámico en brazo articulado para guion y Voice Over */}
+            <Box at={[0.38, 0.747, 0.12]} size={[0.16, 0.048, 0.13]} color="#1f242d" finish="metal" round={0.008} />
+            <Ball at={[0.35, 0.798, 0.12]} r={0.014} color="#4ca3b5" glow={1.4} castShadow={false} />
+            <Wire through={[[0.58, 0.747, 0.22], [0.58, 1.04, 0.16], [0.36, 1.12, 0.02], [0.24, 0.96, -0.08]]} r={0.009} color={INK} finish="metal" />
+            <Rod at={[0.23, 0.92, -0.09]} r={0.028} h={0.09} color="#1b1e24" finish="metal" rotation-x={0.9} sides={18} />
+            <Rod at={[0.23, 0.955, -0.135]} r={0.03} h={0.026} color="#b8465e" finish="cloth" rotation-x={0.9} sides={18} />
+            {/* Fichas de los 7 Pilares */}
+            {([["#e08a3c", 0], ["#4ca3b5", 1], ["#5aa87c", 2], ["#9068bb", 3]] as const).map(([c, i]) => (
+              <Box key={c} at={[0.42 + (i % 2) * 0.12, 0.747, -0.08 - Math.floor(i / 2) * 0.14]} size={[0.095, 0.006, 0.12]} color={c} round={0.002} rotation-y={0.05 * i - 0.06} />
             ))}
           </>
         )}
         {role === "tester" && (
           <>
-            <Screen at={[-0.14, 0.747, 0.16]} w={0.54} on={on} role={role} turn={-0.06} />
+            <Screen at={[-0.14, 0.747, 0.16]} w={0.62} on={on} role={role} turn={-0.05} />
             <Keyboard x={-0.12} />
-            {[0.3, 0.41].map((x, i) => (
+            {/* Previews verticales de Reels (Oiga esto) */}
+            {[0.3, 0.42].map((x, i) => (
               <group key={x} position={[x, 0.747, -0.1]} rotation-y={0.08 - i * 0.1}>
-                <Box size={[0.076, 0.009, 0.155]} color={INK} finish="gloss" round={0.004} />
-                {on && (
-                  <mesh position-y={0.0096} rotation-x={-Math.PI / 2} material={onScreen("designer")}>
-                    <planeGeometry args={[0.068, 0.146]} />
-                  </mesh>
-                )}
+                <Box size={[0.078, 0.01, 0.158]} color={INK} finish="gloss" round={0.004} />
+                <mesh position-y={0.0106} rotation-x={-Math.PI / 2} material={onScreen("designer")} userData={LIVE}>
+                  <planeGeometry args={[0.07, 0.148]} />
+                </mesh>
               </group>
             ))}
+            {/* Cámara mirrorless con lente sobre mini trípode en la estación de Dirección Creativa */}
+            <group position={[0.52, 0.747, 0.14]} rotation-y={-0.45}>
+              <Rod at={[0, 0, 0]} r={0.045} top={0.018} h={0.07} color={INK} finish="metal" sides={12} />
+              <Box at={[0, 0.07, 0]} size={[0.13, 0.085, 0.065]} color="#1c1f26" finish="satin" round={0.01} />
+              <Box at={[-0.035, 0.155, 0]} size={[0.05, 0.024, 0.048]} color="#1c1f26" finish="satin" round={0.006} />
+              <Rod at={[0, 0.11, -0.065]} r={0.034} h={0.075} color="#14161b" finish="metal" rotation-x={Math.PI / 2} sides={20} />
+              <Rod at={[0, 0.11, -0.038]} r={0.036} h={0.008} color="#e08a3c" finish="metal" rotation-x={Math.PI / 2} sides={20} />
+            </group>
             <Box at={[-0.58, 0.747, -0.06]} size={[0.18, 0.009, 0.25]} color={STEEL} finish="metal" round={0.004} />
           </>
         )}
@@ -591,16 +667,47 @@ function Shelf() {
       <Fern at={[-1.3, 1.926, 0.02]} size={1.25} />
       <Turned at={[1.9, 1.926, 0]} line={[[0.001, 0], [0.06, 0], [0.1, 0.12], [0.085, 0.26], [0.035, 0.36], [0.04, 0.4]]} color={PETROL} finish="gloss" />
       <Turned at={[2.2, 1.926, 0.03]} line={[[0.001, 0], [0.05, 0], [0.075, 0.06], [0.06, 0.13], [0.066, 0.15]]} color="#d6d0c5" finish="matte" />
+      <Fern at={[0.45, 1.926, 0.02]} size={1.05} seed={29} />
+      {/* Consolas y colección gamer en la estantería */}
+      <group position={[0.18, 0.546, 0.02]}>
+        {/* Consola retro gris con detalles morados (estilo SNES) */}
+        <Box at={[0, 0, 0]} size={[0.26, 0.065, 0.2]} color="#c9c6be" finish="satin" round={0.008} />
+        <Box at={[-0.04, 0.065, 0.02]} size={[0.12, 0.014, 0.05]} color="#8f8b82" round={0.003} />
+        <Box at={[0.06, 0.065, -0.02]} size={[0.04, 0.012, 0.04]} color="#7e63b8" round={0.003} />
+        <Box at={[0.06, 0.065, 0.04]} size={[0.04, 0.012, 0.04]} color="#9d85d1" round={0.003} />
+        {/* Cartuchos retro de colores */}
+        {["#b8465e", "#4ca3b5", "#e08a3c"].map((c, i) => (
+          <Box key={c} at={[-0.22 - i * 0.032, 0, 0]} size={[0.024, 0.13, 0.11]} color={c} finish="satin" round={0.003} />
+        ))}
+      </group>
+      {/* Consola vertical moderna (estilo PS5) con línea de luz cian */}
+      <group position={[2.85, 1.926, 0.02]}>
+        <Box at={[0, 0, 0]} size={[0.09, 0.34, 0.22]} color={INK} finish="gloss" round={0.012} />
+        <Box at={[-0.048, 0.005, 0]} size={[0.014, 0.35, 0.23]} color={PAPER} finish="satin" round={0.006} />
+        <Box at={[0.048, 0.005, 0]} size={[0.014, 0.35, 0.23]} color={PAPER} finish="satin" round={0.006} />
+        <Box at={[0, 0.06, 0.108]} size={[0.008, 0.24, 0.005]} color="#4ca3b5" glow={2.2} round={0} castShadow={false} />
+      </group>
     </group>
   );
 }
 
-function Lounge() {
+function Lounge({ world }: { world: World }) {
   const flutes = useMemo(() => Array.from({ length: 44 }, (_, i) => ({ m: new Matrix4().setPosition(0.29, 0.43, -1.08 + i * 0.0502) })), []);
+  const tableSwitch = useRef<Group>(null!);
+  useFrame(() => {
+    let taken = false;
+    for (const a of world.actors.values()) {
+      if (loungePropOf(a, world) === "switch") {
+        taken = true;
+        break;
+      }
+    }
+    tableSwitch.current.visible = !taken;
+  });
   return (
     <>
-      <Rod at={[-4.6, 0, 2.55]} r={2.25} h={0.02} color="#d8d1c4" finish="cloth" sides={96} castShadow={false} />
-      <Rod at={[-4.6, 0.004, 2.55]} r={1.98} h={0.02} color="#c4bbab" finish="cloth" sides={96} castShadow={false} />
+      <Rod at={[-4.7, 0, 2.45]} r={2.25} h={0.02} color="#d8d1c4" finish="cloth" sides={96} castShadow={false} />
+      <Rod at={[-4.7, 0.004, 2.45]} r={1.98} h={0.02} color="#c4bbab" finish="cloth" sides={96} castShadow={false} />
       <group position={[F.sofa.x, 0, F.sofa.z]}>
         {[-1.25, 1.25].flatMap((x) => [-0.26, 0.32].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.014} h={0.12} color={INK} finish="satin" sides={12} />))}
         <Box at={[0, 0.11, 0.03]} size={[2.84, 0.13, 0.8]} color={PETROL} finish="cloth" round={0.04} />
@@ -625,6 +732,17 @@ function Lounge() {
         <Box at={[0.26, 0.334, 0.03]} size={[0.3, 0.026, 0.22]} color="#e6dfd2" round={0.003} rotation-y={0.35} />
         <Box at={[0.27, 0.36, 0.03]} size={[0.25, 0.022, 0.19]} color="#8a4038" round={0.003} rotation-y={0.2} />
         <Turned at={[-0.26, 0.334, -0.02]} line={[[0.001, 0.008], [0.05, 0], [0.12, 0.035], [0.155, 0.075], [0.148, 0.078], [0.11, 0.045], [0.001, 0.022]]} color={INK} finish="satin" />
+        {/* Consola portátil (estilo Switch) sobre la mesa de café: desaparece cuando un agente la toma en el sofá */}
+        <group position={[0.0, 0.334, -0.14]} rotation-y={-0.18} ref={tableSwitch} userData={LIVE}>
+          <Box at={[0, 0, 0]} size={[0.16, 0.016, 0.095]} color={INK} finish="gloss" round={0.005} />
+          <Box at={[-0.098, 0, 0]} size={[0.036, 0.018, 0.095]} color="#3ba7c9" finish="satin" round={0.008} />
+          <Box at={[0.098, 0, 0]} size={[0.036, 0.018, 0.095]} color="#d64f4f" finish="satin" round={0.008} />
+        </group>
+        <group position={[-0.04, 0.334, 0.13]} rotation-y={0.42}>
+          <Box at={[0, 0, 0]} size={[0.13, 0.024, 0.075]} color="#262b34" finish="satin" round={0.014} />
+          <Ball at={[-0.035, 0.024, 0]} r={0.011} color="#4ca3b5" finish="satin" />
+          <Ball at={[0.035, 0.024, 0.006]} r={0.011} color="#e08a3c" finish="satin" />
+        </group>
       </group>
       {/* The leather chair. */}
       <group position={[F.armchair.x, 0, F.armchair.z]} rotation-y={FACE.right}>
@@ -632,7 +750,7 @@ function Lounge() {
         <Box at={[0, 0.19, 0.03]} size={[0.68, 0.17, 0.66]} color={COGNAC} finish="leather" round={0.07} />
         <Shell at={[0, 0.2, 0.04]} r={0.44} thick={0.11} h={0.46} reach={3.5} color={COGNAC} finish="leather" />
       </group>
-      {LOUNGE.filter((s) => s.kind === "beanbag").map((s, i) => (
+      {LOUNGE.filter((s) => s.seat === "beanbag").map((s, i) => (
         <group key={s.x} position={[s.x - Math.sin(s.face) * 0.05, 0, s.z - Math.cos(s.face) * 0.05]} rotation-y={s.face}>
           <Turned line={[[0.001, 0], [0.34, 0.01], [0.44, 0.1], [0.42, 0.22], [0.28, 0.27], [0.001, 0.26]]} color={i ? "#a99c88" : "#7f8b7c"} finish="cloth" />
           <Shell at={[0, 0.1, 0.03]} r={0.47} thick={0.17} h={0.4} reach={2.3} color={i ? "#a99c88" : "#7f8b7c"} finish="cloth" />
@@ -655,6 +773,16 @@ function Lounge() {
         {[0.14, 0.26, 0.38].map((z, i) => (
           <Mug key={z} at={[0.05 + (i % 2) * 0.09, 0.89, z]} color={i === 1 ? PETROL : PAPER} />
         ))}
+        {/* Chemex de café filtrado + molino y tarro de café colombiano */}
+        <group position={[-0.06, 0.89, 0.56]}>
+          <Turned line={[[0.001, 0], [0.068, 0], [0.074, 0.05], [0.034, 0.125], [0.064, 0.2], [0.058, 0.205], [0.028, 0.13]]} color="#dde6e8" finish="gloss" />
+          <Rod at={[0, 0.1, 0]} r={0.037} h={0.048} color={OAK} finish="wood" sides={20} />
+        </group>
+        <group position={[0.08, 0.89, -0.88]}>
+          <Box at={[0, 0, 0]} size={[0.13, 0.22, 0.13]} color="#262930" finish="satin" round={0.015} />
+          <Rod at={[0, 0.22, 0]} r={0.052} top={0.065} h={0.08} color="#3a271c" finish="gloss" sides={20} />
+        </group>
+        <Rod at={[-0.12, 0.89, -0.86]} r={0.048} h={0.14} color="#8a5634" finish="matte" sides={18} />
         <Fern at={[-0.06, 0.89, 0.86]} size={1.1} seed={12} />
       </group>
     </>
@@ -679,12 +807,9 @@ function ArcLamp() {
 function TableTennis({ world }: { world: World }) {
   const ball = useRef<Mesh>(null!);
   useFrame(({ clock }) => {
-    const players = [...world.actors.values()].filter((a) => a.pose === "table tennis");
-    ball.current.visible = players.length === 2 && !world.still;
-    const t = clock.elapsedTime * 1.25;
-    const there = t % 2 < 1;
-    const p = t % 1;
-    ball.current.position.set((there ? -1 : 1) * (1.15 - 2.3 * p), 0.8 + Math.abs(Math.sin(p * Math.PI * 1.5)) * 0.34, Math.sin(Math.floor(t) * 2.3) * 0.3 * p + Math.sin((Math.floor(t) - 1) * 2.3) * 0.3 * (1 - p));
+    const b = world.still ? null : world.rally.ball(clock.elapsedTime);
+    ball.current.visible = b !== null;
+    if (b) ball.current.position.set(b.x - F.tennis.x, b.y, b.z - F.tennis.z);
   });
   const green = "#2f4c46";
   return (
@@ -720,7 +845,7 @@ function WhiteBoard({ text, font }: { text: string; font: string }) {
         c.letterSpacing = "-2px";
         c.textBaseline = "top";
         const lines: string[] = [];
-        for (const word of (text || "Nothing planned yet").split(" ")) {
+        for (const word of (text || "Sin plan todavía").split(" ")) {
           const longer = lines.length ? `${lines.at(-1)} ${word}` : word;
           if (!lines.length || c.measureText(longer).width > 1330) lines.push(word);
           else lines[lines.length - 1] = longer;
@@ -773,7 +898,11 @@ function Safe() {
 /** For calls with several people. */
 function Phone() {
   return (
-    <group position={[-6.52, 0.747, -3.62]}>
+    <group position={[-6.22, 0.747, -3.47]}>
+      <mesh position={[0, 0.05, 0]} userData={LIVE}>
+        <boxGeometry args={[0.24, 0.14, 0.24]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       <Turned line={[[0.001, 0], [0.085, 0], [0.092, 0.014], [0.07, 0.034], [0.001, 0.04]]} color={INK} finish="satin" />
       <mesh position-y={0.036} rotation-x={-Math.PI / 2} material={paint(LAMP, "matte", 3)}>
         <ringGeometry args={[0.03, 0.036, 36]} />
@@ -782,21 +911,594 @@ function Phone() {
   );
 }
 
-const Fixed = memo(function Fixed({ world }: { world: World }) {
+/** Estación de agua (fuentecita) y plato de comida para Ori, bajo el lado derecho de la ventana. */
+function OriStation() {
+  return (
+    <group position={[-8.64, 0, -3.08]}>
+      {/* Tapete oscuro de silicona */}
+      <Box at={[0, 0, 0]} size={[0.36, 0.008, 0.62]} color="#262b33" finish="matte" round={0.012} castShadow={false} />
+      {/* Fuente de agua automática para Ori */}
+      <group position={[0, 0.008, -0.15]}>
+        <Rod at={[0, 0, 0]} r={0.115} top={0.105} h={0.095} color="#ece7df" finish="gloss" sides={28} />
+        <Rod at={[0, 0.094, 0]} r={0.096} h={0.008} color={STEEL} finish="metal" sides={28} />
+        <Rod at={[0, 0.098, 0]} r={0.086} h={0.004} color="#6bc7de" glow={0.45} sides={24} castShadow={false} />
+        {/* Pico metálico curvo + chorrito de agua */}
+        <Wire through={[[-0.04, 0.098, 0], [-0.04, 0.165, 0], [0.005, 0.175, 0], [0.025, 0.152, 0]]} r={0.008} color={STEEL} finish="metal" />
+        <Rod at={[0.026, 0.101, 0]} r={0.005} top={0.007} h={0.052} color="#9ee5f5" glow={0.7} sides={10} castShadow={false} />
+        {/* LED azulito suave */}
+        <Ball at={[0.108, 0.048, 0]} r={0.008} color="#4ca3b5" glow={1.8} castShadow={false} />
+      </group>
+      {/* Plato elevado con croquetas */}
+      <group position={[0.01, 0.008, 0.16]}>
+        <Box at={[0, 0, 0]} size={[0.19, 0.048, 0.19]} color={OAK} finish="wood" round={0.014} />
+        <Rod at={[0, 0.042, 0]} r={0.082} top={0.088} h={0.024} color={STEEL} finish="metal" sides={24} />
+        <Rod at={[0, 0.056, 0]} r={0.072} h={0.012} color="#5a3922" finish="matte" sides={20} />
+        {[[-0.028, -0.014], [0.022, -0.02], [0.004, 0.018], [-0.022, 0.024], [0.032, 0.012], [0, -0.004]].map(([kx, kz], i) => (
+          <Ball key={i} at={[kx!, 0.068 + (i % 2) * 0.004, kz!]} r={0.012} scale={[1.2, 0.75, 1]} color={i % 2 ? "#4a2c18" : "#6b462b"} finish="matte" />
+        ))}
+      </group>
+    </group>
+  );
+}
+
+/** Easter eggs de marca en las paredes: OIGA ESTO y ZORAKD. */
+/** Decoración e identidad de marca exclusiva por piso: Piso 1 = Oiga esto (Reels/TikTok), Piso 2 = ZorakD (YouTube). */
+function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string }) {
+  const isOiga = floorId !== "zorak-d";
+  const playTriGeo = useMemo(() => new CylinderGeometry(0.082, 0.082, 0.022, 3), []);
+  const miniPlayGeo = useMemo(() => new CylinderGeometry(0.036, 0.036, 0.014, 3), []);
+
+  const oigaSign = useMemo(
+    () =>
+      drawn(768, 288, (c) => {
+        c.fillStyle = "#191513";
+        c.fillRect(0, 0, 768, 288);
+        c.strokeStyle = "#e08a3c";
+        c.lineWidth = 8;
+        c.strokeRect(18, 18, 732, 252);
+        c.fillStyle = "#fff5e8";
+        c.font = `750 92px ${font}`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText("OIGA ESTO", 384, 124);
+        c.fillStyle = "#f0a04b";
+        c.font = `650 30px ${font}`;
+        c.fillText("@OIGAESTO · REELS & TIKTOK", 384, 212);
+      }),
+    [font],
+  );
+
+  const zorakSign = useMemo(
+    () =>
+      drawn(768, 288, (c) => {
+        c.fillStyle = "#101722";
+        c.fillRect(0, 0, 768, 288);
+        c.strokeStyle = "#4ca3b5";
+        c.lineWidth = 8;
+        c.strokeRect(18, 18, 732, 252);
+        c.fillStyle = "#4ca3b5";
+        c.fillRect(46, 98, 14, 92);
+        c.fillStyle = "#eef6fa";
+        c.font = `750 96px ${font}`;
+        c.textAlign = "center";
+        c.textBaseline = "middle";
+        c.fillText("ZORAKD", 392, 124);
+        c.fillStyle = "#7fd2e3";
+        c.font = `650 29px ${font}`;
+        c.fillText("YOUTUBE · LONG-FORM & TECH", 392, 212);
+      }),
+    [font],
+  );
+
+  const reelPoster = useMemo(
+    () =>
+      drawn(256, 448, (c) => {
+        const g = c.createLinearGradient(0, 0, 256, 448);
+        g.addColorStop(0, "#2b1c17");
+        g.addColorStop(0.55, "#4a2518");
+        g.addColorStop(1, "#1a1518");
+        c.fillStyle = g;
+        c.fillRect(0, 0, 256, 448);
+        c.fillStyle = "#e08a3c";
+        c.fillRect(24, 34, 94, 28);
+        c.fillStyle = "#191513";
+        c.font = `700 16px ${font}`;
+        c.textAlign = "center";
+        c.fillText("9:16 REEL", 71, 53);
+        c.fillStyle = "#fff3e4";
+        c.font = `750 34px ${font}`;
+        c.textAlign = "left";
+        c.fillText("OIGA", 24, 286);
+        c.fillText("ESTO", 24, 326);
+        c.fillStyle = "rgba(255,255,255,0.22)";
+        c.fillRect(24, 366, 160, 8);
+        c.fillRect(24, 384, 110, 8);
+        c.fillStyle = "#fe2c55";
+        c.beginPath();
+        c.arc(218, 310, 14, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = "#25f4ee";
+        c.beginPath();
+        c.arc(218, 352, 14, 0, Math.PI * 2);
+        c.fill();
+      }),
+    [font],
+  );
+
+  const ytThumbPoster = useMemo(
+    () =>
+      drawn(448, 256, (c) => {
+        const g = c.createLinearGradient(0, 0, 448, 256);
+        g.addColorStop(0, "#101b29");
+        g.addColorStop(0.6, "#193145");
+        g.addColorStop(1, "#0d131c");
+        c.fillStyle = g;
+        c.fillRect(0, 0, 448, 256);
+        c.strokeStyle = "rgba(76,163,181,0.45)";
+        c.lineWidth = 4;
+        c.strokeRect(16, 16, 416, 224);
+        c.fillStyle = "#eef6fa";
+        c.font = `750 42px ${font}`;
+        c.textAlign = "left";
+        c.fillText("DEEP DIVE", 34, 116);
+        c.fillStyle = "#7fd2e3";
+        c.font = `650 24px ${font}`;
+        c.fillText("ZORAKD · 4K 16:9", 34, 156);
+        // Barra de reproducción estilo YouTube + badge de duración larga
+        c.fillStyle = "rgba(255,255,255,0.2)";
+        c.fillRect(18, 228, 412, 7);
+        c.fillStyle = "#e52d27";
+        c.fillRect(18, 228, 276, 7);
+        c.fillStyle = "#0b0e13";
+        c.fillRect(342, 186, 78, 30);
+        c.fillStyle = "#ffffff";
+        c.font = `700 18px ${font}`;
+        c.textAlign = "center";
+        c.fillText("28:45", 381, 207);
+      }),
+    [font],
+  );
+
+  useEffect(() => {
+    return () => {
+      playTriGeo.dispose();
+      miniPlayGeo.dispose();
+      oigaSign.dispose();
+      zorakSign.dispose();
+      reelPoster.dispose();
+      ytThumbPoster.dispose();
+    };
+  }, [playTriGeo, miniPlayGeo, oigaSign, zorakSign, reelPoster, ytThumbPoster]);
+
+  return (
+    <>
+      {/* ==================== PISO 1: OIGA ESTO (REELS & TIKTOK) ==================== */}
+      <group visible={isOiga} userData={LIVE}>
+        {/* Pedazo de pared decorado detrás del Showrunner: panel acústico cálido con listones de nogal + luz ámbar */}
+        <group position={[-6.05, 0, ROOM.back + 0.012]}>
+          <Box at={[0, 0.04, 0.01]} size={[2.86, 2.58, 0.02]} color="#231c18" finish="matte" round={0.006} />
+          <Box at={[0, 2.61, 0.024]} size={[2.86, 0.022, 0.018]} color="#e08a3c" glow={1.35} round={0.004} castShadow={false} />
+          {/* Listones verticales de madera cálida a ambos lados del panel */}
+          {[-1.34, -1.23, -1.12, -1.01, -0.9, 0.9, 1.01, 1.12, 1.23, 1.34].map((sx) => (
+            <Box key={sx} at={[sx, 0.06, 0.028]} size={[0.052, 2.52, 0.024]} color="#8f5d38" finish="wood" round={0.004} />
+          ))}
+
+          {/* Letrero central OIGA ESTO */}
+          <group position={[0, 1.66, 0.026]}>
+            <Box at={[0, 0, 0.016]} size={[1.56, 0.58, 0.032]} color={WALNUT} finish="wood" round={0.01} />
+            <mesh position={[0, 0.29, 0.034]} userData={LIVE}>
+              <planeGeometry args={[1.48, 0.52]} />
+              <meshStandardMaterial map={oigaSign} emissive="#e08a3c" emissiveMap={oigaSign} emissiveIntensity={0.32} roughness={0.35} />
+            </mesh>
+          </group>
+
+          {/* Logo 3D de Instagram (izquierda inferior del letrero) */}
+          <group position={[-0.36, 1.04, 0.032]}>
+            <Box at={[0, 0, 0.014]} size={[0.42, 0.42, 0.028]} color="#d63874" finish="satin" round={0.085} />
+            <Box at={[0, 0.02, 0.016]} size={[0.38, 0.18, 0.027]} color="#e86f3a" finish="satin" round={0.06} />
+            {/* Marco blanco interno de la cámara de IG + lente circular + punto del flash */}
+            <Box at={[0, 0.065, 0.03]} size={[0.27, 0.022, 0.01]} color="#fff7f0" glow={0.45} round={0.008} />
+            <Box at={[0, 0.335, 0.03]} size={[0.27, 0.022, 0.01]} color="#fff7f0" glow={0.45} round={0.008} />
+            <Box at={[-0.125, 0.075, 0.03]} size={[0.022, 0.27, 0.01]} color="#fff7f0" glow={0.45} round={0.008} />
+            <Box at={[0.125, 0.075, 0.03]} size={[0.022, 0.27, 0.01]} color="#fff7f0" glow={0.45} round={0.008} />
+            <Rod at={[0, 0.21, 0.031]} r={0.074} h={0.012} color="#fff7f0" glow={0.45} rotation-x={Math.PI / 2} sides={20} />
+            <Rod at={[0, 0.21, 0.035]} r={0.048} h={0.012} color="#d63874" finish="satin" rotation-x={Math.PI / 2} sides={18} />
+            <Ball at={[0.085, 0.295, 0.036]} r={0.017} color="#fff7f0" glow={0.6} castShadow={false} />
+          </group>
+
+          {/* Logo 3D de TikTok (derecha inferior del letrero: nota musical con desfase cian + coral + blanco) */}
+          <group position={[0.36, 1.04, 0.032]}>
+            <Box at={[0, 0, 0.014]} size={[0.42, 0.42, 0.028]} color="#12141a" finish="satin" round={0.085} />
+            {/* Sombra cian desplazada */}
+            <Box at={[0.006, 0.12, 0.028]} size={[0.034, 0.21, 0.008]} color="#25f4ee" glow={0.8} round={0.008} castShadow={false} />
+            <Rod at={[-0.048, 0.145, 0.028]} r={0.055} h={0.008} color="#25f4ee" glow={0.8} rotation-x={Math.PI / 2} sides={16} castShadow={false} />
+            {/* Sombra coral desplazada */}
+            <Box at={[0.03, 0.108, 0.029]} size={[0.034, 0.21, 0.008]} color="#fe2c55" glow={0.8} round={0.008} castShadow={false} />
+            <Box at={[0.072, 0.275, 0.029]} size={[0.095, 0.034, 0.008]} color="#fe2c55" glow={0.8} round={0.01} rotation-z={-0.25} castShadow={false} />
+            {/* Nota blanca principal al frente */}
+            <Box at={[0.018, 0.115, 0.034]} size={[0.034, 0.215, 0.01]} color="#ffffff" glow={0.55} round={0.008} />
+            <Box at={[0.062, 0.282, 0.034]} size={[0.095, 0.034, 0.01]} color="#ffffff" glow={0.55} round={0.01} rotation-z={-0.25} />
+            <Rod at={[-0.038, 0.138, 0.034]} r={0.055} h={0.01} color="#ffffff" glow={0.55} rotation-x={Math.PI / 2} sides={18} />
+            <Rod at={[-0.038, 0.138, 0.038]} r={0.026} h={0.01} color="#12141a" finish="satin" rotation-x={Math.PI / 2} sides={14} />
+          </group>
+        </group>
+
+        {/* Pared izquierda sobre la barra de café: 3 marcos verticales 9:16 (formato Reels/TikTok) */}
+        <group position={[ROOM.left + 0.015, 1.48, -0.1]} rotation-y={FACE.right}>
+          {([-0.58, 0, 0.58] as const).map((fz) => (
+            <group key={fz} position={[fz, 0, 0]}>
+              <Box at={[0, 0, 0.014]} size={[0.42, 0.72, 0.026]} color={WALNUT} finish="wood" round={0.012} />
+              <mesh position={[0, 0.36, 0.029]} userData={LIVE}>
+                <planeGeometry args={[0.36, 0.65]} />
+                <meshStandardMaterial map={reelPoster} emissive="#e08a3c" emissiveMap={reelPoster} emissiveIntensity={0.18} roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      </group>
+
+      {/* ==================== PISO 2: ZORAKD (YOUTUBE LONG-FORM) ==================== */}
+      <group visible={!isOiga} userData={LIVE}>
+        {/* Pedazo de pared decorado detrás del Showrunner: set tech azul noche + paneles acústicos + LED cian */}
+        <group position={[-6.05, 0, ROOM.back + 0.012]}>
+          <Box at={[0, 0.04, 0.01]} size={[2.86, 2.58, 0.02]} color="#131a24" finish="satin" round={0.006} />
+          <Box at={[0, 2.61, 0.024]} size={[2.86, 0.022, 0.018]} color="#4ca3b5" glow={1.45} round={0.004} castShadow={false} />
+          {/* Bloques acústicos geométricos oscuros estilo estudio tech de YouTube */}
+          {([-1.14, 1.14] as const).flatMap((sx) =>
+            ([0.42, 0.96, 1.5, 2.04] as const).map((sy, idx) => (
+              <Box
+                key={`${sx} ${sy}`}
+                at={[sx, sy, 0.028]}
+                size={[0.42, 0.44, idx % 2 === 0 ? 0.028 : 0.018]}
+                color={idx % 2 === 0 ? "#1d2735" : "#18212d"}
+                finish="matte"
+                round={0.01}
+              />
+            )),
+          )}
+
+          {/* Letrero central ZORAKD */}
+          <group position={[0, 1.66, 0.026]}>
+            <Box at={[0, 0, 0.016]} size={[1.6, 0.58, 0.032]} color="#1b2430" finish="metal" round={0.01} />
+            <mesh position={[0, 0.29, 0.034]} userData={LIVE}>
+              <planeGeometry args={[1.52, 0.52]} />
+              <meshStandardMaterial map={zorakSign} emissive="#4ca3b5" emissiveMap={zorakSign} emissiveIntensity={0.36} roughness={0.32} />
+            </mesh>
+          </group>
+
+          {/* Botón Rojo 3D de YouTube (Play Button icónico debajo del letrero ZORAKD) */}
+          <group position={[-0.28, 1.03, 0.032]}>
+            <Box at={[0, 0, 0.016]} size={[0.62, 0.43, 0.032]} color="#df2926" finish="satin" round={0.088} />
+            <mesh position={[0.014, 0.215, 0.036]} rotation={[Math.PI / 2, 0, Math.PI / 2]} geometry={playTriGeo} material={paint("#ffffff", "matte", 0.55)} />
+          </group>
+
+          {/* Placa metálica plateada estilo YouTube Creator Award para ZorakD */}
+          <group position={[0.42, 1.01, 0.032]}>
+            <Box at={[0, 0, 0.014]} size={[0.36, 0.47, 0.026]} color="#c9cfd6" finish="metal" round={0.016} />
+            <Box at={[0, 0.19, 0.028]} size={[0.2, 0.14, 0.01]} color="#252a32" finish="metal" round={0.03} />
+            <mesh position={[0.006, 0.26, 0.036]} rotation={[Math.PI / 2, 0, Math.PI / 2]} geometry={miniPlayGeo} material={paint("#eef2f6", "metal")} />
+            <Box at={[0, 0.08, 0.028]} size={[0.22, 0.018, 0.006]} color="#535b66" finish="metal" round={0.004} />
+            <Box at={[0, 0.045, 0.028]} size={[0.15, 0.012, 0.006]} color="#6f7885" finish="metal" round={0.004} />
+          </group>
+        </group>
+
+        {/* Pared izquierda sobre la barra de café: 2 marcos horizontales 16:9 (Thumbnails / Widescreen YouTube) */}
+        <group position={[ROOM.left + 0.015, 1.54, -0.1]} rotation-y={FACE.right}>
+          {([-0.46, 0.46] as const).map((fz) => (
+            <group key={fz} position={[fz, 0, 0]}>
+              <Box at={[0, 0, 0.014]} size={[0.8, 0.49, 0.026]} color="#1b222c" finish="metal" round={0.012} />
+              <mesh position={[0, 0.245, 0.029]} userData={LIVE}>
+                <planeGeometry args={[0.74, 0.43]} />
+                <meshStandardMaterial map={ytThumbPoster} emissive="#4ca3b5" emissiveMap={ytThumbPoster} emissiveIntensity={0.2} roughness={0.35} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+      </group>
+    </>
+  );
+}
+
+/** Rincón gamer retro: televisor CRT clásico encendido + consola vintage con controles y cartuchos. */
+function RetroCorner({ world, font }: { world: World; font: string }) {
+  const pad1 = useRef<Group>(null!);
+  const pad2 = useRef<Group>(null!);
+  const wasPlaying = useRef(false);
+  const lastFrame = useRef(-1);
+
+  const drawIdleScreen = useMemo(
+    () => (c: CanvasRenderingContext2D) => {
+      // Cielo retro pixelado (pantalla por defecto "PRESS START")
+      c.fillStyle = "#16213e";
+      c.fillRect(0, 0, 512, 384);
+      c.fillStyle = "#1e3a5f";
+      c.fillRect(0, 140, 512, 120);
+      // Estrellas pixel
+      c.fillStyle = "#f2ede4";
+      for (const [x, y] of [[52, 42], [116, 74], [210, 38], [340, 62], [442, 46], [400, 108]] as const) c.fillRect(x, y, 8, 8);
+      // Suelo y bloques pixel
+      c.fillStyle = "#2d6a4f";
+      c.fillRect(0, 290, 512, 24);
+      c.fillStyle = "#7b4f2c";
+      c.fillRect(0, 314, 512, 70);
+      // Bloques dorados + moneditas
+      c.fillStyle = "#e08a3c";
+      c.fillRect(140, 198, 42, 42);
+      c.fillRect(188, 198, 42, 42);
+      c.fillRect(236, 198, 42, 42);
+      c.fillStyle = "#ffd166";
+      c.fillRect(198, 152, 20, 28);
+      // Personajes pixelados
+      c.fillStyle = "#e05a47";
+      c.fillRect(92, 250, 28, 40);
+      c.fillStyle = "#4ca3b5";
+      c.fillRect(354, 242, 34, 48);
+      // Texto arcade
+      c.fillStyle = "#ffd166";
+      c.font = `700 32px ${font}`;
+      c.textAlign = "center";
+      c.fillText("PRESS START", 256, 118);
+      // Scanlines CRT horizontales
+      c.fillStyle = "rgba(0,0,0,0.22)";
+      for (let y = 0; y < 384; y += 6) c.fillRect(0, y, 512, 2);
+    },
+    [font],
+  );
+
+  const crtScreen = useMemo(() => {
+    const tex = drawn(512, 384, drawIdleScreen);
+    tex.generateMipmaps = false;
+    tex.minFilter = LinearFilter;
+    return tex;
+  }, [drawIdleScreen]);
+
+  useEffect(() => () => crtScreen.dispose(), [crtScreen]);
+
+  useFrame(({ clock }) => {
+    let players = 0;
+    for (const a of world.actors.values()) if (beanbagPropOf(a) === "snes") players++;
+    pad1.current.visible = players < 1;
+    pad2.current.visible = players < 2;
+
+    const active = players > 0 && !world.still;
+    if (!active) {
+      if (wasPlaying.current) {
+        wasPlaying.current = false;
+        const ctx = (crtScreen.image as HTMLCanvasElement).getContext("2d")!;
+        drawIdleScreen(ctx);
+        crtScreen.needsUpdate = true;
+      }
+      return;
+    }
+
+    const t = clock.elapsedTime;
+    if (wasPlaying.current && t - lastFrame.current < 1 / 16) return;
+    wasPlaying.current = true;
+    lastFrame.current = t;
+
+    const c = (crtScreen.image as HTMLCanvasElement).getContext("2d")!;
+    const scroll = t * 145;
+
+    // Cielo y horizonte en movimiento (parallax)
+    c.fillStyle = "#16213e";
+    c.fillRect(0, 0, 512, 384);
+    c.fillStyle = "#1e3a5f";
+    c.fillRect(0, 146, 512, 144);
+
+    // Estrellas y nubecitas retro con parallax suave
+    c.fillStyle = "#f2ede4";
+    for (const [sx, sy] of [[60, 44], [150, 76], [250, 38], [370, 64], [470, 48], [430, 108]] as const) {
+      const px = (512 + ((sx - scroll * 0.18) % 512)) % 512;
+      c.fillRect(px, sy, 8, 8);
+    }
+    c.fillStyle = "rgba(235, 244, 255, 0.2)";
+    for (let i = 0; i < 3; i++) {
+      const cx = (620 - ((scroll * 0.32 + i * 210) % 620)) - 80;
+      c.fillRect(cx, 84 + (i % 2) * 26, 68, 18);
+      c.fillRect(cx + 14, 72 + (i % 2) * 26, 40, 14);
+    }
+
+    // Colinas pixel de fondo
+    c.fillStyle = "#22495c";
+    for (let i = 0; i < 4; i++) {
+      const hx = (640 - ((scroll * 0.48 + i * 160) % 640)) - 110;
+      c.fillRect(hx, 232, 96, 58);
+      c.fillRect(hx + 18, 210, 60, 24);
+    }
+
+    // Bloques flotantes dorados + tubería retro que avanzan por el nivel
+    const cycle = 560;
+    const blockBaseX = (cycle - ((scroll + 120) % cycle)) - 48;
+    const pipeX = (cycle - ((scroll + 390) % cycle)) - 48;
+
+    // Salto automático del Jugador 1 cuando pasa bajo los bloques o sobre la tubería
+    const p1X = 112;
+    const nearBlock1 = Math.abs(blockBaseX + 48 - p1X) < 62;
+    const nearPipe1 = Math.abs(pipeX + 22 - p1X) < 66;
+    const jump1 = nearBlock1
+      ? Math.cos(((blockBaseX + 48 - p1X) / 62) * (Math.PI / 2)) * 68
+      : nearPipe1
+        ? Math.cos(((pipeX + 22 - p1X) / 66) * (Math.PI / 2)) * 78
+        : 0;
+    const hitBlock = nearBlock1 && jump1 > 48;
+
+    // Dibujar trío de bloques flotantes (el del centro rebota y suelta moneda al golpearlo)
+    for (let b = 0; b < 3; b++) {
+      const bx = blockBaseX + b * 46;
+      const bounce = b === 1 && hitBlock ? -12 : 0;
+      c.fillStyle = b === 1 ? "#f0a04b" : "#e08a3c";
+      c.fillRect(bx, 184 + bounce, 40, 40);
+      c.fillStyle = "#8c4f1e";
+      c.fillRect(bx + 4, 218 + bounce, 32, 4);
+    }
+    if (hitBlock) {
+      c.fillStyle = "#ffd166";
+      c.fillRect(blockBaseX + 56, 128 - (jump1 - 48) * 1.1, 18, 26);
+    }
+
+    // Tubería verde clásica
+    c.fillStyle = "#3b8c5e";
+    c.fillRect(pipeX + 4, 236, 40, 54);
+    c.fillStyle = "#4ead76";
+    c.fillRect(pipeX, 222, 48, 16);
+
+    // Suelo con bloques que corren hacia la izquierda
+    c.fillStyle = "#2d6a4f";
+    c.fillRect(0, 290, 512, 22);
+    c.fillStyle = "#7b4f2c";
+    c.fillRect(0, 312, 512, 72);
+    c.fillStyle = "#59371d";
+    const tileShift = Math.floor(scroll) % 48;
+    for (let gx = -tileShift; gx < 520; gx += 48) {
+      c.fillRect(gx, 312, 4, 72);
+      c.fillRect(gx, 344, 48, 4);
+    }
+
+    // Función para dibujar héroe pixelado corriendo/saltando
+    const drawHero = (hx: number, jumpY: number, mainCol: string, visorCol: string, phase: number) => {
+      const hy = Math.round(248 - Math.max(0, jumpY));
+      const stride = jumpY > 6 ? 6 : Math.sin(t * 18 + phase) > 0 ? 5 : -5;
+      c.fillStyle = mainCol;
+      c.fillRect(hx, hy, 28, 30);
+      c.fillRect(hx - 4, hy, 34, 8); // gorrita retro
+      c.fillStyle = visorCol;
+      c.fillRect(hx + 16, hy + 10, 10, 8); // ojos/visor mirando adelante
+      // Piernas animadas corriendo
+      c.fillStyle = "#23293a";
+      c.fillRect(hx + 2 + stride, hy + 30, 10, 12);
+      c.fillRect(hx + 16 - stride, hy + 30, 10, 12);
+    };
+
+    // Jugador 1 (siempre que haya al menos 1 agente jugando)
+    drawHero(p1X, jump1, "#e05a47", "#ffe8d6", 0);
+
+    // Jugador 2 co-op (aparece automáticamente cuando hay 2 agentes sentados en los pufs)
+    if (players >= 2) {
+      const p2X = 64;
+      const nearBlock2 = Math.abs(blockBaseX + 48 - p2X) < 62;
+      const nearPipe2 = Math.abs(pipeX + 22 - p2X) < 66;
+      const jump2 = nearBlock2
+        ? Math.cos(((blockBaseX + 48 - p2X) / 62) * (Math.PI / 2)) * 64
+        : nearPipe2
+          ? Math.cos(((pipeX + 22 - p2X) / 66) * (Math.PI / 2)) * 78
+          : 0;
+      drawHero(p2X, jump2, "#4ca3b5", "#e8fbff", 1.9);
+    }
+
+    // HUD Arcade superior (1P y 2P en vivo)
+    const score1 = String(1200 + (Math.floor(t * 25) % 8800)).padStart(5, "0");
+    c.fillStyle = "#ffd166";
+    c.font = `700 22px ${font}`;
+    c.textAlign = "left";
+    c.fillText(`1P ${score1}`, 24, 34);
+    if (players >= 2) {
+      const score2 = String(950 + (Math.floor(t * 22) % 8800)).padStart(5, "0");
+      c.fillStyle = "#7fd2e3";
+      c.textAlign = "right";
+      c.fillText(`2P ${score2}`, 488, 34);
+    }
+
+    // Scanlines CRT horizontales
+    c.fillStyle = "rgba(0,0,0,0.22)";
+    for (let y = 0; y < 384; y += 6) c.fillRect(0, y, 512, 2);
+
+    crtScreen.needsUpdate = true;
+  });
+
+  return (
+    <group position={[F.retroCorner.x, 0, F.retroCorner.z]} rotation-y={FACE.left}>
+      {/* Hitbox clicable de todo el mueble retro + televisor CRT + consola SNES */}
+      <mesh position={[0, 0.58, 0.05]} userData={LIVE}>
+        <boxGeometry args={[1.36, 1.18, 0.72]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+      {/* Alfombra gamer sutil frente al televisor CRT y los pufs */}
+      <Box at={[0, 0, 1.05]} size={[2.55, 0.007, 2.35]} color="#353d49" finish="cloth" round={0.02} castShadow={false} />
+      {/* Mueblecito retro de nogal */}
+      {[[-0.54, -0.22], [0.54, -0.22], [-0.54, 0.22], [0.54, 0.22]].map(([x, z]) => (
+        <Rod key={`${x} ${z}`} at={[x!, 0, z!]} r={0.02} h={0.14} color={WALNUT} finish="wood" sides={12} />
+      ))}
+      <Box at={[0, 0.14, 0]} size={[1.24, 0.035, 0.56]} color={WALNUT} finish="wood" round={0.006} />
+      <Box at={[0, 0.48, 0]} size={[1.24, 0.04, 0.56]} color={WALNUT} finish="wood" round={0.008} />
+      <Box at={[-0.6, 0.17, 0]} size={[0.036, 0.31, 0.54]} color={WALNUT} finish="wood" round={0.004} />
+      <Box at={[0.6, 0.17, 0]} size={[0.036, 0.31, 0.54]} color={WALNUT} finish="wood" round={0.004} />
+      <Box at={[0, 0.17, -0.25]} size={[1.18, 0.31, 0.02]} color="#4e3929" finish="wood" round={0.002} />
+
+      {/* Televisor CRT retro (estilo Sony Trinitron) */}
+      <group position={[-0.18, 0.52, -0.02]}>
+        {/* Carcasa delantera */}
+        <Box at={[0, 0, 0.06]} size={[0.64, 0.54, 0.28]} color="#2d3138" finish="satin" round={0.028} />
+        {/* Tubo trasero clásico (joroba del CRT) */}
+        <Box at={[0, 0.07, -0.15]} size={[0.46, 0.38, 0.22]} color="#23262c" finish="satin" round={0.024} />
+        {/* Marco oscuro de pantalla */}
+        <Box at={[-0.03, 0.07, 0.195]} size={[0.48, 0.38, 0.02]} color="#14161a" finish="matte" round={0.012} />
+        {/* Pantalla CRT iluminada con scanlines */}
+        <mesh position={[-0.03, 0.26, 0.207]} userData={LIVE}>
+          <planeGeometry args={[0.44, 0.33]} />
+          <meshStandardMaterial map={crtScreen} emissive="#ffffff" emissiveMap={crtScreen} emissiveIntensity={0.78} roughness={0.18} />
+        </mesh>
+        {/* Rejilla de parlante, botones y LED verde encendido */}
+        <Box at={[0.245, 0.2, 0.202]} size={[0.065, 0.2, 0.008]} color="#1c1f24" round={0.003} />
+        <Ball at={[0.245, 0.11, 0.206]} r={0.012} color="#5aa87c" glow={2.4} castShadow={false} />
+        <Box at={[0.245, 0.06, 0.202]} size={[0.05, 0.022, 0.012]} color="#4a4f5a" round={0.003} />
+        {/* Antena clásica tipo conejo sutil */}
+        <Rod at={[-0.08, 0.54, -0.04]} r={0.006} h={0.26} color={STEEL} finish="metal" rotation-z={0.34} sides={8} />
+        <Rod at={[0.08, 0.54, -0.04]} r={0.006} h={0.26} color={STEEL} finish="metal" rotation-z={-0.34} sides={8} />
+      </group>
+
+      {/* Consola retro clásica (estilo SNES) bien visible al lado del CRT */}
+      <group position={[0.38, 0.52, 0.04]}>
+        <Box at={[0, 0, 0]} size={[0.34, 0.085, 0.26]} color="#cfc9be" finish="satin" round={0.012} />
+        <Box at={[0, 0.085, -0.03]} size={[0.19, 0.02, 0.055]} color="#8b857b" round={0.004} />
+        {/* Cartucho insertado */}
+        <Box at={[0, 0.095, -0.03]} size={[0.16, 0.095, 0.028]} color="#b8465e" finish="satin" round={0.004} />
+        {/* Botones Power / Reset morados + LED rojo */}
+        <Box at={[-0.09, 0.085, 0.06]} size={[0.045, 0.016, 0.045]} color="#7e63b8" round={0.004} />
+        <Box at={[0.09, 0.085, 0.06]} size={[0.045, 0.016, 0.045]} color="#9d85d1" round={0.004} />
+        <Ball at={[-0.12, 0.06, 0.132]} r={0.009} color="#e04f4f" glow={2.5} castShadow={false} />
+      </group>
+
+      {/* Controles clásicos en el estante inferior: se ocultan cuando 1 o 2 agentes los toman para jugar en el CRT */}
+      <group position={[-0.24, 0.175, 0.08]} ref={pad1} userData={LIVE}>
+        <Box at={[0, 0, 0]} size={[0.18, 0.028, 0.085]} color="#cfc9be" finish="satin" round={0.016} />
+        <Box at={[-0.05, 0.028, 0]} size={[0.036, 0.008, 0.012]} color={INK} round={0.002} />
+        <Box at={[-0.05, 0.028, 0]} size={[0.012, 0.008, 0.036]} color={INK} round={0.002} />
+        <Ball at={[0.045, 0.03, -0.012]} r={0.009} color="#7e63b8" />
+        <Ball at={[0.062, 0.03, 0.008]} r={0.009} color="#4ca3b5" />
+      </group>
+      <group position={[0.02, 0.175, 0.1]} rotation-y={-0.25} ref={pad2} userData={LIVE}>
+        <Box at={[0, 0, 0]} size={[0.18, 0.028, 0.085]} color="#cfc9be" finish="satin" round={0.016} />
+        <Ball at={[0.05, 0.03, 0]} r={0.01} color="#e08a3c" />
+      </group>
+      {/* Fila de cartuchos de colores en el estante inferior */}
+      {["#4ca3b5", "#e08a3c", "#5aa87c", "#9068bb", "#b8465e"].map((col, i) => (
+        <Box key={col} at={[0.28 + i * 0.045, 0.175, 0.02]} size={[0.032, 0.16, 0.14]} color={col} finish="satin" round={0.004} />
+      ))}
+    </group>
+  );
+}
+
+const Fixed = memo(function Fixed({ world, font }: { world: World; font: string }) {
   return (
     <>
       <Floor />
       <Walls />
-      <Rug x={-6.2} z={-3.6} w={3.5} d={2.9} role="manager" />
-      <Rug x={2.4} z={0.05} w={4} d={3.4} role="developer" />
-      <Rug x={7.1} z={0.35} w={2.9} d={4.3} role="designer" />
-      <Rug x={5.75} z={3.6} w={4.4} d={2.3} role="tester" />
-      <Rug x={4.55} z={-3.4} w={7.8} d={2.4} role="researcher" />
-      <Lounge />
+      <Rug x={-5.9} z={-3.45} w={3.4} d={2.7} role="manager" />
+      <Rug x={2.25} z={-3.22} w={3.1} d={2.35} role="researcher" />
+      <Rug x={5.7} z={-1.55} w={2.6} d={3.0} role="designer" />
+      <Rug x={2.45} z={2.15} w={3.0} d={2.3} role="tester" />
+      <Lounge world={world} />
+      <BoardGame world={world} />
+      <OriStation />
       <TableTennis world={world} />
       <Fig at={[F.plantBack.x, 0, F.plantBack.z]} tall={1.95} />
       <Olive at={[F.plantRight.x, 0, F.plantRight.z]} />
       <Fig at={[F.plantFront.x, 0, F.plantFront.z]} tall={1.35} seed={7} />
+      {/* Plantas extra para ambiente cálido */}
+      <Fig at={[-8.35, 0, 1.65]} tall={1.55} seed={19} />
+      <Fig at={[0.25, 0, -5.48]} tall={1.48} seed={24} />
+      <Fern at={[-7.55, 0, -5.25]} size={1.35} seed={31} />
+      <Fern at={[7.55, 0, 1.15]} size={1.42} seed={42} />
     </>
   );
 });
@@ -806,7 +1508,12 @@ export interface RoomProps {
   busy: ReadonlySet<string>;
   /** By desk. */
   computers: ReadonlyMap<string, Computer>;
-  board: string;
+  boardLook: BoardId;
+  news: News;
+  floorId: string;
+  floorTitle: string;
+  timeZone: string;
+  night: number;
   font: string;
   onThing(thing: Thing): void;
   onComputer(name: string): void;
@@ -814,7 +1521,7 @@ export interface RoomProps {
   onDesk(desk: string | null): void;
 }
 
-export function Room({ world, busy, computers, board, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+export function Room({ world, busy, computers, boardLook, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -832,7 +1539,8 @@ export function Room({ world, busy, computers, board, font, onThing, onComputer,
   useLayoutEffect(() => fuse(all.current), []);
   return (
     <group ref={all}>
-      <Fixed world={world} />
+      <Fixed world={world} font={font} />
+      <ChannelFloorDecor floorId={floorId} font={font} />
       {DESKS.map((d) => {
         const mine = computers.get(d.id);
         return (
@@ -842,11 +1550,16 @@ export function Room({ world, busy, computers, board, font, onThing, onComputer,
         );
       })}
       {thing("door", <Door world={world} />)}
-      {thing("board", <WhiteBoard text={board} font={font} />)}
+      {thing("board", <Board look={boardLook} news={news} floor={floorTitle} timeZone={timeZone} font={font} night={night} still={world.still} />)}
       {thing("shelf", <Shelf />)}
       {thing("ideas", <PinBoard />)}
       {thing("safe", <Safe />)}
       {thing("phone", <Phone />)}
+      {thing("retro", <RetroCorner world={world} font={font} />)}
+      {thing("teepee", <OriTeepee />)}
+      {thing("scratcher", <OriScratcher />)}
+      {thing("perch", <OriWallPerch />)}
+      <StudioFloorLamps />
     </group>
   );
 }
@@ -854,9 +1567,14 @@ export function Room({ world, busy, computers, board, font, onThing, onComputer,
 /** Where the name of a thing is shown. */
 export const THING_AT: Record<Thing, Vec> = {
   door: [ROOM.left, 2.35, DOOR.z],
-  board: [-2.3, 2.42, ROOM.back],
+  board: [WALL, 2.42, ROOM.back],
   shelf: [F.shelf.x, 2.45, F.shelf.z],
   ideas: [ROOM.left, 2.15, -4.55],
   safe: [F.safe.x, 1.25, F.safe.z],
-  phone: [-6.52, 1.1, -3.62],
+  phone: [-6.22, 1.1, -3.47],
+  retro: [F.retroCorner.x - 0.1, 1.38, F.retroCorner.z],
+  ori: [TEEPEE.x, 0.52, TEEPEE.z],
+  teepee: [TEEPEE.x, 0.9, TEEPEE.z],
+  scratcher: [SCRATCHER.x, 1.02, SCRATCHER.z],
+  perch: [WALL_PERCH.x + 0.18, 1.56, WALL_PERCH.z - 0.08],
 };

@@ -23,6 +23,36 @@ export const MODEL_PRICES: Record<string, ModelPrice> = {
   "claude-fable-5-2": { inputPerMTok: 8, outputPerMTok: 40, cacheReadPerMTok: 0.2 },
 };
 
+/** "Opus 5.6" for claude-opus-5-6. */
+export function modelTitle(id: string): string {
+  return id.replace(/^claude-/, "").replace(/-(\d+)-(\d+)$/, " $1.$2").replace(/^./, (ch) => ch.toUpperCase());
+}
+
+/** The full id for "Opus 5.6", "opus-5-6" or "claude-opus-5-6"; null if there is no such model. */
+export function findModel(text: string): string | null {
+  const key = text.trim().toLowerCase().replace(/^claude[- ]/, "").replace(/[ .]/g, "-");
+  return Object.keys(MODEL_PRICES).find((id) => id === `claude-${key}`) ?? null;
+}
+
+/** What each model is good for, in Spanish for the Studio UI. */
+export const MODEL_NOTES: Record<string, string> = {
+  "claude-haiku-5-5": "El más económico (20× más barato que Sonnet). Ideal para tareas claras, clasificar ideas o verificaciones rápidas.",
+  "claude-sonnet-5-6": "El mejor balance calidad/precio. Ideal para Guionista, Showrunner, Investigador y Director Creativo.",
+  "claude-sonnet-5-5": "Versión anterior de Sonnet, al mismo precio.",
+  "claude-opus-5-6": "El Opus más potente (2× el precio de Sonnet). Úsalo solo si quieres máxima profundidad en una pieza clave.",
+  "claude-opus-5-5": "Opus anterior, al mismo precio.",
+  "claude-fable-5-2": "El más pesado y costoso (4× el precio de Sonnet). Poco recomendable con presupuesto ajustado.",
+};
+
+/** How long an agent thinks before it acts. Thinking is billed as output. */
+export const EFFORT_NOTES: Record<string, { title: string; about: string }> = {
+  low: { title: "Bajo", about: "Responde rápido y gasta menos. Muy bueno para tareas sencillas." },
+  medium: { title: "Medio", about: "Piensa cuando hace falta. El mejor balance para casi todo." },
+  high: { title: "Alto", about: "Analiza a fondo antes de responder. Ideal para guiones largos o críticas." },
+  xhigh: { title: "Muy alto", about: "Piensa bastante más y gasta más tokens." },
+  max: { title: "Máximo", about: "Sin límite de reflexión; el más costoso." },
+};
+
 /** Cache writes: 1.25x input for 5-minute entries, 2x for 1-hour entries. */
 export const CACHE_WRITE_MULTIPLIER = { "5m": 1.25, "1h": 2 } as const;
 export const SESSION_RUNTIME_USD_PER_HOUR = 0.08;

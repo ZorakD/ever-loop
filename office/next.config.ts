@@ -1,3 +1,5 @@
+process.env.NEXT_TELEMETRY_DISABLED ??= "1";
+
 import { join } from "node:path";
 import type { NextConfig } from "next";
 

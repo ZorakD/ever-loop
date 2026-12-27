@@ -1,20 +1,28 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { changesSince } from "../../src/anthropic/changes.ts";
 import { planSchedule } from "../../src/anthropic/deployments.ts";
 import { codePlace, filesDir } from "../../src/builds.ts";
 import { resultsToken } from "../../src/cli/commands.ts";
 import { clean } from "../../src/cli/live/text.ts";
 import { listBuilds, listTopics, loadProject } from "../../src/config/load.ts";
 import { loadLedger } from "../../src/experiments/ledger.ts";
+import { LocalMemoryBackend, type MemoryBackend } from "../../src/memory/backend.ts";
 import { layoutFor, PLAN_PATH } from "../../src/memory/layout.ts";
 import { isActive } from "../../src/anthropic/sessions.ts";
 import { ROLES, rolesOf, type Role } from "../../src/anthropic/resources.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
+import { mobileAppUrl, mobileInboxUrl, readCuration, readStudio, syncMobileInbox } from "./content.ts";
+import { readEnvSettings } from "./env.ts";
+import { readTeamConfig } from "./team.ts";
 import type { Office } from "./office.ts";
 import type { BuildInfo, BuildRow, IdeaRow, Page } from "./types.ts";
 
-/** What the panels of the office show. Nothing here changes anything. */
+let lastAutoSync = 0;
+
+  // Read-only list endpoints below; studio also performs a quiet throttled mobile inbox check when a GitHub token exists.
 
 type Query = URLSearchParams;
 
@@ -32,12 +40,19 @@ const project = (o: Office) => {
   return o.project.config.name;
 };
 
+function readableMemory(o: Office, topic: string): MemoryBackend {
+  if (readState(o.paths, topic).memory_store_id) return o.memory(topic);
+  const seedDir = join(loadProject(o.paths, topic).dir, "memory-seed");
+  if (existsSync(seedDir)) return new LocalMemoryBackend(seedDir);
+  return o.memory(topic);
+}
+
 const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
   brief: async (o, q) => ({ title: "Brief", kind: "markdown", text: o.say(clean(await o.brief(q.get("session") ?? undefined))) }),
   note: async (o, q) => {
     const path = need(q, "path");
-    const text = await o.memory(need(q, "topic")).read(path);
-    if (text === null) throw new Error(`${path} is gone`);
+    const text = await readableMemory(o, need(q, "topic")).read(path);
+    if (text === null) throw new Error(`No se encontró ${path}`);
     return { title: path.slice(1), kind: path.endsWith(".md") ? "markdown" : "text", text: clean(text) };
   },
   direction: async (o, q) => ({ title: "Direction", kind: "markdown", text: readDirection(loadProject(o.paths, need(q, "topic")).dir) }),
@@ -45,7 +60,22 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
   experiment: output("Experiment", (_o, q) => ["results", need(q, "topic"), need(q, "id")]),
   audit: output("All experiments, with checks", (_o, q) => ["experiments", need(q, "topic"), "--audit"]),
   costs: output("Spending per session", (o) => ["costs", project(o)]),
-  doctor: output("Check that everything works", (o) => ["doctor", ...(o.project ? [project(o)] : [])]),
+  doctor: async (o) => {
+    const raw = await o.run(["doctor", ...(o.project ? [project(o)] : [])]);
+    const text = raw
+      .replace(/^EverLoop doctor$/m, "Chequeo del sistema EverLoop")
+      .replace(/\(needs >= (\d+) for native TypeScript\)/g, "(requiere >= $1)")
+      .replace(/tar available \(harness packaging\)/g, "tar disponible")
+      .replace(/Anthropic API reachable \(credentials: ([^)]+)\)/g, "API de Anthropic conectada ($1)")
+      .replace(/Vercel: the key for previews works/g, "Vercel: token conectado y funcionando")
+      .replace(/^Topic (.+)$/gm, "Canal $1")
+      .replace(/configuration valid/g, "configuración válida")
+      .replace(/unrestricted networking gives the sandbox full egress; prefer limited with an allowed_hosts list/g, "red abierta para que el Investigador pueda consultar cualquier fuente web")
+      .replace(/schedule disabled: "([^"]+)" \(([^)]+)\), worst case (\d+) sessions\/day = ([^,]+), (.+)/g, 'sesiones automáticas apagadas ("$1", $2) — solo corre cuando tú lo pides')
+      .replace(/team not created yet \(choose "Team and settings › Set up or update the team"\)/g, 'equipo aún no subido a Anthropic (gratis: ve a "Equipo y ajustes › Crear o actualizar el equipo" o arranca una sesión)')
+      .replace(/results repository: ([^\s]+) is reachable \(write access is only proven by the first push\)/g, "repositorio de resultados conectado: $1");
+    return { title: "Verificar que todo funcione", kind: "text", text };
+  },
   schedule: output("Plan for automatic sessions", (_o, q) => ["schedule", need(q, "topic")]),
   status: output("Overview of team and sessions", (o) => ["status", project(o)]),
   "update-plan": output("What an update would change", (o) => ["provision", project(o), "--dry-run"]),
@@ -74,10 +104,24 @@ const LISTS = {
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));
     const about = new Map(layoutFor(config).map((l) => [l.path, l.purpose]));
-    const files = await o.memory(config.name).list("/");
+    const files = await readableMemory(o, config.name).list("/");
     return files.map((f) => ({
       path: f.path,
-      about: about.get(f.path) ?? (f.path.startsWith("/journal/") ? "Brief of one session" : f.path.startsWith("/experiments/") ? "Record of one experiment" : /^\/(literature|notes)\//.test(f.path) ? "What a researcher found out" : ""),
+      about:
+        about.get(f.path) ??
+        (f.path.startsWith("/journal/")
+          ? "Resumen (brief) de una sesión"
+          : f.path.startsWith("/experiments/")
+            ? "Registro de experimento"
+            : f.path.startsWith("/premises/")
+              ? "Premisa y caminos narrativos"
+              : f.path.startsWith("/scripts/")
+                ? "Guion y escaleta de rodaje"
+                : f.path.startsWith("/kits/")
+                  ? "Kit de publicación, portada/thumbnail, capítulos y textos listos para copiar"
+                  : /^\/(literature|notes|research)\//.test(f.path)
+                  ? "Investigación y fuentes verificadas"
+                  : ""),
     }));
   },
 
@@ -185,6 +229,21 @@ const LISTS = {
 
   roles: async (o: Office) => (o.project ? [...rolesOf(o.project.config)] : []),
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
+  changes: async (o: Office, q: Query) => changesSince(o.client, o.paths, loadProject(o.paths, need(q, "topic")), need(q, "session")),
+  env: async (o: Office) => readEnvSettings(o.paths.root),
+  team: async (o: Office, q: Query) => {
+    const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
+    return readTeamConfig(o.paths, topic);
+  },
+  studio: async (o: Office, q: Query) => {
+    const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
+    if (process.env.EVERLOOP_GITHUB_TOKEN && Date.now() - lastAutoSync > 120_000) {
+      lastAutoSync = Date.now();
+      await syncMobileInbox(o, topic).catch(() => {});
+    }
+    const curation = await readCuration(o, topic).catch(() => null);
+    return { ...readStudio(o.paths, topic), mobileInboxUrl: mobileInboxUrl(o, topic), mobileAppUrl: mobileAppUrl(o.paths), curation };
+  },
 };
 
 export type Lists = { [K in keyof typeof LISTS]: Awaited<ReturnType<(typeof LISTS)[K]>> };

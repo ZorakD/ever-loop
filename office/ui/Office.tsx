@@ -1,19 +1,23 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, FlaskConical, Hammer, Moon, Pause, Play, Scan, SlidersHorizontal, Sun, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, ChevronRight, Clapperboard, Download, Flame, Home, KeyRound, Lightbulb, Maximize2, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Target, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
-import type { FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
+import type { ActiveQuest, FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
+import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
-import { ClockIn } from "./ClockIn.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
+import { personNameEs, t } from "./es.ts";
+import { MicButton } from "./Mic.tsx";
+import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
+import { isSoundOn, playClick, playPurr, playSave, setSoundOn } from "./sound.ts";
 
 const ASK_EVERY_MS = 3_000;
 /** How much room the sheets at the sides take, with the space around them. */
@@ -59,18 +63,49 @@ export function Office() {
   const [, changed] = useState(0);
   const redraw = useCallback(() => changed((n) => n + 1), []);
   const [views, setViews] = useState<View[]>([]);
+  const [expanded, setExpanded] = useState(false);
+  const [design, setDesignState] = useState<DesignId>(() => designOf(localStorage.getItem("office design")));
+  const setDesign = useCallback((next: DesignId) => {
+    localStorage.setItem("office design", next);
+    setDesignState(next);
+  }, []);
+  const [style, setStyleState] = useState<StyleId>(() => styleOf(localStorage.getItem("office style")));
+  const setStyle = useCallback((next: StyleId) => {
+    localStorage.setItem("office style", next);
+    setStyleState(next);
+  }, []);
+  const [boardLook, setBoardLookState] = useState<BoardId>(() => boardOf(localStorage.getItem("office board")));
+  const setBoardLook = useCallback((next: BoardId) => {
+    localStorage.setItem("office board", next);
+    setBoardLookState(next);
+  }, []);
+  const [showStreetInside, setShowStreetInsideState] = useState<boolean>(() => localStorage.getItem("office street inside") !== "0");
+  const setShowStreetInside = useCallback((next: boolean) => {
+    localStorage.setItem("office street inside", next ? "1" : "0");
+    setShowStreetInsideState(next);
+  }, []);
+  const [sound, setSound] = useState(() => isSoundOn());
+  const toggleSound = () => {
+    const next = !sound;
+    setSoundOn(next);
+    setSound(next);
+    if (next) playClick();
+  };
   const [notice, setNotice] = useState<{ text: string; wrong: boolean } | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
+  const [retroFocus, setRetroFocus] = useState(false);
   const [home, setHome] = useState(0);
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
   const still = useMedia("(prefers-reduced-motion: reduce)");
   const [entrance, setEntrance] = useState(true);
   const [drawn, setDrawn] = useState(false);
+  const near = useRef(0);
+  const autoPromptedVault = useRef(false);
   const ready = useCallback(() => setDrawn(true), []);
-  const enter = useCallback(() => (still ? void (stage.shut = false) : stage.open()), [stage, still]);
+  const enter = useCallback(() => stage.open(), [stage]);
   const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
 
@@ -114,8 +149,27 @@ export function Office() {
   }, [notice]);
 
   const { state } = stage;
-  const back = useCallback(() => setViews((v) => v.slice(0, -1)), []);
-  const open = useCallback((view: View) => setViews([view]), []);
+  const back = useCallback(() => (playClick(), setViews((v) => v.slice(0, -1))), []);
+  const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setViews([view])), []);
+
+  // On a freshly formatted/cloned PC without local channels or GitHub token, open the GitHub permission & restore panel automatically once.
+  useEffect(() => {
+    if (autoPromptedVault.current) return;
+    if (state?.vault?.needsRestore && !state.vault.hasToken) {
+      autoPromptedVault.current = true;
+      setViews([{ at: "keys" }]);
+    }
+  }, [state?.vault?.needsRestore, state?.vault?.hasToken]);
+  const swap = useCallback((next: View) => setViews((all) => [...all.slice(0, -1), next]), []);
+  const toggle = useCallback((next: View) => {
+    playClick();
+    setRetroFocus(false);
+    setViews((prev) => {
+      const first = prev[0];
+      const same = first !== undefined && first.at === next.at && (next.at !== "person" || (first.at === "person" && first.name === next.name));
+      return same ? [] : [next];
+    });
+  }, []);
 
   const act = async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
     if (busy) return false;
@@ -124,6 +178,7 @@ export function Office() {
     try {
       const said = await send(action);
       await ask.current();
+      playSave();
       setNotice({ text: said, wrong: false });
       if (after === "close") setViews([]);
       if (after === "back") back();
@@ -134,6 +189,16 @@ export function Office() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const switchChannel = (topicId: string) => {
+    if (state?.topic?.name === topicId) return;
+    setRetroFocus(false);
+    stage.previewTopic(topicId);
+    redraw();
+    void send({ action: "switch-topic", topic: topicId })
+      .then(() => ask.current())
+      .catch((e) => setNotice({ text: (e as Error).message, wrong: true }));
   };
 
   const watch = async (id: string) => {
@@ -151,15 +216,31 @@ export function Office() {
   };
 
   useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && back();
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return back();
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (e.key === "1") (e.preventDefault(), toggle({ at: "idea-bank" }));
+      else if (e.key === "2") (e.preventDefault(), toggle({ at: "pipeline" }));
+      else if (e.key === "3") (e.preventDefault(), toggle({ at: "read" }));
+      else if (e.key === "4") (e.preventDefault(), toggle({ at: "research" }));
+      else if (e.key === "5") (e.preventDefault(), toggle({ at: "team" }));
+      else if (e.key === " ") (e.preventDefault(), setRetroFocus(false), setHome((n) => n + 1));
+    };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [back]);
+  }, [back, toggle]);
 
   const view = views.at(-1) ?? null;
+  const widePanel = view?.at === "idea-bank" || view?.at === "pipeline";
+  const screenOrPrePanel = view?.at === "screen" || view?.at === "page";
+  const panelWidth = widePanel ? (expanded ? 1040 : 740) : screenOrPrePanel ? 940 : PANEL;
   const [dock, setDock] = useState(130);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
+  // Evening golden-hour light outside during the day so the building windows and street look warm and alive.
+  const daylight = useMemo(() => (light.night > 0.4 ? light : lightAt(17.1)), [light]);
   const measure = useCallback((el: HTMLElement | null) => {
     if (!el) return;
     const sizes = new ResizeObserver(() => setDock(el.offsetHeight));
@@ -167,12 +248,12 @@ export function Office() {
     return () => sizes.disconnect();
   }, []);
   const insets = useMemo(
-    () => (small ? { top: 150, right: 0, bottom: view ? innerHeight * 0.6 : dock + 70, left: 0 } : { top: 26, right: view ? PANEL : 14, bottom: dock + 28, left: view && narrow ? 14 : SIDE }),
-    [small, narrow, view !== null, dock],
+    () => (small ? { top: 150, right: 0, bottom: view ? innerHeight * 0.6 : dock + 70, left: 0 } : { top: 26, right: view ? Math.min(panelWidth, innerWidth * 0.55) : 14, bottom: dock + 28, left: view && narrow ? 14 : SIDE }),
+    [small, narrow, view !== null, panelWidth, dock],
   );
 
   // At the same place in both, so that it goes on when the office appears behind it.
-  const door = entrance && <ClockIn people={state && stage.people} timeZone={state?.timeZone} drawn={drawn} still={still} problem={state ? null : offline} onOpen={enter} onDone={entered} />;
+  const door = entrance && <Opening known={state !== null} drawn={drawn} still={still} problem={state ? null : offline} near={near} onOpen={enter} onDone={entered} />;
   if (!state) {
     return (
       <>
@@ -188,22 +269,80 @@ export function Office() {
     setViews([]);
     composer.current?.focus();
   };
-  const tools: OfficeTools = { stage, state, session, go: (v) => setViews((all) => [...all, v]), back, act, busy, watch, compose };
+  const tools: OfficeTools = {
+    stage,
+    state,
+    session,
+    go: (v) => setViews((all) => [...all, v]),
+    swap,
+    back,
+    act,
+    busy,
+    watch,
+    compose,
+    design,
+    setDesign,
+    style,
+    setStyle,
+    boardLook,
+    setBoardLook,
+    showStreetInside,
+    setShowStreetInside,
+  };
 
   const things: Record<Thing, string> = {
-    door: running ? MENUS.session : MENUS.start,
-    board: "The updates",
-    shelf: "The team's notes",
-    ideas: "Ideas found so far",
-    safe: "Spending per session",
-    phone: running ? PLACES.tell.label : MENUS.read,
+    door: running ? t(MENUS.session) : t(MENUS.start),
+    board: "Tablero del estudio",
+    shelf: "Memoria y notas del equipo",
+    ideas: "Banco de ideas",
+    safe: "Gastos por jornada",
+    phone: running ? t(PLACES.tell.label) : t(MENUS.read),
+    retro: "Rincón gamer CRT",
+    ori: "Ori",
+    teepee: "Tipi de Ori",
+    scratcher: "Rascador de Ori",
+    perch: "Stand de pared de Ori",
   };
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? state.topic?.name;
+    if (thing === "ori") {
+      playPurr();
+      setNotice({ text: stage.world.ori.pet(), wrong: false });
+      return;
+    }
+    if (thing === "teepee") {
+      playPurr();
+      setNotice({ text: stage.world.ori.goTo("teepee"), wrong: false });
+      return;
+    }
+    if (thing === "scratcher") {
+      playPurr();
+      setNotice({ text: stage.world.ori.goTo("scratch"), wrong: false });
+      return;
+    }
+    if (thing === "perch") {
+      playPurr();
+      setNotice({ text: stage.world.ori.goTo("perch"), wrong: false });
+      return;
+    }
+    if (thing === "retro") {
+      playClick();
+      setViews([]);
+      if (retroFocus && !moved) {
+        setRetroFocus(false);
+      } else {
+        setRetroFocus(true);
+        setHome((n) => n + 1);
+      }
+      return;
+    }
     if (thing === "door") open({ at: running ? "session" : "start" });
-    else if (thing === "board") open({ at: "updates" });
+    else if (thing === "board") {
+      open({ at: "board" });
+      setHome((n) => n + 1);
+    }
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
-    else if (thing === "ideas") open({ at: "ideas" });
+    else if (thing === "ideas") open({ at: "idea-bank" });
     else if (thing === "safe") open({ at: "costs" });
     else if (running) compose();
     else open({ at: "read" });
@@ -211,22 +350,39 @@ export function Office() {
   const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
   // The camera goes to a person who was chosen, and stays there while their computer is open.
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
+  const facing = view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard);
 
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px` } as CSSProperties}>
+        <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px`, "--panel-w": view ? `${panelWidth + 18}px` : "0px" } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
               insets={insets}
               light={light}
+              daylight={daylight}
+              design={design}
+              style={style}
+              boardLook={boardLook}
+              showStreetInside={showStreetInside}
+              floorId={state.topic?.name ?? "oiga-esto"}
+              floorTitle={state.topic?.title ?? "EverLoop Studio"}
+              timeZone={state.timeZone}
               chosen={visited}
+              facing={facing}
+              atRetro={retroFocus && !view}
               still={still}
               things={things}
               home={home}
               onMoved={setMoved}
               onChoose={(name) => open({ at: "person", name })}
+              onFloor={(floorId) => {
+                playClick();
+                switchChannel(floorId);
+                stage.setOutside(false);
+                redraw();
+              }}
               onThing={onThing}
               onComputer={(name) => open({ at: "screen", name })}
               onMessage={(id) => open({ at: "message", id })}
@@ -234,35 +390,122 @@ export function Office() {
               onReady={ready}
             />
           </NoPicture>
-          {moved && (
-            <button type="button" className="whole" onClick={() => setHome((n) => n + 1)}>
-              <Scan size={16} strokeWidth={1.8} aria-hidden />
-              Show the whole office
-            </button>
-          )}
+          <div className="top-tools">
+            {(moved || retroFocus) && !widePanel && !screenOrPrePanel && (
+              <button
+                type="button"
+                className="whole"
+                title="Atajo: barra espaciadora"
+                onClick={() => {
+                  setRetroFocus(false);
+                  setHome((n) => n + 1);
+                }}
+              >
+                <Scan size={16} strokeWidth={1.8} aria-hidden />
+                {stage.outside ? "Centrar edificio" : "Mostrar toda la oficina"}
+              </button>
+            )}
+            {!view && (
+              <div className="skyline-bar" role="toolbar" aria-label="Vista exterior y estética">
+                <button
+                  type="button"
+                  aria-pressed={stage.outside}
+                  onClick={() => {
+                    playClick();
+                    setRetroFocus(false);
+                    stage.setOutside(!stage.outside);
+                    setMoved(false);
+                    redraw();
+                  }}
+                >
+                  {stage.outside ? <Home size={15} strokeWidth={1.8} aria-hidden /> : <Building2 size={15} strokeWidth={1.8} aria-hidden />}
+                  {stage.outside ? "Entrar al estudio" : "Edificio y calle"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => open({ at: "appearance", tab: stage.outside ? "building" : "team" })}
+                  title="Cambiar edificio exterior, personajes y tablero"
+                >
+                  <Palette size={15} strokeWidth={1.8} aria-hidden />
+                  Estética
+                </button>
+              </div>
+            )}
+          </div>
 
-          <aside className="side" aria-label="The team and its work">
+          <aside className="side" aria-label="El equipo y su trabajo">
             <header>
               <div>
+                {state.channels && state.channels.length >= 2 ? (
+                  <div className="channel-switcher" role="group" aria-label="Cambiar canal activo en 1 clic">
+                    {state.channels.map((ch) => {
+                      const active = state.topic?.name === ch.id;
+                      return (
+                        <button
+                          type="button"
+                          key={ch.id}
+                          data-ch={ch.id}
+                          aria-pressed={active}
+                          disabled={active}
+                          title={active ? `Canal activo: ${ch.label}` : `Cambiar a ${ch.label}`}
+                          onClick={() => (playClick(), switchChannel(ch.id))}
+                        >
+                          <i aria-hidden />
+                          {ch.label.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <span className="brand-mark">
+                    <b>OIGA ESTO</b> · <i>ZORAKD</i>
+                  </span>
+                )}
                 <h1>{stage.session ? stage.session.title : (state.topic?.title ?? "EverLoop")}</h1>
                 <Status stage={stage} state={state} />
               </div>
-              <button type="button" className="plain" aria-label={dark ? "Turn on daylight" : "Make it night"} title={dark ? "Turn on daylight" : "Make it night"} onClick={turn}>
-                {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
-              </button>
+              <div className="head-actions">
+                <button type="button" className="plain" aria-label={sound ? "Silenciar sonidos" : "Activar sonidos"} title={sound ? "Silenciar sonidos" : "Activar sonidos"} onClick={toggleSound}>
+                  {sound ? <Volume2 size={17} strokeWidth={1.7} aria-hidden /> : <VolumeX size={17} strokeWidth={1.7} aria-hidden />}
+                </button>
+                <button type="button" className="plain" aria-label={dark ? "Cambiar a modo día" : "Cambiar a modo noche"} title={dark ? "Cambiar a modo día" : "Cambiar a modo noche"} onClick={turn}>
+                  {dark ? <Sun size={18} strokeWidth={1.7} aria-hidden /> : <Moon size={18} strokeWidth={1.7} aria-hidden />}
+                </button>
+              </div>
             </header>
-            <Attention state={state} replay={stage.replay} onAnswer={(name) => open({ at: "build", name })} />
-            <Team people={stage.people} chosen={chosen} onChoose={(name) => open({ at: "person", name })} />
-            <nav aria-label="Menu">
-              <Item icon={BookOpen} label={MENUS.read} on={views[0]?.at === "read"} onClick={() => open({ at: "read" })} />
-              <Item icon={Hammer} label={MENUS.builds} on={views[0]?.at === "builds"} badge={state.waiting.length} onClick={() => open({ at: "builds" })} />
-              <Item icon={FlaskConical} label={MENUS.research} on={views[0]?.at === "research"} onClick={() => open({ at: "research" })} />
-              <Item icon={SlidersHorizontal} label={MENUS.team} on={views[0]?.at === "team"} onClick={() => open({ at: "team" })} />
+            {!stage.replay && state.quest && (
+              <QuestCard
+                quest={state.quest}
+                onOpen={() =>
+                  open(
+                    state.quest!.target === "pipeline"
+                      ? { at: "pipeline" }
+                      : { at: "idea-bank", ...(state.quest!.ideaId ? { ideaId: state.quest!.ideaId } : {}) },
+                  )
+                }
+              />
+            )}
+            <Attention
+              state={state}
+              replay={stage.replay}
+              busy={busy}
+              onSetupTeam={(topic) => void act({ action: "update-team", topic }, "stay")}
+              onAnswer={(name) => open({ at: "build", name })}
+              onOpenKeys={() => open({ at: "keys" })}
+              onRestoreVault={() => void act({ action: "restore-vault" }, "stay")}
+            />
+            <Team people={stage.people} chosen={chosen} onChoose={(name) => toggle({ at: "person", name })} />
+            <nav aria-label="Menú">
+              <Item icon={Lightbulb} label="Banco de ideas" shortcut="1" on={views[0]?.at === "idea-bank"} onClick={() => toggle({ at: "idea-bank" })} />
+              <Item icon={CalendarDays} label="Pipeline y calendario" shortcut="2" on={views[0]?.at === "pipeline"} onClick={() => toggle({ at: "pipeline" })} />
+              <Item icon={BookOpen} label={t(MENUS.read)} shortcut="3" on={views[0]?.at === "read"} onClick={() => toggle({ at: "read" })} />
+              <Item icon={Clapperboard} label="Canales" shortcut="4" on={views[0]?.at === "research"} onClick={() => toggle({ at: "research" })} />
+              <Item icon={SlidersHorizontal} label={t(MENUS.team)} shortcut="5" on={views[0]?.at === "team"} badge={state.waiting.length} onClick={() => toggle({ at: "team" })} />
             </nav>
-            <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => open({ at: "costs" })} />
+            <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => toggle({ at: "costs" })} />
           </aside>
 
-          <section className="console" ref={measure} aria-label="Talk to the team">
+          <section className="console" ref={measure} aria-label="Hablar con el equipo">
             <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
             {stage.replay ? (
               <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
@@ -271,11 +514,11 @@ export function Office() {
             ) : (
               <div className="starts">
                 <button type="button" className="primary" onClick={() => open({ at: "start" })}>
-                  {MENUS.start}
+                  {t(MENUS.start)}
                 </button>
                 {state.canContinue && (
                   <button type="button" onClick={() => open({ at: "continue" })}>
-                    {PLACES.continue.label}
+                    {t(PLACES.continue.label)}
                   </button>
                 )}
               </div>
@@ -286,7 +529,7 @@ export function Office() {
             <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
               <p>{notice?.text ?? offline ?? state.problem}</p>
               {notice && (
-                <button type="button" className="plain" aria-label="Close this message" onClick={() => setNotice(null)}>
+                <button type="button" className="plain" aria-label="Cerrar este mensaje" onClick={() => setNotice(null)}>
                   <X size={18} aria-hidden />
                 </button>
               )}
@@ -294,15 +537,20 @@ export function Office() {
           )}
 
           {view && (
-            <aside className="panel" aria-label={titleOf(view, tools)}>
+            <aside className="panel" data-wide={widePanel} data-expanded={widePanel && expanded} aria-label={titleOf(view, tools)}>
               <header>
                 {views.length > 1 && (
-                  <button type="button" className="plain" aria-label="Back" onClick={back}>
+                  <button type="button" className="plain" aria-label="Volver" onClick={back}>
                     <ArrowLeft size={19} strokeWidth={1.8} aria-hidden />
                   </button>
                 )}
                 <h2>{titleOf(view, tools)}</h2>
-                <button type="button" className="plain" aria-label="Close" onClick={() => setViews([])}>
+                {widePanel && (
+                  <button type="button" className="plain" aria-label={expanded ? "Vista normal" : "Expandir panel"} title={expanded ? "Vista normal" : "Expandir panel"} onClick={() => (playClick(), setExpanded((e) => !e))}>
+                    {expanded ? <Minimize2 size={17} strokeWidth={1.8} aria-hidden /> : <Maximize2 size={17} strokeWidth={1.8} aria-hidden />}
+                  </button>
+                )}
+                <button type="button" className="plain" aria-label="Cerrar" onClick={() => (playClick(), setViews([]))}>
                   <X size={19} strokeWidth={1.8} aria-hidden />
                 </button>
               </header>
@@ -319,20 +567,37 @@ export function Office() {
   );
 }
 
-function Item({ icon: Icon, label, on, badge, onClick }: { icon: LucideIcon; label: string; on: boolean; badge?: number; onClick(): void }) {
+function Item({ icon: Icon, label, shortcut, on, badge, onClick }: { icon: LucideIcon; label: string; shortcut?: string; on: boolean; badge?: number; onClick(): void }) {
   return (
-    <button type="button" aria-pressed={on} onClick={onClick}>
+    <button type="button" aria-pressed={on} title={shortcut ? `${label} (tecla ${shortcut})` : label} onClick={onClick}>
       <Icon size={18} strokeWidth={1.7} aria-hidden />
       <span>{label}</span>
-      {badge ? <b aria-label={`${badge} waiting for your answer`}>{badge}</b> : null}
+      {badge ? <b aria-label={`${badge} pendientes`}>{badge}</b> : shortcut ? <kbd className="nav-kbd" aria-hidden>{shortcut}</kbd> : null}
+    </button>
+  );
+}
+
+function QuestCard({ quest, onOpen }: { quest: ActiveQuest; onOpen(): void }) {
+  return (
+    <button type="button" className="quest-card" data-kind={quest.kind} onClick={onOpen}>
+      <span className="quest-kicker">
+        {quest.kind === "overdue" ? <Flame size={13} aria-hidden /> : <Target size={13} aria-hidden />}
+        {quest.kicker}
+      </span>
+      <b>{quest.title}</b>
+      <small>{quest.hint}</small>
+      <span className="quest-cta">
+        {quest.cta}
+        <ChevronRight size={14} strokeWidth={2.2} aria-hidden />
+      </span>
     </button>
   );
 }
 
 function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage: Stage; state: OfficeState }) {
-  if (replay) return <p>Watching the session of {day(replay.from, timeZone)} again</p>;
-  if (!s) return <p>The team has not started yet</p>;
-  if (s.running) return <p data-running>At work for {minutes(s.workedMs)}</p>;
+  if (replay) return <p>Viendo de nuevo la jornada del {day(replay.from, timeZone)}</p>;
+  if (!s) return <p>El equipo aún no ha arrancado</p>;
+  if (s.running) return <p data-running>Trabajando hace {minutes(s.workedMs)}</p>;
   return (
     <p>
       {s.ending.charAt(0).toUpperCase()}
@@ -341,16 +606,53 @@ function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage:
   );
 }
 
-function Attention({ state, replay, onAnswer }: { state: OfficeState; replay: Replay | null; onAnswer(name: string): void }) {
+function Attention({
+  state,
+  replay,
+  busy,
+  onSetupTeam,
+  onAnswer,
+  onOpenKeys,
+  onRestoreVault,
+}: {
+  state: OfficeState;
+  replay: Replay | null;
+  busy: boolean;
+  onSetupTeam(topic: string): void;
+  onAnswer(name: string): void;
+  onOpenKeys(): void;
+  onRestoreVault(): void;
+}) {
   if (replay || (!state.waiting.length && !state.attention)) return null;
+  const canQuickProvision = Boolean(state.topic && state.attention && /Anthropic|actualizará gratis/i.test(state.attention));
+  const needsVault = Boolean(state.vault?.needsRestore);
   return (
     <div className="attention">
       {state.waiting.map((name) => (
         <button type="button" key={name} onClick={() => onAnswer(name)}>
-          The plan for {name} is waiting for your answer
+          El plan de {name} espera tu respuesta
         </button>
       ))}
       {state.attention && <p>{state.attention}</p>}
+      {needsVault && (
+        state.vault?.hasToken ? (
+          <button type="button" className="attention-cta" disabled={busy} onClick={onRestoreVault}>
+            <Download size={13} aria-hidden />
+            {busy ? "Restaurando estudio..." : "Restaurar estudio privado ahora"}
+          </button>
+        ) : (
+          <button type="button" className="attention-cta" disabled={busy} onClick={onOpenKeys}>
+            <KeyRound size={13} aria-hidden />
+            Conectar GitHub y restaurar estudio
+          </button>
+        )
+      )}
+      {canQuickProvision && state.topic && (
+        <button type="button" className="attention-cta" disabled={busy} onClick={() => onSetupTeam(state.topic!.name)}>
+          <RefreshCw size={13} aria-hidden />
+          {busy ? "Subiendo equipo..." : "Dejar equipo listo ahora (gratis, $0)"}
+        </button>
+      )}
     </div>
   );
 }
@@ -363,12 +665,12 @@ function Latest({ stage, timeZone, onMessage, onAll }: { stage: Stage; timeZone:
     <div className="latest">
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
-          <b>{last.to ? `${last.who} to ${last.to}` : last.who}</b> <time>{clock(last.at, timeZone)}</time>
+          <b>{last.to ? `${personNameEs(last.who)} → ${personNameEs(last.to)}` : personNameEs(last.who)}</b> <time>{clock(last.at, timeZone)}</time>
         </span>
         {last.headline}
       </button>
       <button type="button" className="all" onClick={onAll}>
-        All updates
+        Ver todas
       </button>
     </div>
   );
@@ -393,8 +695,8 @@ function Composer({ field, onSession }: { field: React.RefObject<HTMLTextAreaEle
         <textarea
           ref={field}
           rows={1}
-          aria-label={PLACES.tell.label}
-          placeholder={PLACES.tell.label}
+          aria-label={t(PLACES.tell.label)}
+          placeholder={t(PLACES.tell.label)}
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
@@ -403,17 +705,18 @@ function Composer({ field, onSession }: { field: React.RefObject<HTMLTextAreaEle
             void say();
           }}
         />
-        <button type="submit" className="send" aria-label="Send" aria-disabled={!ready}>
+        <MicButton compact label="Dictar mensaje al equipo" onText={(spoken) => setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))} />
+        <button type="submit" className="send" aria-label="Enviar" aria-disabled={!ready}>
           <ArrowUp size={18} strokeWidth={2.2} aria-hidden />
         </button>
       </div>
       <footer>
         <label>
           <input type="checkbox" checked={now} onChange={(e) => setNow(e.target.checked)} />
-          <span>Interrupt the team to read it now</span>
+          <span>Interrumpir al equipo para que lo lea ya</span>
         </label>
         <button type="button" onClick={onSession}>
-          {MENUS.session}
+          {t(MENUS.session)}
         </button>
       </footer>
     </form>
@@ -424,53 +727,53 @@ function Money({ state: { session, money }, watched, onOpen }: { state: OfficeSt
   if (!money) return null;
   const cost = !watched && session?.running && session.costUsd !== null && session.capUsd ? { spent: session.costUsd, cap: session.capUsd } : null;
   return (
-    <button type="button" className="money" onClick={onOpen} aria-label={PLACES.costs.label}>
+    <button type="button" className="money" onClick={onOpen} aria-label={t(PLACES.costs.label)}>
       {watched && watched.costUsd !== null && (
         <span className="spent">
-          <b>{usd(watched.costUsd)}</b> for this session
+          <b>{usd(watched.costUsd)}</b> en esta jornada
         </span>
       )}
       {cost && (
         <>
           <span className="spent">
-            <b>{usd(cost.spent)}</b> of {usdShort(cost.cap)}
+            <b>{usd(cost.spent)}</b> de {usdShort(cost.cap)}
           </span>
           <span className="bar" data-high={cost.spent / cost.cap > 0.8}>
             <i style={{ width: `${Math.min(100, (cost.spent / cost.cap) * 100)}%` }} />
           </span>
-          {session!.lastsMs !== null && <span className="lasts">Lasts about {minutes(session!.lastsMs)} more</span>}
+          {session!.lastsMs !== null && <span className="lasts">Alcanza para ~{minutes(session!.lastsMs)} más</span>}
         </>
       )}
       <span className="limit" data-over={money.todayUsd > money.dailyUsd}>
-        <span>Today</span>
+        <span>Hoy</span>
         <span>
-          <b>{usd(money.todayUsd)}</b> of {usdShort(money.dailyUsd)}
+          <b>{usd(money.todayUsd)}</b> de {usdShort(money.dailyUsd)}
         </span>
       </span>
       <span className="limit">
-        <span>This month</span>
+        <span>Este mes</span>
         <span>
-          <b>{usd(money.monthUsd)}</b> of {usdShort(money.monthlyUsd)}
+          <b>{usd(money.monthUsd)}</b> de {usdShort(money.monthlyUsd)}
         </span>
       </span>
     </button>
   );
 }
 
-const STATE_TEXT = { working: "Working", waiting: "Waiting for the others", done: "Resting" };
-export const doingOf = (p: Seen) => (p.stopped ? "Stopped at the cap" : p.state === "working" && p.doing ? p.doing.charAt(0).toUpperCase() + p.doing.slice(1) : STATE_TEXT[p.state]);
+const STATE_TEXT = { working: "Trabajando", waiting: "Esperando al equipo", done: "Descansando" };
+export const doingOf = (p: Seen) => (p.stopped ? "Detenido en el tope" : p.state === "working" && p.doing ? p.doing.charAt(0).toUpperCase() + p.doing.slice(1) : STATE_TEXT[p.state]);
 
 function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
   // Who is at work comes first. Everyone else keeps their order.
   const sorted = people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || Number(a.state === "done") - Number(b.state === "done"));
   return (
-    <ul className="team" aria-label="The team">
+    <ul className="team" aria-label="El equipo">
       {sorted.map((p) => (
         <li key={p.name}>
           <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
             <Portrait name={p.name} role={p.role} state={p.state} />
             <span>
-              <b>{p.name}</b>
+              <b>{personNameEs(p.name)}</b>
               <small>{doingOf(p)}</small>
             </span>
           </button>
@@ -489,13 +792,13 @@ function Player({ stage, replay, timeZone, redraw }: { stage: Stage; replay: Rep
   }, [redraw]);
   const { at, from, to, playing, speed } = replay;
   return (
-    <section className="player" aria-label="Watch again">
-      <button type="button" className="send" aria-label={playing ? "Pause" : "Play"} onClick={() => (stage.play(!playing), redraw())}>
+    <section className="player" aria-label="Ver de nuevo">
+      <button type="button" className="send" aria-label={playing ? "Pausar" : "Reproducir"} onClick={() => (stage.play(!playing), redraw())}>
         {playing ? <Pause size={17} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={17} fill="currentColor" strokeWidth={0} aria-hidden />}
       </button>
       <time>{clock(at, timeZone)}</time>
-      <input type="range" aria-label="Moment of the session" min={from} max={to} step={1000} value={at} style={{ "--done": `${((at - from) / Math.max(1, to - from)) * 100}%` } as CSSProperties} onChange={(e) => (stage.seek(Number(e.target.value)), redraw())} />
-      <div className="speeds" role="group" aria-label="Speed">
+      <input type="range" aria-label="Momento de la sesión" min={from} max={to} step={1000} value={at} style={{ "--done": `${((at - from) / Math.max(1, to - from)) * 100}%` } as CSSProperties} onChange={(e) => (stage.seek(Number(e.target.value)), redraw())} />
+      <div className="speeds" role="group" aria-label="Velocidad">
         {[1, 2, 4].map((n) => (
           <button type="button" key={n} aria-pressed={speed === n} onClick={() => (stage.speed(n), redraw())}>
             {n}x
@@ -503,7 +806,7 @@ function Player({ stage, replay, timeZone, redraw }: { stage: Stage; replay: Rep
         ))}
       </div>
       <button type="button" onClick={() => (stage.backToNow(), redraw())}>
-        Back to now
+        Volver al presente
       </button>
     </section>
   );
@@ -516,6 +819,6 @@ class NoPicture extends Component<{ children: ReactNode }, { failed: boolean }> 
     return { failed: true };
   }
   override render() {
-    return this.state.failed ? <p className="unseen">This browser cannot draw the office in 3D. The team and the menus below work without it.</p> : this.props.children;
+    return this.state.failed ? <p className="unseen">Este navegador no pudo dibujar la oficina en 3D. El equipo y los menús siguen funcionando normal.</p> : this.props.children;
   }
 }

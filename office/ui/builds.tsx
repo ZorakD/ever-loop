@@ -5,6 +5,7 @@ import type { Ready } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
+import { t } from "./es.ts";
 import { Choices, Spend, TextField } from "./forms.tsx";
 import { asName, SendButton } from "./Panel.tsx";
 
@@ -15,7 +16,7 @@ export function Builds() {
   const builds = useLoaded(() => readList("builds"), "builds");
   return (
     <>
-      <Menu entries={[{ label: PLACES["build new"].label, icon: Plus, main: true, about: "You describe it. Free, until the team starts.", onChoose: () => go({ at: "new-build" }) }]} />
+      <Menu entries={[{ label: t(PLACES["build new"].label), icon: Plus, main: true, about: "Lo describes tú. Gratis hasta que el equipo arranque.", onChoose: () => go({ at: "new-build" }) }]} />
       <Loaded from={builds}>{(list) => <Menu entries={list.map((b) => ({ label: b.title, hint: b.state, about: b.problem ?? (b.title.toLowerCase().replaceAll(" ", "-") === b.name ? undefined : b.name), onChoose: () => go({ at: "build", name: b.name }) }))} />}</Loaded>
     </>
   );
@@ -93,11 +94,11 @@ export function BuildView({ name }: { name: string }) {
             )}
             <Menu
               entries={[
-                b.lastSession !== null && { label: PLACES.preview.label, icon: MonitorPlay, about: b.running ? "The website as far as the team has published it." : "The website the team made.", onChoose: () => go({ at: "preview", name }) },
-                b.lastSession !== null && { label: "Open its pictures and files", icon: FolderOpen, about: "Copies them to this computer and opens the folder.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
-                b.lastSession !== null && { label: "Read the brief", icon: FileText, about: "What the last session did.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
-                b.lastSession !== null && { label: "The team's notes", icon: NotebookText, about: "Everything it wrote down.", onChoose: () => go({ at: "notes", topic: name }) },
-                { label: "Add files for the team", icon: FolderPlus, about: "Opens a folder. Used from the next session on. Nothing confidential: this team can open any website.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
+                b.lastSession !== null && { label: t(PLACES.preview.label), icon: MonitorPlay, about: b.running ? "La web hasta donde el equipo ha publicado." : "La web que construyó el equipo.", onChoose: () => go({ at: "preview", name }) },
+                b.lastSession !== null && { label: "Abrir imágenes y archivos", icon: FolderOpen, about: "Los descarga a este PC y abre la carpeta.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
+                b.lastSession !== null && { label: "Leer el brief", icon: FileText, about: "Lo que hizo la última sesión.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
+                b.lastSession !== null && { label: "Memoria y notas del equipo", icon: NotebookText, about: "Todo lo que dejaron escrito.", onChoose: () => go({ at: "notes", topic: name }) },
+                { label: "Agregar archivos para el equipo", icon: FolderPlus, about: "Abre una carpeta. Se usa desde la próxima sesión. Nada confidencial.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
               ]}
             />
             {b.plan && (
@@ -123,13 +124,13 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
   return (
     <Loaded from={ready}>
       {(r) => {
-        if (r.running) return <p>A session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later.</p>;
+        if (r.running) return <p>Ya hay una jornada corriendo, y solo puede correr una a la vez. Ciérrala o párala primero; luego puedes retomarla.</p>;
         if (r.team) {
           return (
             <div className="form">
-              <p>{r.team === "setup" ? "This team is not set up in your Anthropic account yet. That is free." : "The team has to be updated with your latest settings, rules and instructions first. That is free."}</p>
+              <p>{r.team === "setup" ? "Este equipo todavía no está creado en tu cuenta de Anthropic. Crearlo es gratis." : "Hay cambios nuevos en ajustes, reglas o instrucciones. Actualiza el equipo primero (es gratis)."}</p>
               <button type="button" className="primary wide" disabled={busy} onClick={() => void act({ action: "update-team", topic }, "stay").then(ready.again)}>
-                {busy ? "One moment" : r.team === "setup" ? "Set up the team" : "Update the team"}
+                {busy ? "Un momento" : r.team === "setup" ? "Crear el equipo (gratis)" : "Actualizar el equipo (gratis)"}
               </button>
             </div>
           );
@@ -142,9 +143,9 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
 
 const without = (r: Ready) => (r.publishing ? `${r.publishing} It starts without publishing.` : null);
 
-export function StartOn({ topic }: { topic: string }) {
+export function StartOn({ topic, initialNote }: { topic: string; initialNote?: string }) {
   const { state, act, back } = useOffice();
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initialNote ?? "");
   const exploring = topic === "exploration";
   const research = topic === state.topic?.name;
   const build = useLoaded(async () => (exploring || research ? null : { planning: (await readList("build", { of: topic })).needsApproval }), topic);
@@ -154,16 +155,16 @@ export function StartOn({ topic }: { topic: string }) {
     <WhenReady topic={topic}>
       {(ready) =>
         exploring || research ? (
-          <Spend label="How much may this session spend at most?" question={(n) => `Start a session on ${nameOf(topic)} that may spend up to ${usd(n)}?`} yes="Yes, start it" button="Start the session" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
-            <TextField label={exploring ? "An area you are curious about?" : "Anything it should focus on?"} hint={exploring ? "Leave empty to let the team look anywhere." : "Leave empty to follow the backlog and your direction."} long={3} value={note} onChange={setNote} />
+          <Spend label="¿Cuánto puede gastar esta jornada como máximo?" suggested={2} question={(n) => `¿Iniciar una jornada en ${nameOf(topic)} con tope de ${usd(n)}?`} yes="Sí, arrancar" button="Iniciar jornada" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
+            <TextField label={exploring ? "¿Algún área que te dé curiosidad?" : "¿En qué quieres que se enfoquen hoy?"} hint={exploring ? "Déjalo vacío para explorar libremente." : "Déjalo vacío para seguir el pipeline y tu dirección actual."} long={3} value={note} onChange={setNote} />
           </Spend>
         ) : (
           <Loaded from={build}>
             {(b) =>
               b?.planning ? (
-                <Spend label="How much may planning cost at most? You decide about building when you have the plan." suggested={5} question={(n) => `Let the team plan ${topic} for up to ${usd(n)}? It builds nothing before you say yes to the plan.`} yes="Yes, start" button="Start planning" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend label="¿Cuánto puede costar el plan como máximo?" suggested={2} question={(n) => `¿Dejar que el equipo planee ${topic} hasta por ${usd(n)}? No construye nada antes de tu aprobación.`} yes="Sí, arrancar" button="Empezar plan" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               ) : (
-                <Spend label="How much may the whole job cost at most?" question={(n) => `Let the team make ${topic} from start to finish, for up to ${usd(n)}?`} yes="Yes, start" button="Start the team" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend label="¿Cuánto puede costar este build como máximo?" question={(n) => `¿Dejar que el equipo haga ${topic} de principio a fin, hasta por ${usd(n)}?`} yes="Sí, arrancar" button="Iniciar equipo" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
               )
             }
           </Loaded>

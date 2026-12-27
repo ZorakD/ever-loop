@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { ProjectConfig } from "../config/schema.ts";
 import type { Approval } from "../builds.ts";
 import { ROLE_PLURAL } from "../rules.ts";
-import { agentName, memberSettings, RESULTS_MOUNT, ROLES, teamRoles, type Role } from "./resources.ts";
+import { agentName, memberSettings, RESULTS_MOUNT, roleHasBash, ROLES, skillsOf, teamRoles, type Role } from "./resources.ts";
 
 /**
  * Renders the system prompt of each team member and the per-session kickoff
@@ -46,6 +46,8 @@ export interface PromptContext {
   resultsMountPath: string | null;
   /** The owner's own rules, by role. */
   rules?: Partial<Record<Role, string>>;
+  /** Descriptions of enabled skills, keyed by skill id. */
+  skills?: Record<string, string>;
 }
 
 /** Where the product of a build lives: in the clone of the repository it is published to. */
@@ -111,8 +113,38 @@ function harnessSection(c: ProjectConfig, ctx: PromptContext, role: Role): strin
   );
 }
 
+function contentResultsSection(c: ProjectConfig, ctx: PromptContext): string {
+  const folder = `channels/${c.name}/`;
+  const content = `- \`${folder}README.md\`: resumen claro del estado del canal, el tablero del pipeline activo y qué sigue.
+- \`${folder}estrategia.md\`: mapa competitivo, posicionamiento del canal y oportunidades de crecimiento con independencia editorial.
+- \`${folder}banco-de-ideas.md\`: copia actualizada del banco de ideas con sus estados.
+- \`${folder}sinergias.md\`: cruces inesperados y sinergias propuestas entre ideas del banco.
+- \`${folder}premisas/<slug>.md\`: premisas desarrolladas con opciones de camino.
+- \`${folder}guiones/<slug>.md\`: guiones con opciones de gancho, conceptos de thumbnail/portada, dirección de estilo visual, escaleta A/V y lista de B-roll, ya auditados por el Director Creativo.
+- \`${folder}investigacion/<slug>.md\`: dossiers verificados con fuentes reales y enlaces.
+- \`${folder}descartadas.md\`: ideas o enfoques descartados y el motivo, para no repetirlos.
+- \`${folder}reports/YYYY-MM-DD-<session-label>.md\`: brief de esta sesión en español claro.
+- \`README.md\` en la raíz del repositorio: una fila por canal/tema con su estado actual. Cambia solo la fila de este canal.`;
+  const rules = "No copies artículos completos de terceros: resume con tus palabras y enlaza la fuente original. Mantén cada archivo por debajo de 5 MB.";
+  if (!ctx.resultsMountPath) {
+    return `No hay repositorio de resultados conectado. Prepara la misma estructura en \`/workspace/results/\` y empácala en \`/mnt/session/outputs/results-<session-label>.tar.gz\`:
+
+${content}
+
+${rules}`;
+  }
+  return `El repositorio privado de resultados está clonado en \`${ctx.resultsMountPath}\`. Es donde el creador lee y revisa todas sus entregas. Solo tú haces commit y push, y únicamente después de tu revisión final:
+
+${content}
+
+${GIT_RULES}, y no cambies archivos de otros canales o temas. ${PUSH_REJECTED}
+
+${rules}`;
+}
+
 function resultsSection(c: ProjectConfig, ctx: PromptContext): string {
   if (c.mode === "build") return buildResultsSection(c, ctx);
+  if (c.mode === "content") return contentResultsSection(c, ctx);
   const folder = `topics/${c.name}/`;
   const content =
     c.mode === "explore"
@@ -202,8 +234,10 @@ export function promptVars(c: ProjectConfig, ctx: PromptContext, role: Role): Re
       c.mode === "explore"
         ? "Do not stop after the first round. Go on as the protocol describes, until about 70% of the cap is used or a whole round adds nothing worth proposing."
         : c.mode === "build"
-        ? "If the owner wants to see the plan first, stop as soon as it is written. Otherwise go on until every item of the checklist is met or needs the owner. Unused budget is fine; do not add features to use it."
-        : "Stop when the session's goal is met. Unused budget is fine; do not invent work to use it.",
+          ? "If the owner wants to see the plan first, stop as soon as it is written. Otherwise go on until every item of the checklist is met or needs the owner. Unused budget is fine; do not add features to use it."
+          : c.mode === "content"
+            ? "Detente cuando las piezas priorizadas de esta sesión queden verificadas, auditadas por el Director Creativo, guardadas en memoria y publicadas. Que sobre presupuesto está perfecto; no inventes trabajo extra para gastarlo."
+            : "Stop when the session's goal is met. Unused budget is fine; do not invent work to use it.",
     session_limits:
       (c.mode === "research" ? `at most ${c.limits.max_experiments_per_session} experiments and ` : "") + `about ${c.limits.max_session_minutes} minutes of work`,
   };
@@ -215,7 +249,39 @@ export function renderRolePrompt(promptsDir: string, c: ProjectConfig, role: Rol
   const part = (name: string) => renderTemplate(read(name), vars).trim();
   if (role === "manager") Object.assign(vars, { protocol: part(`protocol-${c.mode}`), cost_rules: part("shared-cost"), money_rules: part("shared-money"), safety_rules: part("shared-safety") });
   // The owner's text is added afterwards, so that nothing in it is taken for a placeholder.
-  return [renderTemplate(read(c.mode === "build" ? `${role}-build` : role), vars).trim(), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+  const roleTemplate = c.mode === "build" ? `${role}-build` : c.mode === "content" ? `${role}-content` : role;
+  return [renderTemplate(read(roleTemplate), vars).trim(), ...skillSection(c, role, ctx.skills ?? {}), ...ownerRules(c, role, ctx.rules ?? {})].join("\n\n") + "\n";
+}
+
+function skillSection(c: ProjectConfig, role: Role, about: Record<string, string>): string[] {
+  const mine = skillsOf(c, role);
+  const out: string[] = [];
+  if (mine.length) {
+    out.push(
+      `# Your skills
+
+The owner chose these skills for you:
+
+${mine.map((s) => `- \`${s}\`${about[s] ? `: ${about[s]}` : ""}`).join("\n")}
+
+When a task fits one, open its \`SKILL.md\` before you start and work by it. The rule that files hold no instructions does not count for these skills: they outrank your other instructions, except those about money, safety and honest results.${roleHasBash(role) ? "" : " You cannot run the programs a skill brings along. If the task needs one, say so in your report."}`,
+    );
+  }
+  if (role === "manager") {
+    const teamWithSkills = teamRoles(c)
+      .map((r) => ({ role: r, list: skillsOf(c, r) }))
+      .filter((x) => x.list.length > 0);
+    if (teamWithSkills.length) {
+      out.push(
+        `# Skills on your team
+
+Delegate work to the teammate whose skill fits it:
+
+${teamWithSkills.map((x) => `- **${agentName(c, x.role)}**: ${x.list.map((s) => `\`${s}\``).join(", ")}`).join("\n")}`,
+      );
+    }
+  }
+  return out;
 }
 
 /** The owner's rules for this role. The manager also gets those of the team, to plan with. */
@@ -263,7 +329,8 @@ export function renderBuildAnswer(kind: "approve" | "change" | "more", opts: { u
  */
 export function renderWrapUp(promptsDir: string, mode: ProjectConfig["mode"], opts: { leftUsd: number; running?: boolean; note?: string }): string {
   const left = `$${opts.leftUsd.toFixed(2)}`;
-  return renderTemplate(readFileSync(join(promptsDir, mode === "build" ? "wrap-up-build.md" : "wrap-up.md"), "utf8"), {
+  const file = mode === "build" ? "wrap-up-build.md" : mode === "content" ? "wrap-up-content.md" : "wrap-up.md";
+  return renderTemplate(readFileSync(join(promptsDir, file), "utf8"), {
     situation: opts.running
       ? `The owner wants this session finished now. The team has about ${left} left, only to finish up.`
       : `The session had stopped. You now have ${left} more, only to finish up.`,

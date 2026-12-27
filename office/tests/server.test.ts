@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, request } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -13,7 +13,9 @@ import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { copyWorkspace } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
+import { autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
 import { Office } from "../server/office.ts";
+import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
 import type { Action } from "../server/actions.ts";
 import type { OfficeState } from "../server/types.ts";
 
@@ -233,4 +235,425 @@ test("everything the CLI can do has its place here", () => {
   // `build` is the menu itself, `results` shows the experiments, and the offline demo needs no office.
   const elsewhere = ["build", "results", "demo"];
   assert.deepEqual(Object.keys(PLACES).filter((key) => !elsewhere.includes(key) && !code.includes(`PLACES.${key}.`) && !code.includes(`PLACES["${key}"]`)), []);
+});
+
+test("keys and tokens save to .env without returning secrets to the browser", async (t) => {
+  const saved = {
+    ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
+    EVERLOOP_GITHUB_TOKEN: process.env.EVERLOOP_GITHUB_TOKEN,
+    EVERLOOP_VERCEL_TOKEN: process.env.EVERLOOP_VERCEL_TOKEN,
+  };
+  delete process.env.ANTHROPIC_API_KEY;
+  delete process.env.EVERLOOP_GITHUB_TOKEN;
+  delete process.env.EVERLOOP_VERCEL_TOKEN;
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  const { p, ask, act } = await office(t);
+  const secret = "sk-ant-api03-super-secret-value-9876";
+  const ghSecret = "github_pat_11ABCDEFGH_secret_4321";
+
+  const res = await act({ action: "set-env", name: "ANTHROPIC_API_KEY", value: secret });
+  assert.equal(res.status, 200);
+  assert.doesNotMatch(res.body.said, /super-secret/);
+  assert.equal(process.env.ANTHROPIC_API_KEY, secret);
+
+  const ghRes = await act({ action: "set-env", name: "EVERLOOP_GITHUB_TOKEN", value: ghSecret });
+  assert.equal(ghRes.status, 200);
+  assert.equal(process.env.EVERLOOP_GITHUB_TOKEN, ghSecret);
+
+  const list = (await ask("/api/list?name=env")).body as Array<{ name: string; source: string; inFile: boolean; preview: string | null }>;
+  assert.deepEqual(list.map((k) => k.name), ["ANTHROPIC_API_KEY", "EVERLOOP_GITHUB_TOKEN", "EVERLOOP_VERCEL_TOKEN"]);
+  const api = list.find((k) => k.name === "ANTHROPIC_API_KEY")!;
+  const gh = list.find((k) => k.name === "EVERLOOP_GITHUB_TOKEN")!;
+  assert.deepEqual([api.source, api.inFile, api.preview], ["file", true, "••••9876"]);
+  assert.deepEqual([gh.source, gh.inFile, gh.preview], ["file", true, "••••4321"]);
+  assert.doesNotMatch(JSON.stringify(list), /super-secret|11ABCDEFGH/);
+
+  // Reject multiline injection and non-allowlisted names.
+  assert.equal((await act({ action: "set-env", name: "ANTHROPIC_API_KEY", value: "good\nNODE_OPTIONS=--evil" })).status, 400);
+  assert.equal((await act({ action: "set-env", name: "PATH" as never, value: "/tmp" })).status, 400);
+
+  // Removing clears .env and process.env.
+  assert.equal((await act({ action: "clear-env", name: "EVERLOOP_GITHUB_TOKEN" })).status, 200);
+  assert.equal(process.env.EVERLOOP_GITHUB_TOKEN, undefined);
+  assert.doesNotMatch(readFileSync(join(p.root, ".env"), "utf8"), /EVERLOOP_GITHUB_TOKEN/);
+});
+
+test("studio idea bank, 4 milestone dates and cadence goal sync to pipeline.md", async (t) => {
+  const { p, ask, act } = await office(t);
+  const added = await act({ action: "add-idea", topic: "video-upscaling", title: "Idea de prueba", note: "Memoria selectiva", group: "Prioridad", toPipeline: true });
+  assert.equal(added.status, 200);
+
+  const board = (await ask("/api/list?name=studio&topic=video-upscaling")).body as { items: Array<{ id: string; title: string; dates: Record<string, string> }> };
+  assert.equal(board.items[0]!.title, "Idea de prueba");
+  const id = board.items[0]!.id;
+
+  const updated = await act({
+    action: "update-idea",
+    topic: "video-upscaling",
+    id,
+    stage: "script",
+    dates: { script: "2026-12-26", shoot: "2026-12-28", edit: "2026-12-29", publish: "2026-12-30" },
+  });
+  assert.equal(updated.status, 200);
+
+  const cad = await act({ action: "set-cadence", topic: "video-upscaling", current: "1 video al mes", target: "1 video semanal", horizon: "En 4 meses" });
+  assert.equal(cad.status, 200);
+
+  const pipelineMd = readFileSync(join(p.topics, "video-upscaling", "memory-seed", "state", "pipeline.md"), "utf8");
+  assert.match(pipelineMd, /1 video semanal/);
+  assert.match(pipelineMd, /2026-12-26.*2026-12-28.*2026-12-29.*2026-12-30/);
+});
+
+test("mobile inbox parses channel tags, notes, deduplicates and clears GitHub inbox", async (t) => {
+  const sample = [
+    "# Bandeja de ideas",
+    "",
+    "## Nuevas ideas",
+    "",
+    "- Idea rápida de calle :: grabarlo con el celular",
+    "- [exploration] Tema profundo de archivo :: ángulo largo",
+    "- [unknown-channel] Debería conservar corchetes en el canal por defecto",
+    "- [ ] Idea con checkbox",
+  ].join("\n");
+
+  const parsed = parseMobileInbox(sample, "video-upscaling", ["video-upscaling", "exploration"]);
+  assert.deepEqual(parsed, [
+    { topic: "video-upscaling", channels: [], title: "Idea rápida de calle", note: "grabarlo con el celular" },
+    { topic: "exploration", channels: ["exploration"], title: "Tema profundo de archivo", note: "ángulo largo" },
+    { topic: "video-upscaling", channels: [], title: "[unknown-channel] Debería conservar corchetes en el canal por defecto", note: "" },
+    { topic: "video-upscaling", channels: [], title: "Idea con checkbox", note: "" },
+  ]);
+
+  assert.equal(autoCategorize("Crónica de un viaje largo en tren nocturno"), "Viajes y crónicas");
+  assert.equal(autoCategorize("Por qué funciona así la memoria selectiva"), "Psicología y curiosidades");
+  assert.equal(autoCategorize("Comparando un smartphone actual con una cámara dedicada"), "Tecnología");
+  assert.equal(autoCategorize("Un pensamiento totalmente abstracto sin pistas"), "Por clasificar");
+  assert.equal(autoCategorize("Lo que sea", "", "Mi categoría nueva"), "Mi categoría nueva");
+
+  const savedToken = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_test_sync_token";
+  t.after(() => {
+    if (savedToken === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedToken;
+  });
+
+  const { o, p } = await office(t);
+  appendFileSync(join(p.root, "lab.yaml"), "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n");
+  const calls: Array<{ url: string; method: string; body?: string }> = [];
+  const inboxMd = "# Bandeja\n\n## Nuevas ideas\n\n- Paradoja de la espera en fila :: punto de entrada cotidiano\n- Paradoja de la espera en fila\n- [exploration] Historia de los CRT :: nostalgia + ingeniería\n";
+
+  const mockFetch = (async (url: string | URL, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    calls.push({ url: String(url), method, body: typeof init?.body === "string" ? init.body : undefined });
+    if (method === "GET") {
+      return new Response(JSON.stringify({ sha: "abc123", content: Buffer.from(inboxMd, "utf8").toString("base64") }), { status: 200 });
+    }
+    return new Response(JSON.stringify({ content: { sha: "def456" } }), { status: 200 });
+  }) as unknown as typeof fetch;
+
+  const result = await syncMobileInbox(o, "video-upscaling", mockFetch);
+  assert.equal(result.added, 2);
+  assert.deepEqual(result.topics.sort(), ["exploration", "video-upscaling"]);
+
+  const mainItems = readStudio(p, "video-upscaling").items;
+  assert.equal(mainItems.filter((i) => i.title === "Paradoja de la espera en fila").length, 1);
+  assert.equal(mainItems[0]!.group, "Psicología y curiosidades");
+  assert.match(mainItems[0]!.note, /punto de entrada cotidiano/);
+
+  const otherItems = readStudio(p, "exploration").items;
+  assert.equal(otherItems[0]!.title, "Historia de los CRT");
+
+  const putCall = calls.find((c) => c.method === "PUT");
+  assert.ok(putCall);
+  const payload = JSON.parse(putCall.body!) as { sha: string; content: string };
+  assert.equal(payload.sha, "abc123");
+  assert.doesNotMatch(Buffer.from(payload.content, "base64").toString("utf8"), /Paradoja de la espera/);
+});
+
+test("bank curation proposal loads from curaduria.json and applies in 1 click without losing original notes", async (t) => {
+  const { p, ask, act } = await office(t);
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Espejos en ascensores", note: "Idea rápida del ascensor", group: "" });
+
+  const initial = (await ask("/api/list?name=studio&topic=video-upscaling")).body as { items: Array<{ id: string }>; curation: unknown };
+  assert.equal(initial.curation, null);
+  const ideaId = initial.items[0]!.id;
+
+  const ideasDir = join(p.topics, "video-upscaling", "memory-seed", "ideas");
+  mkdirSync(ideasDir, { recursive: true });
+  writeFileSync(
+    join(ideasDir, "curaduria.json"),
+    JSON.stringify({
+      generatedAt: "2026-12-24",
+      summary: "Perfiladas 1 idea y 1 sinergia nueva.",
+      topPicks: [{ title: "Espejos en ascensores", channels: ["video-upscaling"], why: "Gancho cotidiano muy claro." }],
+      updates: [
+        {
+          id: ideaId,
+          title: "Espejos en ascensores",
+          group: "Psicología y curiosidades",
+          note: "Entrada: Mirarte al espejo mientras esperas el piso. Fondo: Percepción del tiempo y diseño.",
+          questions: ["¿Tienes una anécdota específica en un ascensor lento?"],
+          pillars: { curiosity: "yes", pace: "skip", takeaway: "yes" },
+        },
+      ],
+      branches: [
+        {
+          fromId: ideaId,
+          title: "Arquitectura psicológica de los edificios",
+          group: "Psicología y curiosidades",
+          note: "Entrada: Ascensores, pasillos y hoteles. Fondo: Cómo diseñan nuestra paciencia.",
+          reason: "Da para una pieza larga independiente.",
+        },
+      ],
+      synergies: [
+        {
+          title: "Diseño invisible de la espera",
+          fromIds: [ideaId],
+          group: "Psicología y curiosidades",
+          note: "Entrada: Ascensores y filas lentas. Fondo: Ingeniería de la percepción del tiempo.",
+          reason: "Une observaciones cotidianas en una pieza más fuerte.",
+        },
+      ],
+    }),
+  );
+
+  const pending = (await ask("/api/list?name=studio&topic=video-upscaling")).body as { curation: { updates: unknown[]; branches: unknown[]; synergies: unknown[] } | null };
+  assert.ok(pending.curation);
+  assert.equal(pending.curation.updates.length, 1);
+  assert.equal(pending.curation.branches.length, 1);
+  assert.equal(pending.curation.synergies.length, 1);
+
+  const applied = await act({ action: "apply-curation", topic: "video-upscaling", dismiss: false });
+  assert.equal(applied.status, 200);
+  assert.match(applied.body.said, /1 idea perfilada, 1 ramificación, 1 sinergia/);
+
+  const after = (await ask("/api/list?name=studio&topic=video-upscaling")).body as {
+    items: Array<{ id: string; title: string; group: string; note: string; parentId?: string; questions?: string[]; pillars?: Record<string, string> }>;
+    curation: unknown;
+  };
+  assert.equal(after.curation, null);
+  const profiled = after.items.find((i) => i.id === ideaId)!;
+  assert.equal(profiled.group, "Psicología y curiosidades");
+  assert.match(profiled.note, /Entrada: Mirarte al espejo/);
+  assert.match(profiled.note, /Nota original: Idea rápida del ascensor/);
+  assert.deepEqual(profiled.questions, ["¿Tienes una anécdota específica en un ascensor lento?"]);
+  assert.equal(profiled.pillars?.curiosity, "yes");
+  assert.equal(profiled.pillars?.pace, "skip");
+  assert.ok(after.items.some((i) => i.title === "Arquitectura psicológica de los edificios" && i.parentId === ideaId));
+  assert.ok(after.items.some((i) => i.title === "Diseño invisible de la espera"));
+});
+
+test("team config reads available models/skills and saves per-agent updates to everloop.yaml", async (t) => {
+  const { ask, act } = await office(t);
+  const before = (await ask("/api/list?name=team&topic=video-upscaling")).body as {
+    members: Array<{ role: string; model: string; effort: string; skills: string[] }>;
+    models: Array<{ id: string }>;
+    skills: Array<{ id: string }>;
+  };
+  assert.ok(before.models.some((m) => m.id === "claude-haiku-5-5"));
+  assert.ok(before.members.some((m) => m.role === "researcher"));
+
+  const updated = await act({
+    action: "update-member",
+    topic: "video-upscaling",
+    role: "researcher",
+    model: "claude-haiku-5-5",
+    effort: "low",
+    skills: ["copywriting", "content-strategy"],
+  });
+  assert.equal(updated.status, 200);
+
+  const after = (await ask("/api/list?name=team&topic=video-upscaling")).body as {
+    members: Array<{ role: string; model: string; effort: string; skills: string[] }>;
+  };
+  const researcher = after.members.find((m) => m.role === "researcher")!;
+  assert.equal(researcher.model, "claude-haiku-5-5");
+  assert.equal(researcher.effort, "low");
+  assert.deepEqual(researcher.skills, ["copywriting", "content-strategy"]);
+});
+
+test("mobile commands apply date edits, filmed status, Showrunner steer and push agenda.json", async (t) => {
+  const savedToken = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_test_mobile_cmds";
+  t.after(() => {
+    if (savedToken === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedToken;
+  });
+
+  const { o, p, act } = await office(t);
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Idea sincronizada", note: "Borrador inicial", group: "" });
+  const ideaId = readStudio(p, "video-upscaling").items[0]!.id;
+  appendFileSync(join(p.root, "lab.yaml"), "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n");
+
+  const puts: Array<{ url: string; content: string }> = [];
+  const mockFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.includes("mobile/comandos.json")) {
+      const body = JSON.stringify({
+        commands: [
+          {
+            id: "c1",
+            type: "update-idea",
+            itemId: ideaId,
+            note: "Borrador inicial\n\nPulida desde celular:\n• Ángulo de memoria selectiva",
+            group: "Psicología y curiosidades",
+            questions: [],
+            dates: { shoot: "2026-12-30", publish: "2027-01-02" },
+            status: "filmed",
+            stage: "edit",
+          },
+          { id: "c2", type: "steer", channels: ["video-upscaling"], text: "Prioriza Idea sincronizada esta semana" },
+        ],
+      });
+      return new Response(JSON.stringify({ sha: "cmdsha1", content: Buffer.from(body, "utf8").toString("base64") }), { status: 200 });
+    }
+    if (method === "GET" && url.includes("mobile/agenda.json")) {
+      return new Response("Not found", { status: 404 });
+    }
+    if (method === "PUT") {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { content: string };
+      puts.push({ url, content: Buffer.from(parsed.content, "base64").toString("utf8") });
+      return new Response(JSON.stringify({ content: { sha: "newsha" } }), { status: 200 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  const applied = await syncMobileCommands(o, "video-upscaling", mockFetch);
+  assert.deepEqual(applied, { updatedIdeas: 1, steered: 1 });
+
+  const updated = readStudio(p, "video-upscaling").items.find((i) => i.id === ideaId)!;
+  assert.equal(updated.status, "filmed");
+  assert.equal(updated.stage, "edit");
+  assert.equal(updated.dates.shoot, "2026-12-30");
+  assert.equal(updated.dates.publish, "2027-01-02");
+
+  const pushed = await pushMobileAgenda(o, "video-upscaling", mockFetch);
+  assert.equal(pushed, true);
+  const agendaPut = puts.find((x) => x.url.includes("mobile/agenda.json"));
+  assert.ok(agendaPut);
+  assert.match(agendaPut.content, /Idea sincronizada/);
+  assert.match(agendaPut.content, /2026-12-30/);
+});
+
+test("private vault blocks public repos, detects formatted PC, backs up incrementally and restores studio", async (t) => {
+  assert.equal(isSafeVaultRelPath("BIBLIA-CONCEPTUAL.md"), true);
+  assert.equal(isSafeVaultRelPath("topics/shared-ideas.json"), true);
+  assert.equal(isSafeVaultRelPath("rules/manager.md"), true);
+  assert.equal(isSafeVaultRelPath(".everloop/topics/video-upscaling/state.json"), true);
+  assert.equal(isSafeVaultRelPath(".env"), false);
+  assert.equal(isSafeVaultRelPath(".everloop/connect-phone.html"), false);
+  assert.equal(isSafeVaultRelPath("../secret.txt"), false);
+
+  const savedToken = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_vault_test_token";
+  t.after(() => {
+    if (savedToken === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedToken;
+  });
+
+  const { p } = await office(t);
+  appendFileSync(join(p.root, "lab.yaml"), "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n");
+  writeFileSync(join(p.root, "BIBLIA-CONCEPTUAL.md"), "# Biblia Conceptual de Prueba\n");
+  addRule(p, "manager", "Regla editorial privada de respaldo.");
+
+  // 1. Refuse backup if target repo is public!
+  const publicFetch = (async () => new Response(JSON.stringify({ private: false }), { status: 200 })) as unknown as typeof fetch;
+  await assert.rejects(() => backupPrivateVault(p, publicFetch), /NO es un repositorio privado/);
+
+  // 2. In-memory mock Git Data API for private repo
+  const blobs = new Map<string, string>();
+  let headTree = new Map<string, string>();
+  let commitCount = 0;
+
+  const vaultFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (url.endsWith("/repos/ZorakD/ever-loop-results")) {
+      return new Response(JSON.stringify({ private: true }), { status: 200 });
+    }
+    if (url.includes("/git/ref/heads/main") && method === "GET") {
+      return new Response(JSON.stringify({ object: { sha: `commit_${commitCount}` } }), { status: 200 });
+    }
+    if (url.includes("/git/commits/") && method === "GET") {
+      return new Response(JSON.stringify({ tree: { sha: `tree_${commitCount}` } }), { status: 200 });
+    }
+    if (url.includes("/git/trees/") && method === "GET") {
+      const tree = [...headTree.entries()].map(([path, sha]) => ({ path, type: "blob", sha }));
+      return new Response(JSON.stringify({ tree }), { status: 200 });
+    }
+    if (url.endsWith("/git/blobs") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { content: string };
+      const sha = gitBlobSha(body.content);
+      blobs.set(sha, Buffer.from(body.content, "utf8").toString("base64"));
+      return new Response(JSON.stringify({ sha }), { status: 201 });
+    }
+    if (url.includes("/git/blobs/") && method === "GET") {
+      const sha = url.split("/git/blobs/")[1]!;
+      return new Response(JSON.stringify({ content: blobs.get(sha) ?? "", encoding: "base64" }), { status: 200 });
+    }
+    if (url.endsWith("/git/trees") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { tree: Array<{ path: string; sha: string | null }> };
+      const next = new Map(headTree);
+      for (const item of body.tree) {
+        if (item.sha === null) next.delete(item.path);
+        else next.set(item.path, item.sha);
+      }
+      headTree = next;
+      commitCount++;
+      return new Response(JSON.stringify({ sha: `tree_${commitCount}` }), { status: 201 });
+    }
+    if (url.endsWith("/git/commits") && method === "POST") {
+      return new Response(JSON.stringify({ sha: `commit_${commitCount}` }), { status: 201 });
+    }
+    if (url.includes("/git/refs/heads/main") && method === "PATCH") {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  const firstBackup = await backupPrivateVault(p, vaultFetch);
+  assert.ok(firstBackup.backedUp >= 5);
+  assert.equal(firstBackup.changed, firstBackup.backedUp + 1); // +1 for root BIBLIA-CONCEPTUAL.md
+  assert.equal(commitCount, 1);
+
+  // Second backup with no edits makes 0 commits!
+  const secondBackup = await backupPrivateVault(p, vaultFetch);
+  assert.equal(secondBackup.changed, 0);
+  assert.equal(commitCount, 1);
+
+  // 3. Simulate formatting the PC: delete topics/, rules/, BIBLIA-CONCEPTUAL.md and .everloop/
+  rmSync(p.topics, { recursive: true, force: true });
+  rmSync(p.builds, { recursive: true, force: true });
+  rmSync(p.rules, { recursive: true, force: true });
+  rmSync(join(p.root, "BIBLIA-CONCEPTUAL.md"), { force: true });
+  rmSync(p.state, { recursive: true, force: true });
+
+  delete process.env.EVERLOOP_GITHUB_TOKEN;
+  const freshNoToken = vaultStatus(p);
+  assert.deepEqual(freshNoToken, {
+    repoSlug: "ZorakD/ever-loop-results",
+    tokenEnv: "EVERLOOP_GITHUB_TOKEN",
+    hasToken: false,
+    needsRestore: true,
+  });
+
+  // Check Office state prompts in Spanish to connect GitHub on a formatted PC
+  const freshOffice = new Office({ client: fakeClient().client, paths: p, openPath: () => {} });
+  const freshState = await freshOffice.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(freshState.vault?.needsRestore, true);
+  assert.match(freshState.attention ?? "", /conecta tu token de GitHub para restaurar automáticamente/);
+
+  // 4. Connect token and restore!
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_vault_test_token";
+  const restored = await restorePrivateVault(p, vaultFetch);
+  assert.ok(restored.restored >= 5);
+  assert.ok(restored.topics.includes("video-upscaling"));
+  assert.equal(existsSync(join(p.root, "BIBLIA-CONCEPTUAL.md")), true);
+  assert.deepEqual(listRules(p, "manager"), ["Regla editorial privada de respaldo."]);
+  assert.equal(vaultStatus(p)?.needsRestore, false);
 });

@@ -103,7 +103,7 @@ export function checkCapabilities(config: ProjectConfig): Finding[] {
   const f: Finding[] = [];
   const env = config.environment;
 
-  if (env.networking === "unrestricted") {
+  if (env.networking === "unrestricted" && config.mode !== "content") {
     f.push({
       severity: "warning",
       code: "env.unrestricted",

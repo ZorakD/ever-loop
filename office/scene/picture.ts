@@ -23,7 +23,7 @@ varying vec2 at;
 uniform vec2 pixel;
 uniform float zoom;
 ${DEPTH}
-const int TAPS = 18;
+const int TAPS = 11;
 float shade(vec3 p, vec3 n, float reach, float spin) {
   float r2 = reach * reach;
   float onScreen = min(reach * zoom / -p.z, .12);
@@ -48,7 +48,8 @@ void main() {
   float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float near = shade(p, n, .28, spin);
   float wide = shade(p, n, 1.15, spin);
-  gl_FragColor = vec4(clamp(1. - near * .16 - wide * .62, 0., 1.));
+  float much = mix(.3, 1., smoothstep(12., 34., -p.z));
+  gl_FragColor = vec4(clamp(1. - (near * .16 + wide * .62) * much, 0., 1.));
 }`;
 
 /** Smooth, but not across edges. */
@@ -88,8 +89,8 @@ uniform vec2 along;
 void main() {
   vec3 c = vec3(0.);
   float total = 0.;
-  for (int i = -8; i <= 8; i++) {
-    float w = exp(-float(i * i) / 22.);
+  for (int i = -5; i <= 5; i++) {
+    float w = exp(-float(i * i) / 10.);
     c += texture2D(from, at + along * float(i)).rgb * w;
     total += w;
   }
@@ -123,7 +124,7 @@ const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown 
 const target = (smooth = true) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: smooth ? LinearFilter : NearestFilter, magFilter: smooth ? LinearFilter : NearestFilter });
 
 export class Picture {
-  readonly #taken = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
+  readonly #taken = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 2, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
   readonly #shades = [target(), target()] as const;
   readonly #glow = [target(), target()] as const;
   readonly #wide = [target(), target()] as const;

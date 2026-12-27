@@ -54,7 +54,9 @@ export async function buildProjectReport(
   if (latestJournal) lines.push(`## Latest session (${latestJournalPath})`, "", demoteHeadings(latestJournal).trim(), "");
   const plan = config.mode === "build" ? await memory.read(PLAN_PATH) : null;
   if (plan) lines.push("## The plan", "", demoteHeadings(plan).trim(), "");
-  if (config.mode !== "build") {
+  const pipeline = config.mode === "content" ? await memory.read("/state/pipeline.md") : null;
+  if (pipeline) lines.push("## Pipeline", "", stripHeading(pipeline).trim(), "");
+  if (config.mode !== "build" && config.mode !== "content") {
     const recorded = Object.entries(counts).map(([k, v]) => `${v} ${k}`).join(", ");
     lines.push("## Experiments", "", ledger.records.length ? `${ledger.records.length} recorded (${recorded}).` : "No experiment records yet.", "");
   }

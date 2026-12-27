@@ -169,18 +169,31 @@ test("CLI: ideas are listed and turned into topics", () => {
   assert.equal(loadProject(p, "tiny-denoisers").config.title, idea.title);
 });
 
-test("only EVERLOOP_ settings are read from .env, and the shell wins", () => {
-  const root = tempDir();
-  writeFileSync(join(root, ".env"), "ANTHROPIC_API_KEY=\nEVERLOOP_TEST_A=from-file\nEVERLOOP_TEST_B=from-file\nOTHER_TEST=x\n");
-  process.env.EVERLOOP_TEST_B = "from-shell";
-  loadEnvFile(root);
-  assert.equal(process.env.EVERLOOP_TEST_A, "from-file");
-  assert.equal(process.env.EVERLOOP_TEST_B, "from-shell");
-  assert.equal(process.env.OTHER_TEST, undefined);
-  // A key that was corrected in the file while the live screen or the office is open.
-  writeFileSync(join(root, ".env"), "EVERLOOP_TEST_A=corrected\nEVERLOOP_TEST_B=corrected\n");
-  loadEnvFile(root);
-  assert.deepEqual([process.env.EVERLOOP_TEST_A, process.env.EVERLOOP_TEST_B], ["corrected", "from-shell"]);
+test("only EVERLOOP_ settings and non-empty ANTHROPIC_API_KEY are read from .env, and the shell wins", () => {
+  const savedApiKey = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  try {
+    const root = tempDir();
+    writeFileSync(join(root, ".env"), "ANTHROPIC_API_KEY=\nEVERLOOP_TEST_A=from-file\nEVERLOOP_TEST_B=from-file\nOTHER_TEST=x\n");
+    process.env.EVERLOOP_TEST_B = "from-shell";
+    loadEnvFile(root);
+    assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(process.env.EVERLOOP_TEST_A, "from-file");
+    assert.equal(process.env.EVERLOOP_TEST_B, "from-shell");
+    assert.equal(process.env.OTHER_TEST, undefined);
+    // A key that was corrected or added in the file while the live screen or the office is open.
+    writeFileSync(join(root, ".env"), "ANTHROPIC_API_KEY=sk-ant-from-file\nEVERLOOP_TEST_A=corrected\nEVERLOOP_TEST_B=corrected\n");
+    loadEnvFile(root);
+    assert.deepEqual([process.env.ANTHROPIC_API_KEY, process.env.EVERLOOP_TEST_A, process.env.EVERLOOP_TEST_B], ["sk-ant-from-file", "corrected", "from-shell"]);
+    // Clearing a key removes what came from .env without touching shell values.
+    writeFileSync(join(root, ".env"), "EVERLOOP_TEST_A=corrected\n");
+    loadEnvFile(root);
+    assert.equal(process.env.ANTHROPIC_API_KEY, undefined);
+    assert.equal(process.env.EVERLOOP_TEST_B, "from-shell");
+  } finally {
+    if (savedApiKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = savedApiKey;
+  }
 });
 
 test("the results repository check explains what is missing", async () => {

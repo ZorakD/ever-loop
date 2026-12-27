@@ -47,7 +47,7 @@ test("a disabled schedule yields a manual-only deployment", () => {
   const off = buildDeploymentParams(projectConfig(), inputs);
   assert.equal("schedule" in off, false);
   const on = buildDeploymentParams(projectConfig((r) => (r.schedule.enabled = true)), inputs);
-  assert.deepEqual(on.schedule, { type: "cron", expression: "0 6 * * 1-5", timezone: "America/Los_Angeles" });
+  assert.deepEqual(on.schedule, { type: "cron", expression: "0 9 * * 1,4", timezone: "America/Bogota" });
   assert.equal(on.budget?.max_list_cost.amount, "1000");
 });
 
@@ -68,7 +68,7 @@ test("the manager may call only the pinned team; team members cannot call anyone
   const c = projectConfig();
   const team = { researcher: { id: "agent_r", version: 2 }, developer: { id: "agent_d", version: 5 } };
   const manager = buildAgentParams(c, "manager", "x", team);
-  assert.deepEqual(manager.model, { id: "claude-opus-5-6", effort: "high" });
+  assert.deepEqual(manager.model, { id: "claude-sonnet-5-6", effort: "high" });
   assert.deepEqual(manager.multiagent, {
     type: "multiagent_20261001",
     subagents: {
@@ -95,14 +95,14 @@ test("environment is cloud, limited networking, no MCP egress", () => {
 });
 
 test("every prompt renders with no unfilled placeholders, for every role, mode and repository setting", () => {
-  for (const topic of ["video-upscaling", "exploration"]) {
+  for (const topic of ["oiga-esto", "zorak-d", "video-upscaling", "exploration"]) {
     const c = projectConfig(() => {}, topic);
     for (const role of rolesOf(c)) {
       for (const repo of [false, true]) {
         const text = prompt(c, role, repo);
         assert.ok(!/\{\{\w+\}\}/.test(text), `${topic} ${role}`);
         assert.ok(!/undefined|\[object/.test(text), `${topic} ${role}`);
-        assert.match(text, new RegExp(c.title));
+        assert.ok(text.includes(c.title), `${topic} ${role} title`);
       }
     }
     assert.match(renderKickoff(PROMPTS, c, { trigger: "manual", capUsd: 4, otherTopics: ["a: A"] }), /\$4\.00/);

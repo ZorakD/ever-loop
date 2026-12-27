@@ -94,8 +94,33 @@ export const BUILD_LAYOUT: readonly LayoutEntry[] = [
   { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Session brief for the owner, kept current while the session runs. One file per session; earlier ones are never changed" },
 ];
 
+/** Everything there is for a topic in `content` mode (editorial studio). */
+export const CONTENT_LAYOUT: readonly LayoutEntry[] = [
+  { path: "/README.md", owner: "cli", purpose: "Cómo está organizada la memoria editorial y quién escribe cada archivo" },
+  { path: "/objective.md", owner: "cli", purpose: "Identidad del canal, objetivo y restricciones (desde everloop.yaml)" },
+  { path: DIRECTION_PATH, owner: "cli", purpose: "Última instrucción del creador. Manda sobre el backlog y el pipeline" },
+  { path: "/state/session-context.md", owner: "cli", purpose: "Presupuesto y límites de la sesión actual" },
+  { path: "/state/current.md", owner: "seed", purpose: "Estado actual: qué 1-3 piezas están activas y cuál es el siguiente paso" },
+  { path: "/state/pipeline.md", owner: "seed", purpose: "Tablero de progreso: Idea -> Premisa -> Guion -> Escaleta -> Edición -> Publicado" },
+  { path: "/biblia.md", owner: "seed", purpose: "Biblia editorial: voz del creador, marco narrativo y equipo real de rodaje" },
+  { path: "/strategy.md", owner: "seed", purpose: "Mapa competitivo, posicionamiento del canal, metas de crecimiento e independencia con marcas" },
+  { path: "/ideas/banco.md", owner: "seed", purpose: "Banco de ideas sueltas con estado y prioridad" },
+  { path: "/ideas/sinergias.md", owner: "seed", purpose: "Cruces inesperados, sinergias y Top priorizado del banco" },
+  { path: "/ideas/curaduria.json", owner: "seed", purpose: "Propuesta estructurada del Showrunner para perfilar el banco en 1 clic desde la oficina" },
+  { path: "/ideas/descartadas.md", owner: "seed", purpose: "Ideas o ángulos descartados y el porqué (para jamás repetirlos)" },
+  { path: "/research/index.md", owner: "seed", purpose: "Índice de investigaciones verificadas con fuentes reales" },
+  { path: "/research/<slug>.md", owner: "agent", purpose: "Dossier verificado por el Investigador (hechos, nombres reales, links)" },
+  { path: "/premises/<slug>.md", owner: "agent", purpose: "Premisa desarrollada con caminos narrativos + ángulo nativo del canal" },
+  { path: "/scripts/<slug>.md", owner: "agent", purpose: "Guion completo: 3 opciones de gancho, texto, escaleta A/V y lista de B-roll" },
+  { path: "/kits/<slug>.md", owner: "agent", purpose: "Kit de publicación final: 3 recomendaciones de Thumbnail/Portada, títulos, capítulos/timestamps, descripción y captions por plataforma listos para copiar" },
+  { path: "/published.md", owner: "seed", purpose: "Videos ya publicados (para referencias cruzadas del universo)" },
+  { path: "/decisions.md", owner: "seed", purpose: "Decisiones editoriales tomadas y su razón" },
+  { path: "/journal/YYYY-MM-DD-<session>.md", owner: "agent", purpose: "Resumen claro de cada sesión en español. Un archivo por sesión" },
+];
+
 export function layoutFor(c: ProjectConfig): readonly LayoutEntry[] {
   if (c.mode === "build") return BUILD_LAYOUT;
+  if (c.mode === "content") return CONTENT_LAYOUT;
   return c.mode === "explore" ? [...LAYOUT, ...EXPLORE_LAYOUT] : LAYOUT;
 }
 
@@ -112,6 +137,9 @@ export const ORIENTATION_FILES = [
 
 function orientationFor(c: ProjectConfig): readonly string[] {
   if (c.mode === "build") return BUILD_LAYOUT.slice(0, BUILD_LAYOUT.findIndex((e) => e.path === PLAN_PATH) + 1).map((e) => e.path);
+  if (c.mode === "content") {
+    return ["/README.md", "/objective.md", DIRECTION_PATH, "/state/session-context.md", "/state/current.md", "/state/pipeline.md", "/biblia.md", "/strategy.md"];
+  }
   if (c.mode !== "explore") return ORIENTATION_FILES;
   const shared = ORIENTATION_FILES.filter((f) => f !== "/experiments/index.md" && f !== "/failures.md");
   return [...shared, ...EXPLORE_LAYOUT.map((e) => e.path).filter((path) => path.startsWith("/ideas/"))];
@@ -124,6 +152,7 @@ function bullet(items: readonly string[], empty = "_(none)_"): string {
 export function renderReadme(c: ProjectConfig): string {
   const rows = layoutFor(c).map((e) => `| \`${e.path}\` | ${e.owner} | ${e.purpose} |`).join("\n");
   if (c.mode === "build") return renderBuildReadme(c, rows);
+  if (c.mode === "content") return renderContentReadme(c, rows);
   return `# Research memory
 
 This store is the long-term memory of one EverLoop topic. It survives
@@ -205,6 +234,62 @@ Developers and testers write nothing here.
 `;
 }
 
+function renderContentReadme(c: ProjectConfig, rows: string): string {
+  return `# Memoria editorial (${c.title})
+
+Este archivador es la memoria persistente del canal. Sobrevive entre sesiones; el contenedor temporal no.
+
+## Leer primero en cada sesión
+
+${orientationFor(c).map((f) => `1. \`${f}\``).join("\n")}
+
+Luego lee únicamente el banco de ideas, dossiers, premisas o guiones que la sesión necesite.
+
+## Estructura
+
+| Archivo | Dueño | Propósito |
+|---|---|---|
+${rows}
+
+Dueños: **cli** los reescribe EverLoop automáticamente (no editar). **seed** se crearon una vez y los mantiene el equipo. **agent** los crea el equipo.
+
+Para evitar conflictos:
+- **Showrunner (manager):** mantiene los archivos compartidos (\`/state/*\`, \`/ideas/*\`, \`/decisions.md\`, \`/published.md\`, \`/research/index.md\`, \`/journal/*\`) y publica en GitHub.
+- **Investigador (researcher):** escribe únicamente \`/research/<slug>.md\`.
+- **Guionista (designer):** escribe únicamente \`/premises/<slug>.md\` y \`/scripts/<slug>.md\`.
+- **Director Creativo (tester):** no edita guiones directamente; escribe su auditoría en \`/workspace/reviews/<slug>.md\` y reporta al Showrunner.
+
+## Reglas
+
+1. Nunca borres ni reescribas entradas anteriores en \`/journal/\`. Un archivo nuevo por sesión.
+2. Mantén los archivos de orientación cortos (menos de ~8 KB).
+3. Antes de proponer un tema o ángulo, revisa \`/ideas/descartadas.md\` y \`/published.md\`.
+4. Todo dato, estudio, nombre técnico o noticia debe llevar fuente verificada en \`/research/<slug>.md\`.
+5. Nunca guardes contraseñas, tokens ni datos sensibles aquí.
+`;
+}
+
+function renderContentObjective(c: ProjectConfig): string {
+  const lines = [
+    `# Canal: ${c.title}`,
+    "",
+    `Topic id: \`${c.name}\``,
+    "",
+    "## Objetivo editorial",
+    "",
+    c.objective.trim(),
+    "",
+    ...(c.research_question ? ["## Pregunta editorial", "", c.research_question.trim(), ""] : []),
+    "## Restricciones y reglas clave",
+    "",
+    bullet(c.constraints.notes),
+    "",
+    "_Generado desde everloop.yaml. Las indicaciones más recientes están en `/direction.md`._",
+    "",
+  ];
+  return lines.join("\n");
+}
+
 function renderJob(c: ProjectConfig): string {
   const { must_have, style } = c.build!;
   const section = (title: string, text: string | undefined) => (text ? `## ${title}\n\n${text.trim()}\n\n` : "");
@@ -218,6 +303,7 @@ ${section("What the owner wants", c.objective)}${section("It must have, or must 
 
 export function renderObjective(c: ProjectConfig): string {
   if (c.mode === "build") return renderJob(c);
+  if (c.mode === "content") return renderContentObjective(c);
   const cons = c.constraints;
   const lines = [
     `# Objective: ${c.title}`,
@@ -304,8 +390,71 @@ _(none yet)_
 `,
 };
 
+const CONTENT_SEEDS: Record<string, string> = {
+  "/state/current.md": `# Estado actual
+
+_Todavía no se ha corrido ninguna sesión._ Revisa \`/state/pipeline.md\` y \`/ideas/banco.md\`.
+`,
+  "/state/pipeline.md": `# Pipeline de contenido
+
+Flujo: **Idea → Premisa → Guion → Escaleta → Edición → Publicado**
+
+Solo mantener 2 o 3 piezas activas al mismo tiempo para avanzar con profundidad sin abrumar.
+
+| Pieza | Fase actual | Próximo paso concreto | Archivos |
+|---|---|---|---|
+`,
+  "/biblia.md": `# Biblia Editorial
+
+_(Completa este archivo con la voz, estructura y capacidades de rodaje del canal.)_
+`,
+  "/strategy.md": `# Estrategia, Panorama y Posicionamiento
+
+## Dónde estamos y a dónde vamos
+_(Estado del canal, metas de crecimiento y posicionamiento.)_
+
+## Panorama competitivo y referentes
+_(Qué otros contenidos existen alrededor, qué está saturado y qué brechas podemos aprovechar.)_
+
+## Marcas, viajes e independencia editorial
+- **Regla de oro:** Las invitaciones, viajes o préstamos de marcas nunca compran ni suavizan el criterio crítico del creador. La credibilidad es el activo principal del canal.
+`,
+  "/ideas/banco.md": `# Banco de ideas
+
+_(Vacío todavía.)_
+`,
+  "/ideas/sinergias.md": `# Sinergias y cruces entre ideas
+
+Propuestas del Showrunner + Investigador conectando ideas sueltas del banco en piezas con enfoque propio.
+
+_(Sin cruces todavía. Usa "Perfilar banco" en el Banco de ideas cuando quieras analizar y pulir tus ideas.)_
+`,
+  "/ideas/curaduria.json": `{}\n`,
+  "/ideas/descartadas.md": `# Ideas y ángulos descartados
+
+| Fecha | Idea / Enfoque | Por qué se descartó |
+|---|---|---|
+`,
+  "/research/index.md": `# Índice de investigaciones verificadas
+
+| Tema | Archivo | Datos clave verificados |
+|---|---|---|
+`,
+  "/published.md": `# Videos publicados
+
+| Video | Plataforma | Notas para futuras conexiones |
+|---|---|---|
+`,
+  "/decisions.md": `# Decisiones editoriales
+
+| Fecha | Decisión | Razón |
+|---|---|---|
+`,
+};
+
 export function seedFiles(c: ProjectConfig): Record<string, string> {
   if (c.mode === "build") return BUILD_SEEDS;
+  if (c.mode === "content") return CONTENT_SEEDS;
   return {
     "/state/current.md": `# Current state
 
@@ -395,7 +544,7 @@ export async function syncLayout(
   results["/README.md"] = await backend.write("/README.md", renderReadme(c));
   results["/objective.md"] = await backend.write("/objective.md", renderObjective(c));
   if (c.mode === "build") results[APPROVAL_PATH] = await backend.write(APPROVAL_PATH, extra.approval ?? NOT_APPROVED);
-  else {
+  else if (c.mode !== "content") {
     results["/experiments/experiment.schema.json"] = await backend.write(
       "/experiments/experiment.schema.json",
       JSON.stringify(experimentJsonSchema(), null, 1) + "\n",

@@ -5,11 +5,12 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { describeApiError, sessionUrl } from "../../src/anthropic/client.ts";
 import { staleResources } from "../../src/anthropic/provision.ts";
 import { memberSettings, teamRoles } from "../../src/anthropic/resources.ts";
+import { Seats } from "../../src/anthropic/seats.ts";
 import { canContinue, downloadOutputs, isActive, scheduleReservation } from "../../src/anthropic/sessions.ts";
 import { listLabSessions, readExternalSpend, summarizeSpend, type SessionSpend } from "../../src/budget/ledger.ts";
 import { approvalOf } from "../../src/builds.ts";
-import { previewOptions, resultsToken, writeBrief } from "../../src/cli/commands.ts";
-import { Activity, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
+import { previewOptions, resetClient, resultsToken, writeBrief } from "../../src/cli/commands.ts";
+import { Activity, agentName, SESSION_EVENTS, THREAD_EVENTS } from "../../src/cli/live/activity.ts";
 import { inShort } from "../../src/cli/live/app.ts";
 import { COMMANDS, parseArgv } from "../../src/cli/main.ts";
 import { inMenu, MENUS, PLACES } from "../../src/cli/live/menu.ts";
@@ -22,7 +23,9 @@ import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
+import { computeActiveQuest } from "./content.ts";
 import { Screens } from "./screens.ts";
+import { restorePrivateVault, vaultStatus } from "./vault.ts";
 import type { FeedItem, Money, OfficeState, Person, PreviewInfo, Ready, Role, SessionInfo, SessionRow, Story } from "./types.ts";
 
 /**
@@ -39,6 +42,8 @@ type Thread = Anthropic.Beta.Sessions.BetaManagedAgentsSessionThread;
 
 export interface OfficeOptions {
   client: Anthropic;
+  /** Build a fresh Anthropic client after credentials change in .env. */
+  createClient?(): Anthropic;
   paths: Paths;
   /** Run a command of the CLI. Default: the real one. Throws when it fails. */
   command?(argv: string[]): Promise<void>;
@@ -49,7 +54,7 @@ export interface OfficeOptions {
 /** One session, with everything read of it so far. */
 class Recording {
   spend: SessionSpend;
-  readonly activity = new Activity();
+  readonly activity: Activity;
   threads: Thread[] = [];
   readonly feed: FeedItem[] = [];
   readonly screens = new Screens();
@@ -59,8 +64,9 @@ class Recording {
   #loadingSteps: Promise<boolean> | null = null;
   loadedAt = 0;
 
-  constructor(spend: SessionSpend) {
+  constructor(spend: SessionSpend, config: LoadedProject["config"] | null = null) {
     this.spend = spend;
+    this.activity = new Activity(new Seats(config));
   }
 
   async load(client: Anthropic): Promise<void> {
@@ -94,13 +100,14 @@ class Recording {
       this.threads
         .filter((t) => t.status !== "idle" || t.updated_at !== this.#steps.get(t.id)?.readAt)
         .map(async (t) => {
-          const name = t.parent_thread_id ? this.activity.name(t.id, agentName(t)) : "Manager";
+          const who = (at: string) => (t.parent_thread_id ? this.activity.name(t.id, agentName(t), at) : "Manager");
+          who(t.created_at);
           let page = this.#steps.get(t.id)?.page ?? null;
           const limit = page ? 10 : 100;
           for (;;) {
             const r = await client.beta.sessions.threads.events.list(t.id, { session_id: this.spend.id, limit, ...(page ? { page } : {}) });
             if (t.parent_thread_id) this.activity.add(r.data.filter((e) => THREAD_EVENTS.has(e.type)), t.id);
-            this.screens.add(r.data, name);
+            this.screens.add(r.data, t.id, who);
             if (!r.next_page) break;
             page = r.next_page;
           }
@@ -135,37 +142,28 @@ class Recording {
   }
 
   people(): Person[] {
-    const rows = this.threads.map((t) => ({
-      thread: t,
-      name: t.parent_thread_id ? this.activity.name(t.id, agentName(t)) : "Manager",
-      working: t.status !== "idle" && t.status !== "terminated",
-    }));
-    return rows.map(({ thread, name, working }) => ({
-      name,
-      role: roleOf(name),
-      joinedAt: thread.created_at,
-      state: working ? "working" : this.running && name === "Manager" ? "waiting" : !this.running && this.activity.stopReason === "budget_reached" ? "stopped" : "done",
-      seconds: thread.usage?.active_seconds ?? null,
-      costUsd: thread.usage?.list_cost ? Number(thread.usage.list_cost.amount) / 100 : null,
+    return this.activity.members(this.threads, this.running).map(({ agentName: _agentName, ...m }) => ({
+      ...m,
+      role: roleOf(m.name),
     }));
   }
 
   get ending(): string {
     switch (this.activity.stopReason) {
       case "end_turn":
-        return this.activity.log.findLast((e) => !e.step && e.who !== "Session")?.text === "stopped the team" ? "stopped by you" : "finished on its own";
+        return this.activity.log.findLast((e) => !e.step && e.who !== "Session")?.text === "stopped the team" ? "detenida por ti" : "terminó completa";
       case "budget_reached":
-        return "cut off at its spending cap";
+        return "alcanzó el tope de presupuesto";
       case "terminated":
-        return "ended by a platform error";
+        return "detenida por error de plataforma";
       default:
-        return this.activity.stopReason ?? "stopped";
+        return this.activity.stopReason ?? "detenida";
     }
   }
 }
 
 export class Office {
-  readonly client: Anthropic;
+  client: Anthropic;
   readonly paths: Paths;
   readonly #o: OfficeOptions;
   sessions: SessionSpend[] = [];
@@ -181,6 +179,7 @@ export class Office {
   #attention: string | null = null;
   #problem: string | null = null;
   #overviewAt = 0;
+  #autoRestoreAttempted = false;
   #refreshing: Promise<void> | null = null;
   #commands: Promise<unknown> = Promise.resolve();
 
@@ -200,6 +199,7 @@ export class Office {
     const shown = this.#shown;
     const same = shown !== null && after.session === shown.spend.id;
     const topic = this.topic?.config;
+    const hud = topic ? computeActiveQuest(this.paths, topic.name) : null;
     return {
       timeZone: this.timeZone,
       topic: topic ? { name: topic.name, title: topic.title, paused: Boolean(readState(this.paths, topic.name).paused) } : null,
@@ -213,15 +213,30 @@ export class Office {
       canContinue: this.sessions.some((s) => this.#mayContinue(s)),
       publishes: Boolean(this.project?.config.results_repository),
       problem: this.#problem,
+      vault: vaultStatus(this.paths),
+      ...(hud ? { channels: hud.channels, quest: hud.quest } : {}),
     };
   }
 
   /** Load again at once, after something was changed. */
-  async reload(): Promise<void> {
+  async reload(localOnly = false): Promise<void> {
     await this.#refreshing;
+    if (localOnly && this.#overviewAt > 0) {
+      await this.#loadOverview(false);
+      if (this.#shown && !this.#shown.loadedAt) await this.#refresh();
+      return;
+    }
     this.#overviewAt = 0;
     if (this.#shown) this.#shown.loadedAt = 0;
     await this.#refresh();
+  }
+
+  /** Rebuild the Anthropic SDK client after API credentials change. */
+  refreshClient(): void {
+    resetClient();
+    if (this.#o.createClient) this.client = this.#o.createClient();
+    this.#overviewAt = 0;
+    if (this.#shown) this.#shown.loadedAt = 0;
   }
 
   #refresh(): Promise<void> {
@@ -244,7 +259,7 @@ export class Office {
         }
         this.#problem = null;
       } catch (e) {
-        this.#problem = `Could not reach Anthropic: ${describeApiError(e)}. Trying again.`;
+        this.#problem = `No se pudo conectar con Anthropic: ${describeApiError(e)}. Reintentando.`;
       }
       // Not in a `finally` inside: with nothing to load that would run before the assignment above.
     })().finally(() => (this.#refreshing = null));
@@ -252,34 +267,53 @@ export class Office {
   }
 
   /** Topic, spending, and which session to show: the running one, else the latest. The same choice as in the CLI. */
-  async #loadOverview(): Promise<void> {
+  async #loadOverview(fetchSessions = true): Promise<void> {
     const { paths } = this;
+    const vaultBefore = vaultStatus(paths);
+    if (vaultBefore?.needsRestore && vaultBefore.hasToken && !this.#autoRestoreAttempted && !process.env.NODE_TEST_CONTEXT) {
+      this.#autoRestoreAttempted = true;
+      await restorePrivateVault(paths).catch(() => {});
+    }
     const name = activeTopic(paths) ?? listTopics(paths).find((t) => t !== EXPLORATION_TOPIC) ?? listBuilds(paths)[0];
     if (!name) {
-      this.#attention = `There is no topic yet. Create one under "${MENUS.research}".`;
+      this.project = null;
+      this.topic = null;
+      const v = vaultStatus(paths);
+      this.#attention = v?.needsRestore
+        ? v.hasToken
+          ? `Instalación limpia detectada: restaura tu estudio desde tu repositorio privado (${v.repoSlug}) en 1 clic.`
+          : `Instalación limpia detectada: conecta tu token de GitHub para restaurar automáticamente tus canales, banco de ideas, reglas y Biblia desde ${v.repoSlug}.`
+        : `There is no topic yet. Create one under "${MENUS.research}".`;
       this.#overviewAt = Date.now();
       return;
     }
-    this.sessions = await listLabSessions(this.client, paths);
+    if (fetchSessions || !this.#overviewAt) this.sessions = await listLabSessions(this.client, paths);
     const known = this.sessions.filter((s) => s.topic && listProjects(paths).includes(s.topic));
     const running = known.find(isActive);
     this.project = loadProject(paths, running?.topic ?? name);
     this.topic = this.isBeside(name) ? null : loadProject(paths, name);
     const next = running ?? known.find((s) => s.topic === name || this.isBeside(s.topic!)) ?? null;
-    if (next?.id !== this.#shown?.spend.id) this.#shown = next && new Recording(next);
-    else if (next && this.#shown && next.status !== this.#shown.spend.status) this.#shown.loadedAt = 0;
+    if (next?.id !== this.#shown?.spend.id) {
+      let nextCfg: LoadedProject["config"] | null = null;
+      if (next?.topic) {
+        try {
+          nextCfg = loadProject(paths, next.topic).config;
+        } catch {}
+      }
+      this.#shown = next && new Recording(next, nextCfg);
+    } else if (next && this.#shown && next.status !== this.#shown.spend.status) this.#shown.loadedAt = 0;
 
     const topic = this.project.config.name;
     const needs = running ? null : this.teamNeeds(this.project);
     const errors = this.project.findings.filter((f) => f.severity === "error");
     this.#attention = errors.length
-      ? `${this.project.file} has problems: ${errors.map((f) => f.message).join("; ")}`
+      ? `${this.project.file} tiene problemas: ${errors.map((f) => f.message).join("; ")}`
       : needs === "setup"
-        ? "This topic's team is not set up in your Anthropic account yet. That is free, and offered when you start a session."
+        ? "El equipo de este canal aún no está creado en tu cuenta de Anthropic. Crearlo es gratis ($0) al iniciar tu primera sesión."
         : needs === "update"
-          ? "Settings, rules or instructions changed. The team gets them in a free update, offered when you start a session."
+          ? "Cambiaron ajustes, reglas o instrucciones. El equipo se actualizará gratis ($0) al iniciar la próxima sesión."
           : !running && readState(paths, topic).paused
-            ? `This topic is paused, so it starts no sessions. You can resume it under "${PLACES.resume.menu}".`
+            ? "Este canal está en pausa. Puedes reanudarlo en Equipo y ajustes."
             : null;
     this.#overviewAt = Date.now();
   }
@@ -328,7 +362,13 @@ export class Office {
     const spend = this.sessions.find((s) => s.id === id && s.topic);
     if (!spend) throw new Error("that session is not one of EverLoop's recent sessions");
     const loading = (async () => {
-      const r = new Recording(spend);
+      let cfg: LoadedProject["config"] | null = null;
+      if (spend.topic) {
+        try {
+          cfg = loadProject(this.paths, spend.topic).config;
+        } catch {}
+      }
+      const r = new Recording(spend, cfg);
       await r.load(this.client);
       if (!(await r.loadSteps(this.client))) throw new Error("the session could not be loaded completely. Try again");
       return r;
@@ -493,10 +533,6 @@ export class Office {
   say(text: string): string {
     return inMenu(text, listProjects(this.paths));
   }
-}
-
-function agentName(t: Thread): string | null {
-  return "name" in t.agent ? t.agent.name : null;
 }
 
 function roleOf(name: string): Role {

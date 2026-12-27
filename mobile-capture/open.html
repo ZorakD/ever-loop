@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Conectando EverLoop Ideas...</title>
+  <style>
+    body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: #171412; color: #f6f1ea; font-family: system-ui, -apple-system, Roboto, sans-serif; padding: 24px; }
+    .card { max-width: 400px; width: 100%; background: #221e1b; border: 1px solid rgba(255,245,232,0.12); border-radius: 20px; padding: 24px; text-align: center; display: grid; gap: 14px; }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 0; color: #b5aba0; font-size: 14px; line-height: 1.5; }
+    a.btn, button.btn { display: block; width: 100%; box-sizing: border-box; text-decoration: none; border: 0; border-radius: 14px; padding: 14px 16px; font: inherit; font-weight: 650; font-size: 15.5px; cursor: pointer; }
+    .primary { background: #e08a3c; color: #161310; }
+    .ghost { background: #2b2622; color: #f6f1ea; font-size: 13.5px; }
+    #msg { font-size: 13px; color: #5aa87c; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Conectando EverLoop Ideas</h1>
+    <p id="desc">Toca el botón naranja para abrir tu app <b>EverLoop Ideas</b> y dejarla conectada automáticamente.</p>
+    <a id="openBtn" class="btn primary" href="#">Abrir EverLoop Ideas</a>
+    <button id="copyBtn" type="button" class="btn ghost">O copiar token para pegar a mano</button>
+    <div id="msg"></div>
+  </div>
+  <script>
+    const hash = location.hash || "";
+    const tok = hash.startsWith("#token=") ? decodeURIComponent(hash.slice(7)).trim() : "";
+    history.replaceState(null, "", location.pathname);
+
+    const openBtn = document.getElementById("openBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const msg = document.getElementById("msg");
+
+    if (!tok) {
+      document.getElementById("desc").textContent = "Este enlace no trae token. Vuelve a escanear el QR desde EverLoop Office en tu PC.";
+      openBtn.style.display = "none";
+      copyBtn.style.display = "none";
+    } else {
+      // Android Chrome intent URL: abre directo la app instalada EverLoop Ideas.
+      const deepLink = `intent://connect?token=${encodeURIComponent(tok)}#Intent;scheme=everloop;package=com.pedrodiaz.everloopideas;end`;
+      openBtn.href = deepLink;
+      // Intento automático inmediato; si Chrome pide un toque humano, el botón naranja ya está listo.
+      setTimeout(() => { location.href = deepLink; }, 120);
+
+      copyBtn.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(tok);
+          msg.textContent = "Token copiado ✓ Pégalo en la app EverLoop Ideas.";
+        } catch {
+          msg.textContent = "No se pudo copiar automáticamente; toca el botón naranja.";
+        }
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,17 +1,21 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
+import { NotFoundError, toFile } from "@anthropic-ai/sdk";
 import type Anthropic from "@anthropic-ai/sdk";
 import type { LoadedProject } from "../config/load.ts";
+import { READY_SKILLS } from "../config/schema.ts";
 import type { Paths } from "../paths.ts";
-import { readState, writeState, type ProjectState } from "../state.ts";
+import { readSkillUploads, readState, writeSkillUploads, writeState, type ProjectState, type SkillUploads } from "../state.ts";
 import { RemoteMemoryBackend, type MemoryBackend } from "../memory/backend.ts";
 import { syncLayout } from "../memory/layout.ts";
 import { readApproval } from "../builds.ts";
 import { readRules } from "../rules.ts";
+import { contentsOf, isReadySkill, readSkill, requireSkill } from "../skills.ts";
 import { readDirection } from "../topics.ts";
 import { renderRolePrompt } from "./prompt.ts";
 import { attachmentOf, contentHash, pack, upload } from "./attachment.ts";
 import {
+  allSkills,
   buildAgentParams,
   buildEnvironmentParams,
   buildMemoryStoreParams,
@@ -20,6 +24,7 @@ import {
   RESULTS_MOUNT,
   ROLES,
   rolesOf,
+  skillsOf,
   teamRoles,
   type Role,
 } from "./resources.ts";
@@ -51,12 +56,54 @@ export interface ProvisionOptions {
   onStep?: (s: Step) => void;
 }
 
+type SkillRef = NonNullable<Anthropic.Beta.Agents.AgentCreateParams["skills"]>[number];
+
+function skillTexts(paths: Paths, c: LoadedProject["config"]): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const id of allSkills(c)) {
+    if (isReadySkill(id)) out[id] = READY_SKILLS[id].about;
+    else out[id] = readSkill(paths, id)?.what ?? "";
+  }
+  return out;
+}
+
+function skillHash(paths: Paths, id: string): string | null {
+  return readSkill(paths, id)?.problem === null ? contentHash(contentsOf(paths, id)) : null;
+}
+
+export function skillRefs(paths: Paths, c: LoadedProject["config"], uploads: SkillUploads): Map<string, SkillRef> {
+  return new Map(
+    allSkills(c).map((id): [string, SkillRef] => {
+      if (isReadySkill(id)) return [id, { type: "anthropic", skill_id: id }];
+      const known = uploads[id];
+      const current = known && known.sha256 === skillHash(paths, id);
+      return [id, { type: "custom", skill_id: known?.skill_id ?? `<${id}, after upload>`, version: current ? known.version : "<new version, after upload>" }];
+    }),
+  );
+}
+
+async function uploadSkill(client: Anthropic, paths: Paths, id: string, known: SkillUploads[string] | undefined): Promise<{ skill_id: string; version: string }> {
+  const { files } = requireSkill(paths, id);
+  const { dir } = contentsOf(paths, id);
+  const body = { files: await Promise.all(files.map((f) => toFile(readFileSync(join(dir, f)), `${id}/${f}`))) };
+  if (known) {
+    try {
+      return { skill_id: known.skill_id, version: (await client.skills.versions.create(known.skill_id, body)).id };
+    } catch (e) {
+      if (!(e instanceof NotFoundError)) throw e;
+    }
+  }
+  const skill = await client.skills.create(body);
+  return { skill_id: skill.id, version: skill.latest_version_id };
+}
+
 export function renderAgentPrompt(paths: Paths, project: LoadedProject, role: Role): string {
   const c = project.config;
   return renderRolePrompt(paths.prompts, c, role, {
     attachmentPath: attachmentOf(paths, project) ? `/mnt/session/uploads${attachmentMount(c)}` : null,
     resultsMountPath: c.results_repository ? RESULTS_MOUNT : null,
     rules: Object.fromEntries(ROLES.map((r) => [r, readRules(paths, r)])),
+    skills: skillTexts(paths, c),
   });
 }
 
@@ -102,8 +149,10 @@ export function staleResources(paths: Paths, project: LoadedProject): string[] {
   if (state.pushed.environment !== fingerprint(buildEnvironmentParams(c))) stale.push("environment");
   const attached = attachmentOf(paths, project);
   if (attached && state.harness?.sha256 !== contentHash(attached)) stale.push(attached.kind);
+  const refs = skillRefs(paths, c, readSkillUploads(paths));
   for (const role of rolesOf(c)) {
-    if (state.pushed[role] !== fingerprint(buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team))) stale.push(role);
+    const skills = skillsOf(c, role).map((s) => refs.get(s)!);
+    if (state.pushed[role] !== fingerprint(buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team, skills))) stale.push(role);
   }
   return stale;
 }
@@ -183,11 +232,27 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
     }
   }
 
-  // 5. The team first, then the manager, whose definition pins the team's versions.
-  // Agents are versioned: an update creates a new version, so changing a team
-  // member also updates the manager.
+  // 5. Upload enabled custom skills once (shared across topics).
+  const uploads = readSkillUploads(paths);
+  for (const id of allSkills(c)) {
+    if (isReadySkill(id)) continue;
+    requireSkill(paths, id);
+    const resource = `skill ${id}`;
+    const sha = skillHash(paths, id)!;
+    const known = uploads[id];
+    if (known?.sha256 === sha) step({ resource, action: "unchanged", id: known.skill_id });
+    else if (opts.dryRun) step({ resource, action: "upload", detail: `content ${sha.slice(0, 12)}` });
+    else {
+      uploads[id] = { ...(await uploadSkill(client, paths, id, known)), sha256: sha, uploaded_at: new Date().toISOString() };
+      writeSkillUploads(paths, uploads);
+      step({ resource, action: "upload", id: uploads[id].skill_id, detail: known ? "new version" : undefined });
+    }
+  }
+  const refs = skillRefs(paths, c, uploads);
+
+  // 6. The team first, then the manager, whose definition pins the team's versions.
   const syncAgent = async (role: Role, current: { id: string; version: number } | undefined): Promise<{ id: string; version: number } | undefined> => {
-    const params = buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team);
+    const params = buildAgentParams(c, role, renderAgentPrompt(paths, project, role), state.team, skillsOf(c, role).map((s) => refs.get(s)!));
     const fp = fingerprint(params);
     const model = params.model as { id: string; effort?: unknown };
     const about = `${model.id}, effort ${String(model.effort)}`;
@@ -218,6 +283,7 @@ export async function provision(opts: ProvisionOptions): Promise<{ state: Projec
       model: params.model,
       system: params.system ?? null,
       tools: params.tools ?? [],
+      skills: params.skills ?? [],
       ...(params.multiagent ? { multiagent: params.multiagent } : {}),
       metadata: params.metadata ?? {},
     });

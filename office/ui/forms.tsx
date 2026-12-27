@@ -46,7 +46,7 @@ export function Choices<T extends string>({ label, value, options, onChange }: {
 }
 
 /** A yes or no question. It starts on No, so that Enter alone changes nothing. */
-export function Confirm({ question, yes, no = "No, go back", danger, onYes, onNo }: { question: string; yes: string; no?: string; danger?: boolean; onYes(): void; onNo(): void }) {
+export function Confirm({ question, yes, no = "No, volver", danger, onYes, onNo }: { question: string; yes: string; no?: string; danger?: boolean; onYes(): void; onNo(): void }) {
   const { busy } = useOffice();
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
@@ -58,7 +58,7 @@ export function Confirm({ question, yes, no = "No, go back", danger, onYes, onNo
           {no}
         </button>
         <button type="button" className={danger ? "danger" : "primary"} disabled={busy} onClick={onYes}>
-          {busy ? "One moment" : yes}
+          {busy ? "Un momento" : yes}
         </button>
       </div>
     </div>
@@ -101,11 +101,11 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
   const own = Number(typed.trim().replace(/^\$/, "").replace(",", "."));
   const amount = chosen === "other" ? (typed.trim() && own >= 0.5 && own <= max ? Math.round(own * 100) / 100 : null) : chosen;
   const over = amount !== null && amount + already > money.leftTodayUsd + 1e-9;
-  const wrong = missing ?? (amount === null ? `Enter an amount between $0.50 and ${usdShort(max)}` : null);
+  const wrong = missing ?? (amount === null ? `Ingresa un monto entre $0.50 y ${usdShort(max)}` : null);
 
   if (asking && amount !== null) {
-    const extra = [over && `Today could then reach ${usd(money.todayUsd + amount + already)}, over your limit of ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
-    return <Confirm question={`${question(amount)}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, over today's limit` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over)} />;
+    const extra = [over && `Hoy podrías llegar a ${usd(money.todayUsd + amount + already)}, por encima de tu límite diario de ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
+    return <Confirm question={`${question(amount)}${extra ? ` ${extra}` : ""}`} yes={over ? `${yes}, pasando el límite diario` : yes} onNo={() => setAsking(false)} onYes={() => onSpend(amount, over)} />;
   }
   return (
     <form
@@ -118,7 +118,7 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
       {children}
       <fieldset className="amounts">
         <legend>{label}</legend>
-        <p>Left today: {usd(Math.max(0, money.leftTodayUsd))}</p>
+        <p>Disponible hoy: {usd(Math.max(0, money.leftTodayUsd))}</p>
         <div>
           {amounts.map((a) => (
             <label key={a} data-checked={chosen === a}>
@@ -128,12 +128,12 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
           ))}
           <label data-checked={chosen === "other"}>
             <input type="radio" name={other} checked={chosen === "other"} onChange={() => setChosen("other")} />
-            Other
+            Otro
           </label>
-          {chosen === "other" && <input aria-label="How many dollars" inputMode="decimal" autoFocus value={typed} placeholder="7.50" onChange={(e) => setTyped(e.target.value)} />}
+          {chosen === "other" && <input aria-label="Cuántos dólares" inputMode="decimal" autoFocus value={typed} placeholder="2.50" onChange={(e) => setTyped(e.target.value)} />}
         </div>
         {amount !== null && about && <p>{about(amount)}</p>}
-        {over && <p className="note">That goes over today's limit of {usdShort(money.dailyUsd)}.</p>}
+        {over && <p className="note">Eso supera tu límite diario de {usdShort(money.dailyUsd)}.</p>}
       </fieldset>
       {/* Not disabled: a button that says why it does not go on is easier to understand. */}
       <button type="submit" className="primary wide" aria-disabled={wrong !== null}>

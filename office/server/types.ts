@@ -1,7 +1,20 @@
 /** What the server tells the browser. The browser only imports the types of this file. */
 
 export type Role = "manager" | "researcher" | "designer" | "developer" | "tester";
-export type Mode = "research" | "explore" | "build";
+export type AgentColor = "teal" | "pink" | "indigo" | "olive" | "rust" | "slate";
+export type Mode = "research" | "explore" | "build" | "content";
+
+export interface Kind {
+  agent?: string;
+  role: Role | null;
+  color?: AgentColor | null;
+}
+
+export interface FloorInfo {
+  id: string;
+  name: string;
+  atWork: string[];
+}
 
 export interface Person {
   /** "Manager", "Developer", "Developer 2": the name used in the feed. */
@@ -78,6 +91,24 @@ export interface Money {
   sessionUsd: number;
 }
 
+export interface ActiveQuest {
+  kind: "overdue" | "focus" | "seed";
+  kicker: string;
+  title: string;
+  hint: string;
+  cta: string;
+  target: "idea-bank" | "pipeline";
+  ideaId?: string;
+}
+
+export interface VaultStatus {
+  repoSlug: string;
+  tokenEnv: string;
+  hasToken: boolean;
+  /** True on a freshly cloned/formatted PC where `topics/` does not exist yet. */
+  needsRestore: boolean;
+}
+
 export interface OfficeState {
   timeZone: string;
   /** The research topic. It stays the same while a build or exploring runs beside it. */
@@ -100,6 +131,12 @@ export interface OfficeState {
   publishes: boolean;
   /** Why the numbers may be old, such as no connection. */
   problem: string | null;
+  /** Content channels available for 1-click switching in the HUD. */
+  channels?: Array<{ id: string; label: string; title?: string }>;
+  /** Active quest / next action for the HUD Quest Tracker. */
+  quest?: ActiveQuest | null;
+  /** Private GitHub studio vault status for fresh-PC auto-restore and cloud backup. */
+  vault?: VaultStatus | null;
 }
 
 /** A finished session to watch again. */
@@ -182,4 +219,161 @@ export interface Ready {
   publishing: string | null;
   /** Automatic sessions start again with this topic: up to this much each. */
   scheduledUsd: number | null;
+}
+
+export type EnvKeyName = "ANTHROPIC_API_KEY" | "EVERLOOP_GITHUB_TOKEN" | "EVERLOOP_VERCEL_TOKEN";
+
+/** Metadata for one local .env setting. Secret values are never returned in full. */
+export interface EnvKeyInfo {
+  name: EnvKeyName;
+  label: string;
+  secret: boolean;
+  required: boolean;
+  about: string;
+  placeholder: string;
+  helpLabel?: string;
+  helpUrl?: string;
+  /** Where the active value comes from right now. */
+  source: "file" | "shell" | "profile" | "missing";
+  /** Whether a value is currently saved in .env. */
+  inFile: boolean;
+  /** Masked suffix for secrets, plain value for non-secrets, or null when missing. */
+  preview: string | null;
+}
+
+export type ContentStage = "idea" | "premise" | "script" | "rundown" | "edit" | "published";
+export type ContentStatus = "seed" | "pipeline" | "filmed" | "published" | "discarded";
+export type PillarId = "curiosity" | "tension" | "zoom" | "pace" | "unexpected" | "personal" | "takeaway";
+export type PillarState = "pending" | "yes" | "skip";
+
+export interface ContentDates {
+  script?: string;
+  shoot?: string;
+  edit?: string;
+  publish?: string;
+}
+
+export interface StudioItem {
+  id: string;
+  title: string;
+  note: string;
+  group: string;
+  /** Channels this idea belongs to (e.g. ["oiga-esto"], ["zorak-d"], both, or [] for "Por definir"). */
+  channels?: string[];
+  /** Conscious 7-pillar storytelling checklist (included vs intentionally skipped). */
+  pillars?: Partial<Record<PillarId, PillarState>>;
+  /** Open clarifying questions from the Showrunner/Writer for the creator. */
+  questions?: string[];
+  /** Optional parent seed id when one seed branches into multiple videos. */
+  parentId?: string;
+  status: ContentStatus;
+  stage: ContentStage;
+  dates: ContentDates;
+  nextStep?: string;
+  discardReason?: string;
+  updatedAt: string;
+}
+
+export interface CadenceGoal {
+  current: string;
+  target: string;
+  horizon: string;
+  notes?: string;
+}
+
+export interface CurationPick {
+  title: string;
+  channels: string[];
+  why: string;
+}
+
+export interface CurationUpdate {
+  id?: string;
+  title: string;
+  group?: string;
+  channels?: string[];
+  note?: string;
+  questions?: string[];
+  pillars?: Partial<Record<PillarId, PillarState>>;
+  reason?: string;
+}
+
+export interface CurationBranch {
+  fromId?: string;
+  title: string;
+  group?: string;
+  channels?: string[];
+  note: string;
+  reason?: string;
+}
+
+export interface CurationSynergy {
+  title: string;
+  fromIds?: string[];
+  group?: string;
+  channels?: string[];
+  note: string;
+  reason?: string;
+}
+
+export interface CurationProposal {
+  fingerprint: string;
+  generatedAt: string;
+  summary: string;
+  topPicks: CurationPick[];
+  updates: CurationUpdate[];
+  branches: CurationBranch[];
+  synergies: CurationSynergy[];
+}
+
+export interface StudioBoard {
+  topic: string;
+  cadence: CadenceGoal;
+  items: StudioItem[];
+  shared?: boolean;
+  availableChannels?: Array<{ id: string; label: string }>;
+  mobileInboxUrl?: string | null;
+  mobileAppUrl?: string | null;
+  curation?: CurationProposal | null;
+}
+
+export interface TeamMemberConfig {
+  role: Role;
+  model: string;
+  effort: string;
+  skills: string[];
+  hasBash: boolean;
+  suitedGroup: string | null;
+}
+
+export interface ModelOption {
+  id: string;
+  title: string;
+  inputPerMTok: number;
+  outputPerMTok: number;
+  note: string;
+}
+
+export interface EffortOption {
+  id: string;
+  title: string;
+  about: string;
+}
+
+export interface SkillOption {
+  id: string;
+  title: string;
+  group: string;
+  groupLabel: string;
+  what: string;
+  programs: boolean;
+  problem: string | null;
+}
+
+export interface TeamConfigView {
+  topic: string;
+  members: TeamMemberConfig[];
+  models: ModelOption[];
+  efforts: EffortOption[];
+  skills: SkillOption[];
 }

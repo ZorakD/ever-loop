@@ -1,4 +1,4 @@
-import type { FeedItem, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
+import type { FeedItem, FloorInfo, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
 import { DESKS } from "./plan.ts";
 import { World, type Wanted } from "./world.ts";
 
@@ -13,6 +13,8 @@ const FRESH_MS = 90_000;
 const REPLAY_SPEED = 30;
 /** A manager who did nothing for this long is waiting for the others. */
 const BUSY_MS = 25_000;
+/** How long it takes to open or close a floor of the building. */
+const LID_SECONDS = 0.65;
 
 export interface Replay {
   session: SessionInfo;
@@ -33,6 +35,16 @@ export interface Seen extends Wanted {
   stopped: boolean;
 }
 
+/** What the board on the back wall shows. */
+export interface News {
+  session: string | null;
+  topic: string | null;
+  told: Array<{ id: string; text: string; at: number }>;
+  from: number;
+  ended: number | null;
+  picture: string | null;
+}
+
 export class Stage {
   readonly world: World;
   state: OfficeState | null = null;
@@ -47,6 +59,10 @@ export class Stage {
   replay: Replay | null = null;
   /** Goes up when something changed that is shown outside the 3D view. */
   version = 0;
+  /** True when the camera zooms out to show the whole building and street outside. */
+  outside = false;
+  /** How far the active floor is open: 1 open (inside), 0 closed (whole building). */
+  lid = 1;
   /** Nothing moves before the office opens. */
   shut = false;
   #told = new Set<string>();
@@ -61,9 +77,80 @@ export class Stage {
     return this.replay?.session ?? this.state?.session ?? null;
   }
 
+  /** All floors of the building (each channel is a floor: Piso 1 = Oiga esto, Piso 2 = ZorakD). */
+  get storeys(): FloorInfo[] {
+    const chs = this.state?.channels;
+    const runningTopic = this.state?.session?.running ? this.state.session.topic : null;
+    const workingNames = this.people.filter((p) => p.state === "working").map((p) => p.name);
+    if (chs && chs.length > 0) {
+      return chs.map((c) => ({
+        id: c.id,
+        name: c.label,
+        atWork: runningTopic === c.id ? (workingNames.length ? workingNames : ["Showrunner"]) : [],
+      }));
+    }
+    const id = this.state?.topic?.name ?? "oiga-esto";
+    const name = this.state?.topic?.title ?? "Oiga esto";
+    return [{ id, name, atWork: runningTopic === id ? ["Showrunner"] : [] }];
+  }
+
+  /** Index (0-based from ground up) of the active channel floor. */
+  get level(): number {
+    const active = this.state?.topic?.name;
+    return Math.max(0, this.storeys.findIndex((f) => f.id === active));
+  }
+
+  /** Step outside to view the whole building and street, or step inside the active floor. */
+  setOutside(out: boolean): void {
+    if (this.outside === out) return;
+    if (out && this.replay) this.backToNow();
+    this.outside = out;
+    this.version++;
+  }
+
+  /** Optimistically switch the active floor immediately so the camera glides with zero network latency. */
+  previewTopic(topicId: string): void {
+    if (!this.state || this.state.topic?.name === topicId) return;
+    const found = this.state.channels?.find((c) => c.id === topicId);
+    if (!found) return;
+    const fullTitle = found.title ?? found.label;
+    this.state = {
+      ...this.state,
+      topic: this.state.topic
+        ? { ...this.state.topic, name: found.id, title: fullTitle }
+        : { name: found.id, title: fullTitle, paused: false },
+    };
+    this.version++;
+  }
+
   /** What was said and done up to the moment shown. */
   get history(): FeedItem[] {
     return this.replay ? this.replay.feed.slice(0, this.#next) : this.feed;
+  }
+
+  /** Announcements and status for the wall board. */
+  get news(): News {
+    const s = this.session;
+    const told = this.history
+      .filter((f) => f.headline && f.who === "Manager" && !f.to)
+      .map((f) => ({ id: f.id, text: f.headline!, at: Date.parse(f.at) }));
+    const from = this.replay ? this.replay.from : s ? Date.parse(s.createdAt) : 0;
+    const ended = this.replay
+      ? this.replay.at >= this.replay.to
+        ? this.replay.to
+        : null
+      : s && !s.running
+        ? (told.at(-1)?.at ?? Date.parse(s.createdAt) + s.workedMs)
+        : null;
+    const picture = [...this.pictures.values()].sort((a, b) => b.at.localeCompare(a.at))[0]?.id ?? null;
+    return {
+      session: s?.id ?? null,
+      topic: s?.topic ?? this.state?.topic?.name ?? null,
+      told,
+      from,
+      ended,
+      picture,
+    };
   }
 
   /** How much of `screens` is known already. */
@@ -80,21 +167,19 @@ export class Stage {
   /** Whose computer is on each desk: of whoever sits there, else of someone of that role without a desk. */
   computers(): Map<string, string> {
     const at = new Map<string, string>();
-    if (!this.session) return at;
     for (const a of this.world.actors.values()) if (a.desk) at.set(a.desk.id, a.name);
     const seated = new Set(at.values());
     for (const p of this.people) {
-      const free = seated.has(p.name) ? undefined : DESKS.find((d) => d.role === p.role && !at.has(d.id));
+      const free = seated.has(p.name) ? undefined : (DESKS.find((d) => d.role === p.role && !at.has(d.id)) ?? DESKS.find((d) => d.role !== "manager" && !at.has(d.id)));
       if (free) at.set(free.id, p.name);
     }
     return at;
   }
 
-  /** The working day begins: everyone clocks in. */
+  /** The opening curtain finishes: the office resumes smoothly where everyone already is. */
   open(): void {
     if (!this.shut) return;
     this.shut = false;
-    this.world.clockIn();
   }
 
   receive(state: OfficeState, now = Date.now()): void {
@@ -120,8 +205,12 @@ export class Stage {
     this.pictures = lastPictures(this.#screens);
     const s = this.state!;
     const doing = new Map(this.feed.filter((f) => f.step).map((f) => [f.who, f.text]));
+    const there = (s.session?.people ?? []).filter((p) => s.session!.running || !s.team.length || s.team.some((t) => t.name === p.name));
     this.people = s.session
-      ? s.session.people.map((p) => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" }))
+      ? [
+          ...there.map((p): Seen => ({ ...who(p), state: p.state === "stopped" ? "done" : p.state, doing: p.state === "working" ? (doing.get(p.name) ?? "") : "", seconds: p.seconds, costUsd: p.costUsd, stopped: p.state === "stopped" })),
+          ...s.team.filter((t) => !there.some((p) => p.name === t.name)).map((t): Seen => ({ ...t, state: "done", doing: "", seconds: null, costUsd: null, stopped: false })),
+        ]
       : s.team.map((p) => ({ ...p, state: "done", doing: "", seconds: null, costUsd: null, stopped: false }));
     this.#want(placed, now);
   }
@@ -190,6 +279,12 @@ export class Stage {
   }
 
   tick(seconds: number): void {
+    const targetLid = this.outside ? 0 : 1;
+    if (this.lid !== targetLid) {
+      const step = this.world.still ? 1 : Math.min(seconds, 0.05) / LID_SECONDS;
+      this.lid = targetLid ? Math.min(1, this.lid + step) : Math.max(0, this.lid - step);
+      if (this.lid === 0 || this.lid === 1) this.version++;
+    }
     if (this.shut) return;
     const r = this.replay;
     if (r) {

@@ -11,11 +11,12 @@ import { CONTINUE_WITHIN_DAYS, CONTINUED_KEY, formatContinued, listLabSessions, 
 import { RemoteMemoryBackend } from "../memory/backend.ts";
 import { APPROVAL_PATH, DIRECTION_PATH, renderSessionContext } from "../memory/layout.ts";
 import { approvalOf, approvePlan, readApproval } from "../builds.ts";
-import { otherTopics, readDirection } from "../topics.ts";
+import { directedSince, otherTopics, readDirection } from "../topics.ts";
 import { attachmentOf } from "./attachment.ts";
 import { renderBuildAnswer, renderKickoff, renderWrapUp } from "./prompt.ts";
 import { staleResources } from "./provision.ts";
 import { buildSessionParams, redact } from "./resources.ts";
+import { Seats } from "./seats.ts";
 
 /** A session could not be started; the message is meant for the user. */
 export class StartError extends Error {}
@@ -139,7 +140,7 @@ export async function startSession(opts: StartOptions): Promise<StartResult> {
       sessionBudgetUsd: capUsd,
       remainingTodayUsd: pf.remainingTodayUsd,
       remainingMonthUsd: pf.remainingMonthUsd,
-      maxExperiments: c.mode === "build" ? null : c.limits.max_experiments_per_session,
+      maxExperiments: c.mode === "build" || c.mode === "content" ? null : c.limits.max_experiments_per_session,
       maxMinutes: c.limits.max_session_minutes,
       gpuEnabled: c.compute.gpu_enabled,
       gpuProviders: c.compute.providers,
@@ -210,7 +211,8 @@ export async function continueSession(opts: ContinueOptions): Promise<{ sessionI
   const text = opts.wrapUp
     ? renderWrapUp(paths.prompts, c.mode, { leftUsd: addUsd, note: opts.note })
     : opts.message ?? `The session may spend up to $${addUsd.toFixed(2)} more. Continue where you stopped.${opts.note ? ` ${opts.note}` : ""}`;
-  await messageSession(client, s.id, text);
+  const redirected = !opts.wrapUp && directedSince(project.dir, s.continued.at(-1)?.at ?? s.createdAt);
+  await messageSession(client, s.id, [text, redirected && "The owner gave a new direction after you began. Read `direction.md` in memory again before you go on."].filter(Boolean).join("\n\n"));
   return { sessionId: s.id, spentUsd: s.listCostUsd, capUsd, earlierEvents };
 }
 
@@ -354,39 +356,31 @@ function firstLine(content: ReadonlyArray<{ type: string }>): string {
  * ends early, replays history on each connect and de-duplicates by event id
  * (the SSE stream has no replay of its own).
  */
-export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string> } = {}): Promise<WatchSummary> {
+export async function watchSession(client: Anthropic, sessionId: string, h: WatchHandlers, opts: { signal?: AbortSignal; settleMs?: number; /** Ids of events to leave out. */ skip?: ReadonlySet<string>; /** Who is who. */ seats?: Seats } = {}): Promise<WatchSummary> {
   const seen = new Set<string>();
   const answered = new Set<string>();
   let toolCalls = 0;
   let toolErrors = 0;
   let done: string | null = null;
 
-  // Name each team member once: "researcher 1", "researcher 2", "developer 1".
-  const members = new Map<string, string>();
-  const perRole = new Map<string, number>();
+  const seats = opts.seats ?? new Seats();
   const member = (threadId: string, agentName: string | null | undefined): string => {
-    let label = members.get(threadId);
-    if (!label) {
-      const role = /(researcher|developer)$/.exec(agentName ?? "")?.[1] ?? agentName ?? "agent";
-      const n = (perRole.get(role) ?? 0) + 1;
-      perRole.set(role, n);
-      label = `${role} ${n}`;
-      members.set(threadId, label);
-    }
-    return label;
+    const { title, n } = seats.of(threadId, agentName);
+    return `${title.toLowerCase()} ${n}`;
   };
 
   const handle = async (event: Anthropic.Beta.Sessions.BetaManagedAgentsStreamSessionEvents): Promise<void> => {
     const id = "id" in event ? (event.id as string) : undefined;
     if (id) {
       if (opts.skip?.has(id)) {
-        if (event.type === "session.thread_created") member(event.session_thread_id, event.agent_name);
+        seats.take(event);
         return;
       }
       if (seen.has(id)) return;
       if ("processed_at" in event && !event.processed_at) return; // queued; arrives again when processed
       seen.add(id);
     }
+    seats.take(event);
     switch (event.type) {
       case "agent.message":
         for (const block of event.content) if (block.type === "text" && block.text.trim()) h.line(`\n${block.text.trim()}\n`);
@@ -418,7 +412,7 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
         }
         break;
       case "session.thread_created":
-        h.line(`  + ${member(event.session_thread_id, event.agent_name)} joined`);
+        if (seats.of(event.session_thread_id).tasks === 1) h.line(`  + ${member(event.session_thread_id, event.agent_name)} joined`);
         break;
       case "agent.thread_message_sent":
         h.line(`  manager -> ${member(event.to_session_thread_id, event.to_agent_name)}: ${firstLine(event.content)}`);
@@ -427,7 +421,7 @@ export async function watchSession(client: Anthropic, sessionId: string, h: Watc
         h.line(`  ${member(event.from_session_thread_id, event.from_agent_name)} -> manager: ${firstLine(event.content)}`);
         break;
       case "session.thread_status_idle":
-        if (event.stop_reason.type !== "end_turn" && event.stop_reason.type !== "requires_action" && members.has(event.session_thread_id)) {
+        if (event.stop_reason.type !== "end_turn" && event.stop_reason.type !== "requires_action" && seats.has(event.session_thread_id)) {
           h.line(`  ${member(event.session_thread_id, event.agent_name)} stopped: ${event.stop_reason.type}`);
         }
         break;

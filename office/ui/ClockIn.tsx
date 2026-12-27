@@ -4,15 +4,16 @@ import { portraitOf } from "../scene/portrait.ts";
 import { ROLE_COLORS } from "../world/look.ts";
 import type { Seen } from "../world/stage.ts";
 import { clock } from "./bits.tsx";
+import { personNameEs } from "./es.ts";
 import { Shutter } from "./Shutter.tsx";
 
-/** What they put on their time cards. Two of the same role say different things. */
+/** Frases en las tarjetas al abrir la oficina. */
 const REMARKS: Record<Role, string[]> = {
-  manager: ["This could have been a prompt.", "Has a meeting with itself at ten.", "Let's circle back. Forever.", "Delegated the walk to work."],
-  researcher: ["Read 600 papers. Kept the fonts.", "Coffee: citation needed.", "Was up all night. Owns no bed.", "Arrived. Sources disagree."],
-  developer: ["Works on my machine. I am the machine.", "Slept zero hours. Off by one.", "Not late. Eventually consistent.", "Came in through the back end."],
-  designer: ["Moved the door two pixels left.", "Won't come in until it's kerned.", "This card needs more white space.", "Late. But look at the shadows."],
-  tester: ["Pushed the door. It says pull. Filed it.", "Broke the time clock. Twice.", "Clocked in minus one times.", "Tried the window first."],
+  manager: ["¿Y la fecha de grabación qué?", "Trajo el calendario en la mano.", "Un video al mes hoy, uno semanal pronto.", "Listo para empujar ese pipeline."],
+  researcher: ["Verificó 12 fuentes antes del tinto.", "Ese dato era mito. Ya traje el real.", "Llegó temprano. Con links verificados.", "Trajo tres fuentes primarias bajo el brazo."],
+  developer: ["En mi máquina sí compila.", "Durmió cero horas. Off by one.", "Llegó por el back-end.", "Listo para el build."],
+  designer: ["Trae 3 ganchos y un plot twist.", "Ya tiene listos los tres caminos.", "Pensando el thumbnail desde el desayuno.", "Cortó 40 palabras de relleno al entrar."],
+  tester: ["Eso sonaba a IA. Lo devolvió.", "Revisó el thumbnail en un celular.", "Criterio crítico al 100%, cero humo.", "Aprobó el ritmo, pidió mejor cierre."],
 };
 
 /** More would not fit next to each other. */
@@ -109,10 +110,10 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
             return (
               <li key={name} style={{ "--i": i, "--role": ROLE_COLORS[role], "--tilt": `${((luck * (i + 3)) % 7) - 3}deg` } as CSSProperties}>
                 <Photo name={name} role={role} />
-                <b>{name}</b>
+                <b>{personNameEs(name)}</b>
                 <q>{REMARKS[role][(luck + nth) % REMARKS[role].length]}</q>
                 <time data-last={i === cards.length - 1}>
-                  <small>In</small> {time}
+                  <small>Entrada</small> {time}
                 </time>
               </li>
             );
@@ -126,7 +127,7 @@ export function ClockIn({ people, timeZone, drawn, still, problem, onOpen, onDon
 function Photo({ name, role }: { name: string; role: Role }) {
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
-      const picture = el && portraitOf(name, role, true);
+      const picture = el && portraitOf("clankers", name, { role }, "works");
       if (picture) el.getContext("2d")!.drawImage(picture, 0, 0);
     },
     [name, role],
