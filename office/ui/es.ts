@@ -129,7 +129,7 @@ export interface LinkedDoc {
 export function extractMemoryDocs(text: string): LinkedDoc[] {
   const seen = new Set<string>();
   const out: LinkedDoc[] = [];
-  const regex = /(?:\/mnt\/memory\/[a-z0-9_-]+|\/?workspace\/results(?:\/channels\/[a-z0-9_-]+)?|channels\/[a-z0-9_-]+)?(\/(?:premises|scripts|kits|research|ideas|journal|state)\/[a-z0-9._-]+\.(?:md|json)|\/(?:biblia|strategy|published|decisions|direction)\.md)/gi;
+  const regex = /(?:\/mnt\/memory\/[a-z0-9_-]+|\/?workspace\/results(?:\/channels\/[a-z0-9_-]+)?|channels\/[a-z0-9_-]+)?(\/(?:premises|scripts|kits|research|ideas|journal|state|creator)\/[a-z0-9._-]+\.(?:md|json)|\/(?:biblia|strategy|published|decisions|direction)\.md)/gi;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
     const memPath = match[1]!;
@@ -144,12 +144,33 @@ export function extractMemoryDocs(text: string): LinkedDoc[] {
     else if (memPath.startsWith("/research/")) kind = "Investigación";
     else if (memPath.startsWith("/journal/")) kind = "Brief";
     else if (memPath.startsWith("/ideas/")) kind = "Ideas";
-    else if (memPath === "/biblia.md" || memPath === "/strategy.md") kind = "Biblia";
+    else if (memPath === "/biblia.md" || memPath === "/strategy.md" || memPath.startsWith("/creator/")) kind = "Biblia";
     out.push({
       path: memPath,
       kind,
       label: `${kind}: ${cleanName}`,
     });
+  }
+  return out;
+}
+
+const PHONETIC_FIXES: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(?:sora|zora|zorak|sorac)\s*(?:d|de)\b/gi, "ZorakD"],
+  [/\bhoy\s+ga\s+esto\b/gi, "Oiga esto"],
+  [/\b(?:bi\s*rol|birol|b[\s-]+rol)\b/gi, "B-roll"],
+  [/\b(?:ei\s*rol|a[\s-]+rol)\b/gi, "A-roll"],
+  [/\b(?:tumbneil|tamneil|tumneil|tombneil|zumbneil)\b/gi, "Thumbnail"],
+  [/\b(?:show\s+runner|chouraner|chou\s+raner)\b/gi, "Showrunner"],
+  [/\b(?:bader|baader)\s+(?:mainjof|meinhof|mainhof)\b/gi, "Baader-Meinhof"],
+  [/\bplot\s+tuist\b/gi, "plot twist"],
+  [/\bdip\s+daiv\b/gi, "deep dive"],
+];
+
+/** Normaliza errores fonéticos obvios del reconocimiento de voz (es-CO + spanglish) sin alterar el resto de la frase. */
+export function normalizeVoiceTranscript(raw: string): string {
+  let out = raw.replace(/\s+/g, " ").trim();
+  for (const [pattern, replacement] of PHONETIC_FIXES) {
+    out = out.replace(pattern, replacement);
   }
   return out;
 }

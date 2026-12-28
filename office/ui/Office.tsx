@@ -313,6 +313,7 @@ export function Office() {
     view?.at === "updates" ||
     view?.at === "read" ||
     view?.at === "notes" ||
+    view?.at === "creator-bible" ||
     (view?.at === "page" && ["note", "brief", "report", "instructions", "direction"].includes(view.query.name ?? ""));
   const widePanel = studioWide || readerWide;
   const screenOrPrePanel = view?.at === "screen" || (view?.at === "page" && !readerWide);

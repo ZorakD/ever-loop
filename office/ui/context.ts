@@ -15,7 +15,7 @@ export type View =
   | { at: "board" }
   | { at: "appearance"; tab?: AppearanceTab }
   | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
-  | { at: "builds" | "research" | "ideas" | "pipeline" | "gcal" | "topics" | "new-topic" | "team" | "team-config" | "keys" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
+  | { at: "builds" | "research" | "ideas" | "pipeline" | "gcal" | "creator-bible" | "topics" | "new-topic" | "team" | "team-config" | "keys" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "idea-bank"; ideaId?: string }
   | { at: "start-on"; topic: string; initialNote?: string; ideaId?: string; defaultMode?: "paths" | "questions"; suggestedUsd?: number }
   | { at: "continue-one"; session: string }

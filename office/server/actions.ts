@@ -12,7 +12,7 @@ import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts"
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
-import { applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, saveStudio, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, saveCreatorBible, saveStudio, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
@@ -94,6 +94,8 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("sync-mobile"), topic: name }),
   z.object({ action: z.literal("open-mobile-qr") }),
   z.object({ action: z.literal("apply-curation"), topic: name, dismiss: z.boolean().default(false) }),
+  z.object({ action: z.literal("save-creator-bible"), topic: name, text: text(40_000).min(10, "la biblia no puede quedar vacía") }),
+  z.object({ action: z.literal("append-creator-bible"), topic: name, note: text(4_000).min(2, "dicta o escribe un recuerdo o contexto primero") }),
   z.object({
     action: z.literal("update-member"),
     topic: name,
@@ -416,6 +418,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       if (r.added > 0) bits.push(`${r.added} idea${r.added === 1 ? "" : "s"} nueva${r.added === 1 ? "" : "s"}`);
       if (r.updatedIdeas > 0) bits.push(`${r.updatedIdeas} ajuste${r.updatedIdeas === 1 ? "" : "s"} de agenda`);
       if (r.steered > 0) bits.push(`${r.steered} instrucción${r.steered === 1 ? "" : "es"} al Showrunner`);
+      if (r.bibleNotes > 0) bits.push(`${r.bibleNotes} apunte${r.bibleNotes === 1 ? "" : "s"} agregado${r.bibleNotes === 1 ? "" : "s"} a tu Biblia personal`);
       if (r.agendaPushed) bits.push("calendario enviado al celular");
       return bits.length ? `Sincronizado con el celular: ${bits.join(", ")}.` : "Todo al día entre tu celular y tu PC.";
     }
@@ -436,6 +439,18 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         `${r.addedSynergies} sinergia${r.addedSynergies === 1 ? "" : "s"}`,
       ];
       return `Listo: ${parts.join(", ")} aplicadas al banco.`;
+    }
+
+    case "save-creator-bible": {
+      requireTopic(a.topic, paths);
+      await saveCreatorBible(o, a.topic, a.text);
+      return "Tu Biblia Personal Viva quedó guardada y sincronizada en todos tus canales.";
+    }
+
+    case "append-creator-bible": {
+      requireTopic(a.topic, paths);
+      await appendCreatorBibleNote(o, a.topic, a.note, "Dictado en estudio");
+      return "Recuerdo/contexto agregado a tu Biblia Personal Viva (disponible para el Showrunner y el Guionista).";
     }
 
     case "update-member": {

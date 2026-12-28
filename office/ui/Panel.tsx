@@ -1,6 +1,6 @@
 import {
   Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, ScrollText, Signpost, TrendingUp, TriangleAlert, Wrench,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Change } from "../../src/anthropic/changes.ts";
@@ -15,6 +15,7 @@ import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
 import { Computer } from "./Computer.tsx";
+import { CreatorBiblePanel } from "./CreatorBible.tsx";
 import { GoogleCalendarPanel } from "./GCal.tsx";
 import { doingOf } from "./Office.tsx";
 import { Picture } from "./Picture.tsx";
@@ -47,6 +48,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "idea-bank": "Banco de ideas",
   pipeline: "Pipeline y calendario",
   gcal: "Google Calendar (aislado)",
+  "creator-bible": "Mi Biblia Personal Viva",
   topics: t(PLACES.topic.label),
   "new-topic": t(PLACES["topic new"].label),
   team: t(MENUS.team),
@@ -202,6 +204,7 @@ export function Panel({ view }: { view: View }) {
       return (
         <Menu
           entries={[
+            { label: "Mi Biblia Personal Viva", icon: UserRound, about: "Quién eres, tus hobbies, anécdotas, Ori y expresiones. Se retroalimenta con lo que dictas y conecta tus ideas.", onChoose: () => go({ at: "creator-bible" }) },
             { label: t(PLACES.topic.label), hint: topic && `Activo: ${nameOf(topic)}`, icon: MapPin, about: "Cambia entre tus canales activos del estudio.", onChoose: () => go({ at: "topics" }) },
             topic !== undefined && { label: t(PLACES.steer.label), icon: Signpost, about: "Deja una prioridad fija para que el Showrunner la siga en las próximas jornadas.", onChoose: () => go({ at: "direction", topic }) },
             topic !== undefined && { label: t(PLACES.memory.label), icon: NotebookText, about: "Biblia editorial, estrategia, sinergias, premisas y guiones de este canal.", onChoose: () => go({ at: "notes", topic }) },
@@ -210,6 +213,8 @@ export function Panel({ view }: { view: View }) {
           ]}
         />
       );
+    case "creator-bible":
+      return <CreatorBiblePanel />;
     case "ideas":
       return <Ideas />;
     case "idea-bank":
@@ -235,6 +240,7 @@ export function Panel({ view }: { view: View }) {
           <h3 className="vault-section">Tu equipo editorial</h3>
           <Menu
             entries={[
+              { label: "Mi Biblia Personal Viva", icon: UserRound, about: "Tu contexto vital, hobbies, anécdotas y forma de hablar para que el equipo conecte tus historias.", onChoose: () => go({ at: "creator-bible" }) },
               topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku, Sonnet u Opus por agente y activa entre los 25 skills editoriales.", onChoose: () => go({ at: "team-config" }) },
               { label: t(PLACES.rules.label), icon: ListChecks, about: "Tus reglas fijas para cada rol (tono, tiempos, estilo e independencia).", onChoose: () => go({ at: "rules" }) },
               about !== undefined && { label: t(PLACES.provision.label), icon: RefreshCw, about: "Gratis ($0). Sube cambios de reglas, modelos o memoria inicial a Anthropic.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },

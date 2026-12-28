@@ -13,11 +13,11 @@ import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { copyWorkspace } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
-import { applyCuration, autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, renderIdeaBankMarkdown, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
+import { appendCreatorBibleNote, applyCuration, autoCategorize, CREATOR_BIBLE_MEMORY_PATH, parseMobileInbox, pushMobileAgenda, readCreatorBible, readStudio, renderIdeaBankMarkdown, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
 import { GCAL_SCOPE, parseDesktopKey, saveGCalKey, syncGoogleCalendar } from "../server/gcal.ts";
 import { Office } from "../server/office.ts";
 import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
-import { cleanMemoryPath, extractMemoryDocs, stepTextEs } from "../ui/es.ts";
+import { cleanMemoryPath, extractMemoryDocs, normalizeVoiceTranscript, stepTextEs } from "../ui/es.ts";
 import type { Action } from "../server/actions.ts";
 import type { OfficeState } from "../server/types.ts";
 
@@ -527,7 +527,8 @@ test("mobile commands apply date edits, filmed status, Showrunner steer and push
   }) as unknown as typeof fetch;
 
   const applied = await syncMobileCommands(o, "video-upscaling", mockFetch);
-  assert.deepEqual(applied, { updatedIdeas: 1, steered: 1 });
+  assert.equal(applied.updatedIdeas, 1);
+  assert.equal(applied.steered, 1);
 
   const updated = readStudio(p, "video-upscaling").items.find((i) => i.id === ideaId)!;
   assert.equal(updated.status, "filmed");
@@ -933,4 +934,63 @@ test("Path of Exile quest tracker orders missions by trajectory (touchedAt / pro
   assert.equal(state.questStats?.inFocus, 1);
   assert.equal(state.questStats?.seeds, 2);
   assert.ok(!state.quests!.some((q) => q.title === "Misión Beta"));
+});
+
+test("phonetic STT normalizer and living Creator Bible (/creator/perfil.md) sync across PC, mobile and remote Showrunner auto-enrichment", async (t) => {
+  // 1. Phonetic speech-to-text normalizer fixes common es-CO + Spanglish dictation errors without touching regular prose
+  assert.equal(
+    normalizeVoiceTranscript("esto va para sora d con buen birol y ei rol más un buen tumbneil del show runner sobre bader mainjof"),
+    "esto va para ZorakD con buen B-roll y A-roll más un buen Thumbnail del Showrunner sobre Baader-Meinhof",
+  );
+
+  const savedToken = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_test_creator_bible";
+  t.after(() => {
+    if (savedToken === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedToken;
+  });
+
+  const { o, p, act } = await office(t);
+  appendFileSync(join(p.root, "lab.yaml"), "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n");
+
+  // 2. Appending a voice note from PC saves to creator-bible.md and syncs to /creator/perfil.md
+  await act({
+    action: "append-creator-bible",
+    topic: "video-upscaling",
+    note: "Juego pádel dos veces por semana y siempre analizo cómo se frustra la gente en pareja.",
+  });
+  let bible = await readCreatorBible(o, "video-upscaling");
+  assert.match(bible.text, /Juego pádel dos veces por semana/);
+
+  // 3. Mobile bible-note command appends cleanly on sync
+  const mockFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.includes("mobile/comandos.json")) {
+      const body = JSON.stringify({
+        commands: [
+          {
+            id: "b1",
+            type: "bible-note",
+            text: "Recuerdo dictado caminando: suelo preparar café filtrado antes de editar.",
+          },
+        ],
+      });
+      return new Response(JSON.stringify({ sha: "bsha1", content: Buffer.from(body, "utf8").toString("base64") }), { status: 200 });
+    }
+    if (method === "PUT") {
+      return new Response(JSON.stringify({ content: { sha: "bsha2" } }), { status: 200 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  const synced = await syncMobileCommands(o, "video-upscaling", mockFetch);
+  assert.equal(synced.bibleNotes, 1);
+
+  // 4. If the Showrunner appends a newly learned dated bullet in remote Anthropic memory during a session, readCreatorBible merges it back locally
+  const remoteUpdated = `${(await readCreatorBible(o, "video-upscaling")).text.trimEnd()}\n- **[2026-12-28 · Auto-aprendido por Showrunner]:** Usa la expresión "de tú a tú" para explicar temas técnicos complejos.\n`;
+  await o.memory("video-upscaling").write(CREATOR_BIBLE_MEMORY_PATH, remoteUpdated);
+
+  bible = await readCreatorBible(o, "video-upscaling");
+  assert.match(bible.text, /suelo preparar café filtrado antes de editar/);
+  assert.match(bible.text, /Auto-aprendido por Showrunner/);
 });

@@ -646,7 +646,7 @@ export const MOBILE_COMMANDS_PATH = "mobile/comandos.json";
 export interface MobileCommand {
   id: string;
   at?: string;
-  type: "update-idea" | "steer";
+  type: "update-idea" | "steer" | "bible-note";
   itemId?: string;
   title?: string;
   note?: string;
@@ -742,14 +742,14 @@ export async function pushMobileAgenda(o: Office, topic: string, fetcher: typeof
   return true;
 }
 
-/** Aplica cambios de fechas, piezas marcadas como grabadas e instrucciones al Showrunner enviadas desde el celular. */
-export async function syncMobileCommands(o: Office, defaultTopic: string, fetcher: typeof fetch = fetch): Promise<{ updatedIdeas: number; steered: number }> {
+/** Aplica cambios de fechas, piezas marcadas como grabadas, notas para la Biblia personal e instrucciones al Showrunner enviadas desde el celular. */
+export async function syncMobileCommands(o: Office, defaultTopic: string, fetcher: typeof fetch = fetch): Promise<{ updatedIdeas: number; steered: number; bibleNotes: number }> {
   const gh = githubRepoTarget(o, defaultTopic);
-  if (!gh) return { updatedIdeas: 0, steered: 0 };
+  if (!gh) return { updatedIdeas: 0, steered: 0, bibleNotes: 0 };
 
   const apiUrl = `${gh.apiBase}/${MOBILE_COMMANDS_PATH}`;
   const getRes = await fetcher(`${apiUrl}?ref=${encodeURIComponent(gh.branch)}`, { headers: gh.headers, signal: AbortSignal.timeout(12_000) });
-  if (getRes.status === 404) return { updatedIdeas: 0, steered: 0 };
+  if (getRes.status === 404) return { updatedIdeas: 0, steered: 0, bibleNotes: 0 };
   if (!getRes.ok) throw new Error(`GitHub respondió ${getRes.status} al leer ${MOBILE_COMMANDS_PATH}`);
 
   const file = (await getRes.json()) as { sha: string; content?: string };
@@ -757,10 +757,10 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
   try {
     parsed = JSON.parse(Buffer.from((file.content ?? "").replace(/\n/g, ""), "base64").toString("utf8")) as { commands?: MobileCommand[] };
   } catch {
-    return { updatedIdeas: 0, steered: 0 };
+    return { updatedIdeas: 0, steered: 0, bibleNotes: 0 };
   }
   const commands = Array.isArray(parsed.commands) ? parsed.commands : [];
-  if (!commands.length) return { updatedIdeas: 0, steered: 0 };
+  if (!commands.length) return { updatedIdeas: 0, steered: 0, bibleNotes: 0 };
 
   const fallbackTopic = defaultTopic || activeTopic(o.paths) || "oiga-esto";
   const validTopics = new Set(listTopics(o.paths));
@@ -769,6 +769,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
   let boardDirty = false;
   let updatedIdeas = 0;
   let steered = 0;
+  let bibleNotes = 0;
 
   for (const cmd of commands) {
     if (!cmd || typeof cmd !== "object") continue;
@@ -836,6 +837,9 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
         }
       }
       steered++;
+    } else if (cmd.type === "bible-note" && typeof cmd.text === "string" && cmd.text.trim()) {
+      await appendCreatorBibleNote(o, fallbackTopic, cmd.text.trim().slice(0, 3000), "Nota desde el celular");
+      bibleNotes++;
     }
   }
 
@@ -846,7 +850,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
     method: "PUT",
     headers: { ...gh.headers, "content-type": "application/json" },
     body: JSON.stringify({
-      message: `Apply ${updatedIdeas + steered} command(s) from Android app`,
+      message: `Apply ${updatedIdeas + steered + bibleNotes} command(s) from Android app`,
       branch: gh.branch,
       sha: file.sha,
       content: Buffer.from(JSON.stringify({ commands: [] }, null, 2) + "\n", "utf8").toString("base64"),
@@ -854,7 +858,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
     signal: AbortSignal.timeout(12_000),
   });
 
-  return { updatedIdeas, steered };
+  return { updatedIdeas, steered, bibleNotes };
 }
 
 /** Sincronización completa celular <-> PC: importa ideas, aplica cambios/órdenes y publica la agenda actualizada. */
@@ -862,7 +866,7 @@ export async function syncAllMobile(
   o: Office,
   topic: string,
   fetcher: typeof fetch = fetch,
-): Promise<{ added: number; topics: string[]; updatedIdeas: number; steered: number; agendaPushed: boolean }> {
+): Promise<{ added: number; topics: string[]; updatedIdeas: number; steered: number; bibleNotes: number; agendaPushed: boolean }> {
   const inbox = await syncMobileInbox(o, topic, fetcher);
   const cmds = await syncMobileCommands(o, topic, fetcher);
   let agendaPushed = false;
@@ -871,7 +875,7 @@ export async function syncAllMobile(
   } catch {
     // No bloquear el resultado principal si falla publicar la agenda.
   }
-  return { added: inbox.added, topics: inbox.topics, updatedIdeas: cmds.updatedIdeas, steered: cmds.steered, agendaPushed };
+  return { added: inbox.added, topics: inbox.topics, updatedIdeas: cmds.updatedIdeas, steered: cmds.steered, bibleNotes: cmds.bibleNotes, agendaPushed };
 }
 
 const MILESTONE_ES: Record<keyof ContentDates, string> = {
@@ -1381,4 +1385,142 @@ export async function applyCuration(o: Office, topic: string, dismiss = false): 
   await saveStudio(o, topic, board);
   void pushMobileAgenda(o, topic).catch(() => {});
   return { updated, addedBranches, addedSynergies, dismissed: false };
+}
+
+// ---------------------------------------------------------------------------
+// Biblia Personal Viva del Creador (/creator/perfil.md compartida entre canales)
+
+export const CREATOR_BIBLE_MEMORY_PATH = "/creator/perfil.md";
+
+const DEFAULT_CREATOR_BIBLE_TEMPLATE = `# Biblia Personal Viva del Creador
+
+Contexto vital, hobbies, lugares habituales, anécdotas reales y forma natural de expresarse del creador.
+El Showrunner y el Guionista consultan este perfil para conectar ideas con vivencias reales (sin inventar hechos) y lo retroalimentan cuando el creador dicta nuevos detalles.
+
+## 1. Raíz, ciudad y mirada cotidiana
+_(Agrega aquí dónde naciste, dónde vives y cómo observas tu entorno.)_
+
+## 2. Hogar, mascotas y objetos con historia
+_(Detalles cotidianos de tu casa, estudio o mascotas que pueden servir como anclas reales.)_
+
+## 3. Deportes, hobbies, cultura y círculo cercano
+_(Deportes que practicas, juegos, cine, libros o dinámicas cotidianas.)_
+
+## 4. Viajes, tecnología vivida y sagas reales
+_(Viajes, experiencias memorables o procesos vividos en primera persona.)_
+
+## 5. Huella de voz y expresiones naturales
+_(Giros de lenguaje, spanglish o postura personal al conversar.)_
+
+## 6. Bitácora viva auto-retroalimentada
+`;
+
+function creatorBibleMasterFile(paths: Paths): string {
+  return join(paths.topics, "creator-bible.md");
+}
+
+function channelBibleSeedFile(paths: Paths, topic: string): string {
+  return join(projectDir(paths, topic), "memory-seed", "creator", "perfil.md");
+}
+
+/**
+ * Lee la Biblia Personal Viva del creador (`topics/creator-bible.md`), fusionando
+ * cualquier apunte nuevo que el Showrunner haya agregado en `/creator/perfil.md`
+ * durante una jornada en la nube para que nunca se pierda la auto-retroalimentación.
+ */
+export async function readCreatorBible(o: Office, topic: string): Promise<{ text: string; syncedChannels: string[] }> {
+  const shared = isSharedContentTopic(o.paths, topic);
+  const targets = shared ? contentTopics(o.paths) : [topic];
+  const master = creatorBibleMasterFile(o.paths);
+
+  let localText = "";
+  if (existsSync(master)) {
+    localText = readFileSync(master, "utf8");
+  } else {
+    for (const ch of targets) {
+      const seed = channelBibleSeedFile(o.paths, ch);
+      if (existsSync(seed)) {
+        localText = readFileSync(seed, "utf8");
+        break;
+      }
+    }
+  }
+  if (!localText.trim()) localText = DEFAULT_CREATOR_BIBLE_TEMPLATE;
+
+  // Revisa si el Showrunner agregó líneas nuevas en la memoria remota de algún canal durante una jornada.
+  let merged = localText;
+  let dirty = !existsSync(master);
+  for (const ch of targets) {
+    if (!readState(o.paths, ch).memory_store_id) continue;
+    try {
+      const remote = await o.memory(ch).read(CREATOR_BIBLE_MEMORY_PATH);
+      if (!remote || !remote.trim() || remote.trim() === merged.trim()) continue;
+      // Extrae bullets de la bitácora viva remota que aún no estén en el archivo local.
+      const remoteBullets = remote
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => /^-\s+\*\*\[20\d{2}-/.test(l));
+      for (const b of remoteBullets) {
+        if (!merged.includes(b)) {
+          merged = `${merged.trimEnd()}\n${b}\n`;
+          dirty = true;
+        }
+      }
+    } catch {
+      // Offline o memoria aún no inicializada.
+    }
+  }
+
+  if (dirty) {
+    await saveCreatorBible(o, topic, merged);
+  } else {
+    // Asegura que los memory-seed locales de cada canal tengan la copia maestra al día.
+    for (const ch of targets) {
+      const seed = channelBibleSeedFile(o.paths, ch);
+      if (!existsSync(seed) || readFileSync(seed, "utf8") !== merged) {
+        mkdirSync(join(projectDir(o.paths, ch), "memory-seed", "creator"), { recursive: true });
+        writeAtomic(seed, merged);
+      }
+    }
+  }
+
+  return { text: merged, syncedChannels: targets };
+}
+
+/** Guarda y sincroniza la Biblia Personal Viva del creador en todos los canales de contenido y en la bóveda privada. */
+export async function saveCreatorBible(o: Office, topic: string, rawText: string): Promise<void> {
+  const cleanText = `${rawText.replace(/\r\n/g, "\n").trim()}\n`;
+  const shared = isSharedContentTopic(o.paths, topic);
+  const targets = shared ? contentTopics(o.paths) : [topic];
+
+  mkdirSync(o.paths.topics, { recursive: true });
+  writeAtomic(creatorBibleMasterFile(o.paths), cleanText);
+
+  for (const ch of targets) {
+    mkdirSync(join(projectDir(o.paths, ch), "memory-seed", "creator"), { recursive: true });
+    writeAtomic(channelBibleSeedFile(o.paths, ch), cleanText);
+    if (readState(o.paths, ch).memory_store_id) {
+      try {
+        await o.memory(ch).write(CREATOR_BIBLE_MEMORY_PATH, cleanText);
+      } catch {
+        // Local seed remains authoritative until next online sync.
+      }
+    }
+  }
+  scheduleVaultBackup(o.paths);
+}
+
+/** Agrega un nuevo recuerdo, hobby, contexto o expresión dictada por voz a la Bitácora viva de la Biblia Personal. */
+export async function appendCreatorBibleNote(o: Office, topic: string, note: string, source = "Nota de voz"): Promise<string> {
+  const clean = note.replace(/\s+/g, " ").trim();
+  if (!clean) throw new Error("escribe o dicta un detalle primero");
+  const current = (await readCreatorBible(o, topic)).text;
+  const stamp = new Date().toISOString().slice(0, 10);
+  const bulletLine = `- **[${stamp} · ${source}]:** ${clean}`;
+  const hasSection = /^##\s+.*Bit[aá]cora viva/im.test(current);
+  const next = hasSection
+    ? `${current.trimEnd()}\n${bulletLine}\n`
+    : `${current.trimEnd()}\n\n## 6. Bitácora viva auto-retroalimentada\n${bulletLine}\n`;
+  await saveCreatorBible(o, topic, next);
+  return next;
 }

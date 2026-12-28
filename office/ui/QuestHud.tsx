@@ -31,7 +31,7 @@ export interface QuestHudProps {
   onOpenView(view: View): void;
 }
 
-type GuideTopicId = "now" | "focus" | "costs" | "roadmap" | "tour" | "mobile" | "custom";
+type GuideTopicId = "now" | "focus" | "bible" | "costs" | "roadmap" | "tour" | "mobile" | "custom";
 
 interface GuideReply {
   heading: string;
@@ -283,6 +283,7 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
 const PRESET_QUESTIONS: ReadonlyArray<{ id: Exclude<GuideTopicId, "custom">; label: string }> = [
   { id: "now", label: "🧭 Estoy perdido, ¿qué sigue?" },
   { id: "focus", label: "🎯 Cambiar misión en foco" },
+  { id: "bible", label: "🧬 Mi Biblia personal viva" },
   { id: "costs", label: "💰 ¿Qué es gratis y qué cuesta?" },
   { id: "roadmap", label: "🗺️ Los 5 pasos de un video" },
   { id: "tour", label: "🧱 ¿Qué hace cada objeto 3D?" },
@@ -422,6 +423,19 @@ export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpe
         };
       }
 
+      if (kind === "bible") {
+        return {
+          heading: "Tu Biblia Personal Viva (/creator/perfil.md)",
+          paragraphs: [
+            "Guarda quién eres, dónde vives, tus hobbies (como pádel o gaming), tu gato Ori, tus viajes y tu forma natural de hablar.",
+            "Se alimenta de dos formas: puedes dictarle cualquier recuerdo o actividad gratis ($0) desde aquí o desde tu celular, y además el Showrunner la retroalimenta solo cuando detecta datos nuevos en lo que dictas y la usa para sugerirte ejemplos reales cuando estás aterrizando una idea.",
+          ],
+          actions: [
+            { label: "🧬 Abrir Mi Biblia Personal Viva", primary: true, run: () => (setOpen(false), onOpenView({ at: "creator-bible" })) },
+          ],
+        };
+      }
+
       if (kind === "costs") {
         const left = state.money ? usd(Math.max(0, state.money.leftTodayUsd)) : "tu límite configurado";
         return {
@@ -492,6 +506,7 @@ export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpe
     if (picked !== "custom") return buildTopicReply(picked);
 
     const q = customQuery.toLowerCase();
+    if (/biblia|perfil|quien soy|qui[eé]n soy|p[aá]del|hobby|hobbies|personal|vida|recuerdo/.test(q)) return buildTopicReply("bible");
     if (/foco|primera|cambiar|posponer|post[- ]?it|arrastrar|pixel|orden|misi[oó]n/.test(q)) return buildTopicReply("focus");
     if (/cuesta|costo|plata|dinero|saldo|gasto|presupuesto|gratis|tope/.test(q)) return buildTopicReply("costs");
     if (/pasos|camino|flujo|guion|escaleta|kit|portada|thumbnail|fase/.test(q)) return buildTopicReply("roadmap");

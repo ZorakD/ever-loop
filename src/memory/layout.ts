@@ -103,6 +103,7 @@ export const CONTENT_LAYOUT: readonly LayoutEntry[] = [
   { path: "/state/current.md", owner: "seed", purpose: "Estado actual: qué 1-3 piezas están activas y cuál es el siguiente paso" },
   { path: "/state/pipeline.md", owner: "seed", purpose: "Tablero de progreso: Idea -> Premisa -> Guion -> Escaleta -> Edición -> Publicado" },
   { path: "/biblia.md", owner: "seed", purpose: "Biblia editorial: voz del creador, marco narrativo y equipo real de rodaje" },
+  { path: "/creator/perfil.md", owner: "seed", purpose: "Biblia personal viva del creador: contexto vital, hobbies, anécdotas, lugares y huella de expresión (se retroalimenta con cada nota dictada)" },
   { path: "/strategy.md", owner: "seed", purpose: "Mapa competitivo, posicionamiento del canal, metas de crecimiento e independencia con marcas" },
   { path: "/ideas/banco.md", owner: "seed", purpose: "Banco de ideas sueltas con estado y prioridad" },
   { path: "/ideas/sinergias.md", owner: "seed", purpose: "Cruces inesperados, sinergias y Top priorizado del banco" },
@@ -138,7 +139,7 @@ export const ORIENTATION_FILES = [
 function orientationFor(c: ProjectConfig): readonly string[] {
   if (c.mode === "build") return BUILD_LAYOUT.slice(0, BUILD_LAYOUT.findIndex((e) => e.path === PLAN_PATH) + 1).map((e) => e.path);
   if (c.mode === "content") {
-    return ["/README.md", "/objective.md", DIRECTION_PATH, "/state/session-context.md", "/state/current.md", "/state/pipeline.md", "/biblia.md", "/strategy.md"];
+    return ["/README.md", "/objective.md", DIRECTION_PATH, "/state/session-context.md", "/state/current.md", "/state/pipeline.md", "/biblia.md", "/creator/perfil.md", "/strategy.md"];
   }
   if (c.mode !== "explore") return ORIENTATION_FILES;
   const shared = ORIENTATION_FILES.filter((f) => f !== "/experiments/index.md" && f !== "/failures.md");
@@ -254,7 +255,7 @@ ${rows}
 Dueños: **cli** los reescribe EverLoop automáticamente (no editar). **seed** se crearon una vez y los mantiene el equipo. **agent** los crea el equipo.
 
 Para evitar conflictos:
-- **Showrunner (manager):** mantiene los archivos compartidos (\`/state/*\`, \`/ideas/*\`, \`/decisions.md\`, \`/published.md\`, \`/research/index.md\`, \`/journal/*\`) y publica en GitHub.
+- **Showrunner (manager):** mantiene los archivos compartidos (\`/state/*\`, \`/ideas/*\`, \`/creator/perfil.md\`, \`/decisions.md\`, \`/published.md\`, \`/research/index.md\`, \`/journal/*\`) y publica en GitHub.
 - **Investigador (researcher):** escribe únicamente \`/research/<slug>.md\`.
 - **Guionista (designer):** escribe únicamente \`/premises/<slug>.md\` y \`/scripts/<slug>.md\`.
 - **Director Creativo (tester):** no edita guiones directamente; escribe su auditoría en \`/workspace/reviews/<slug>.md\` y reporta al Showrunner.
@@ -407,6 +408,12 @@ Solo mantener 2 o 3 piezas activas al mismo tiempo para avanzar con profundidad 
   "/biblia.md": `# Biblia Editorial
 
 _(Completa este archivo con la voz, estructura y capacidades de rodaje del canal.)_
+`,
+  "/creator/perfil.md": `# Biblia Personal Viva del Creador
+
+_(Contexto vital, hobbies, lugares habituales, anécdotas reales y forma natural de expresarse del creador. El Showrunner consulta este perfil para conectar ideas abstractas con vivencias reales y lo enriquece cuando el creador dicta nuevos detalles.)_
+
+## Bitácora viva auto-retroalimentada
 `,
   "/strategy.md": `# Estrategia, Panorama y Posicionamiento
 

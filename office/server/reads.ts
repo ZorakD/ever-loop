@@ -14,7 +14,7 @@ import { ROLES, rolesOf, type Role } from "../../src/anthropic/resources.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
-import { mobileAppUrl, mobileInboxUrl, readCuration, readStudio, syncMobileInbox } from "./content.ts";
+import { mobileAppUrl, mobileInboxUrl, readCreatorBible, readCuration, readStudio, syncMobileInbox } from "./content.ts";
 import { readEnvSettings } from "./env.ts";
 import { isGCalReady, readGCalStatus, syncGoogleCalendar } from "./gcal.ts";
 import { readTeamConfig } from "./team.ts";
@@ -111,6 +111,8 @@ const LISTS = {
     rows: o.rows(),
   }),
 
+  creatorBible: async (o: Office, q: Query) => readCreatorBible(o, need(q, "topic")),
+
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));
     const about = new Map(layoutFor(config).map((l) => [l.path, l.purpose]));
@@ -129,7 +131,9 @@ const LISTS = {
                 ? "Guion y escaleta de rodaje"
                 : f.path.startsWith("/kits/")
                   ? "Kit de publicación, portada/thumbnail, capítulos y textos listos para copiar"
-                  : /^\/(literature|notes|research)\//.test(f.path)
+                  : f.path === "/creator/perfil.md"
+                    ? "Biblia personal viva del creador (contexto biográfico, hobbies, anécdotas y huella de voz)"
+                    : /^\/(literature|notes|research)\//.test(f.path)
                   ? "Investigación y fuentes verificadas"
                   : ""),
     }));

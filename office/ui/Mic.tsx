@@ -1,5 +1,6 @@
 import { Mic, MicOff } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { normalizeVoiceTranscript } from "./es.ts";
 import { playClick } from "./sound.ts";
 
 interface SpeechRecognitionEventLike {
@@ -84,7 +85,7 @@ export function MicButton({
         const res = e.results[i];
         if (res?.isFinal && res[0]?.transcript) pieces.push(res[0].transcript.trim());
       }
-      const text = pieces.join(" ").trim();
+      const text = normalizeVoiceTranscript(pieces.join(" "));
       if (text) onTextRef.current(text);
     };
     rec.onerror = (e) => {

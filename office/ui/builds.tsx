@@ -156,23 +156,26 @@ function cleanStoredNote(raw: string | undefined): string {
 }
 
 function buildIdeaKickoffPrompt(item: StudioItem, topic: string, canonicalContext: string, mode: "paths" | "questions"): string {
+  const sttAndBibleRule = `NOTA SOBRE DICTADO POR VOZ (STT) Y BIBLIA PERSONAL (/creator/perfil.md): Las notas del creador suelen venir de transcripción automática de voz (español colombiano + spanglish); interpreta por fonética y contexto cualquier palabra mal transcrita sin tomar errores obvios de micrófono literalmente. Consulta siempre /creator/perfil.md para sugerir conexiones orgánicas con vivencias, deportes/hobbies o contextos reales del creador cuando ayuden a aterrizar la historia (sin inventar hechos no confirmados), y si en el contexto de abajo menciona algún dato personal, actividad o expresión nueva sobre su vida, agrégalo al final de /creator/perfil.md.`;
+
   if (mode === "questions") {
     return [
       `MODO PSICÓLOGO EDITORIAL (SOLO PREGÚNTAME PRIMERO — JORNADA ULTRA CORTA Y ECONÓMICA):`,
       `PROHIBIDO delegar o despertar al Investigador, Guionista o Director Creativo en esta jornada. Trabaja ÚNICAMENTE tú como Showrunner actuando como un psicólogo editorial agudo para ayudarme a descubrir y centrar qué quiero contar con la semilla (#${item.id}) "${item.title}".`,
+      sttAndBibleRule,
       canonicalContext
         ? `Contexto parcial que ya tengo:\n${canonicalContext}`
         : `Todavía es una semilla cruda sin contexto desarrollado.`,
       `Haz únicamente esto y cierra la jornada de inmediato:`,
-      `1. Propón 1 o 2 hipótesis breves de ángulos por donde esta idea podría brillar en ${nameOf(topic)}.`,
+      `1. Revisa /creator/perfil.md y propón 1 o 2 hipótesis breves de ángulos o conexiones con mi vida real por donde esta idea podría brillar en ${nameOf(topic)}.`,
       `2. Formula entre 3 y 5 preguntas concretas, empáticas y fáciles de responder por voz (sin asumir hechos que no te he contado) para sacar la historia real, la tensión y el material.`,
       `3. Guarda esas preguntas en /ideas/curaduria.json dentro de "updates" usando el id exacto "${item.id}" y title "${item.title}" en el campo "questions" (sin borrar mi nota actual), muéstramelas claras en tu mensaje final y detente inmediatamente.`,
     ].join("\n\n");
   }
 
   const contextBlock = canonicalContext
-    ? `\n\nHECHOS Y CONTEXTO CANÓNICO DEL CREADOR (NO ASUMIR ESCENARIOS CONTRARIOS — SI FALTA ALGÚN DATO PERSONAL CRÍTICO, PREGÚNTALO AL CERRAR EN VEZ DE INVENTARLO):\n${canonicalContext}`
-    : `\n\n(Todavía no agregué contexto extra: no asumas hechos personales no confirmados; si una rama depende de un dato mío, déjalo indicado como pregunta puntual al final.)`;
+    ? `\n\nHECHOS Y CONTEXTO CANÓNICO DEL CREADOR (NO ASUMIR ESCENARIOS CONTRARIOS — SI FALTA ALGÚN DATO PERSONAL CRÍTICO, PREGÚNTALO AL CERRAR EN VEZ DE INVENTARLO):\n${canonicalContext}\n\n${sttAndBibleRule}`
+    : `\n\n(Todavía no agregué contexto extra: no asumas hechos personales no confirmados; revisa /creator/perfil.md por si encaja proponer un puente con alguna vivencia o hobby real mío como opción. ${sttAndBibleRule})`;
 
   switch (item.stage) {
     case "idea":
@@ -338,7 +341,7 @@ export function StartOn({
                           </>
                         )}
                       </b>
-                      <small>Lo que cuentes aquí queda guardado en la semilla y evita que el equipo asuma cosas que no pasaron.</small>
+                      <small>Lo que cuentes aquí queda guardado en la semilla, nutre tu Biblia personal y el equipo sabe interpretar errores fonéticos del dictado por voz.</small>
                     </div>
                     <MicButton
                       label="Hablar por voz"
