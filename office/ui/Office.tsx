@@ -271,6 +271,30 @@ export function Office() {
     [small, narrow, view !== null, panelWidth, dock],
   );
 
+  const session = state?.session ?? null;
+  const running = session?.running ?? false;
+  const go = useCallback((v: View) => setViews((all) => [...all, v]), []);
+  const compose = useCallback(() => {
+    setViews([]);
+    composer.current?.focus();
+  }, []);
+  const things = useMemo<Record<Thing, string>>(
+    () => ({
+      door: running ? t(MENUS.session) : t(MENUS.start),
+      board: "Tablero del estudio",
+      shelf: "Memoria y notas del equipo",
+      ideas: "Banco de ideas",
+      safe: "Gastos y límites",
+      phone: running ? t(PLACES.tell.label) : t(MENUS.read),
+      retro: "Rincón gamer CRT",
+      ori: "Ori",
+      teepee: "Tipi de Ori",
+      scratcher: "Rascador de Ori",
+      perch: "Stand de pared de Ori",
+    }),
+    [running],
+  );
+
   // At the same place in both, so that it goes on when the office appears behind it.
   const door = entrance && <Opening known={state !== null} drawn={drawn} still={still} problem={state ? null : offline} near={near} onOpen={enter} onDone={entered} />;
   if (!state) {
@@ -282,13 +306,6 @@ export function Office() {
     );
   }
 
-  const session = state.session;
-  const running = session?.running ?? false;
-  const go = useCallback((v: View) => setViews((all) => [...all, v]), []);
-  const compose = useCallback(() => {
-    setViews([]);
-    composer.current?.focus();
-  }, []);
   const tools: OfficeTools = {
     stage,
     state,
@@ -309,23 +326,6 @@ export function Office() {
     showStreetInside,
     setShowStreetInside,
   };
-
-  const things = useMemo<Record<Thing, string>>(
-    () => ({
-      door: running ? t(MENUS.session) : t(MENUS.start),
-      board: "Tablero del estudio",
-      shelf: "Memoria y notas del equipo",
-      ideas: "Banco de ideas",
-      safe: "Gastos y límites",
-      phone: running ? t(PLACES.tell.label) : t(MENUS.read),
-      retro: "Rincón gamer CRT",
-      ori: "Ori",
-      teepee: "Tipi de Ori",
-      scratcher: "Rascador de Ori",
-      perch: "Stand de pared de Ori",
-    }),
-    [running],
-  );
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? state.topic?.name;
     if (thing === "ori") {
