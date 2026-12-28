@@ -335,6 +335,21 @@ export interface StudioBoard {
   mobileInboxUrl?: string | null;
   mobileAppUrl?: string | null;
   curation?: CurationProposal | null;
+  gcalConnected?: boolean;
+}
+
+export interface GCalInfo {
+  step: "key" | "sign-in" | "api" | "ready";
+  connected: boolean;
+  signingIn: boolean;
+  project: string | null;
+  apiEnableUrl: string | null;
+  calendarId: string | null;
+  calendarSummary: string | null;
+  calendarWebUrl: string | null;
+  lastSyncedAt: string | null;
+  syncedCount: number;
+  problem: string | null;
 }
 
 export interface TeamMemberConfig {

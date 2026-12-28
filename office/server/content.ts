@@ -8,6 +8,7 @@ import { projectDir, type Paths } from "../../src/paths.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
+import { scheduleGCalPush } from "./gcal.ts";
 import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, StudioBoard, StudioItem } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
@@ -333,12 +334,13 @@ async function writeTopicMarkdown(o: Office, topic: string, board: StudioBoard):
   }
 }
 
-export async function saveStudio(o: Office, topic: string, board: StudioBoard): Promise<void> {
+export async function saveStudio(o: Office, topic: string, board: StudioBoard, opts: { skipGCal?: boolean } = {}): Promise<void> {
   if (!isSharedContentTopic(o.paths, topic)) {
     const handledCuration = readHandledCuration(o.paths, topic);
     writeAtomic(boardFile(o.paths, topic), JSON.stringify({ ...board, ...(handledCuration ? { handledCuration } : {}) }, null, 2) + "\n");
     await writeTopicMarkdown(o, topic, board);
     scheduleVaultBackup(o.paths);
+    if (!opts.skipGCal) scheduleGCalPush(o, topic);
     return;
   }
 
@@ -360,6 +362,7 @@ export async function saveStudio(o: Office, topic: string, board: StudioBoard): 
     });
   }
   scheduleVaultBackup(o.paths);
+  if (!opts.skipGCal) scheduleGCalPush(o, topic);
 }
 
 export function slugId(title: string, existing: readonly StudioItem[]): string {

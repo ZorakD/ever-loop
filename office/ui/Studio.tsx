@@ -966,7 +966,7 @@ function IdeaDetail({
 // Pipeline y Calendario
 
 export function PipelineCalendar() {
-  const { state, go } = useOffice();
+  const { state, go, act, busy } = useOffice();
   const topic = state.topic?.name ?? "oiga-esto";
   const board = useLoaded(() => readList("studio", { topic }), `studio ${topic}`);
   const [tab, setTab] = useState<"board" | "calendar">("board");
@@ -974,26 +974,58 @@ export function PipelineCalendar() {
 
   return (
     <div className="studio">
-      <div className="studio-bar">
-        <div className="studio-tabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "board"} onClick={() => (playClick(), setTab("board"))}>
-            Tablero
-          </button>
-          <button type="button" role="tab" aria-selected={tab === "calendar"} onClick={() => (playClick(), setTab("calendar"))}>
-            Calendario
-          </button>
-        </div>
-        <button type="button" onClick={() => go({ at: "idea-bank" })}>
-          <Lightbulb size={15} aria-hidden />
-          Banco de ideas
-        </button>
-      </div>
-
       <Loaded from={board}>
         {(data) => {
           const channelItems = data.shared ? data.items.filter((i) => !i.channels?.length || i.channels.includes(topic)) : data.items;
           return (
             <>
+              <div className="studio-bar">
+                <div className="studio-tabs" role="tablist">
+                  <button type="button" role="tab" aria-selected={tab === "board"} onClick={() => (playClick(), setTab("board"))}>
+                    Tablero
+                  </button>
+                  <button type="button" role="tab" aria-selected={tab === "calendar"} onClick={() => (playClick(), setTab("calendar"))}>
+                    Calendario
+                  </button>
+                </div>
+                <div className="studio-bar-actions">
+                  {data.gcalConnected ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        title="Traer cambios desde Google Calendar y subir tus fechas actuales"
+                        onClick={() => void act({ action: "gcal-sync", topic }, "stay").then(board.again)}
+                      >
+                        <RefreshCw size={14} aria-hidden />
+                        Sync GCal
+                      </button>
+                      <button
+                        type="button"
+                        className="gcal-connected-btn"
+                        title="Configuración de tu calendario secundario en Google"
+                        onClick={() => go({ at: "gcal" })}
+                      >
+                        <CalendarDays size={14} aria-hidden />
+                        Google Calendar ✓
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      title="Conecta un calendario secundario propio en Google sin tocar tus otros calendarios"
+                      onClick={() => go({ at: "gcal" })}
+                    >
+                      <CalendarDays size={14} aria-hidden />
+                      Conectar Google Calendar
+                    </button>
+                  )}
+                  <button type="button" onClick={() => go({ at: "idea-bank" })}>
+                    <Lightbulb size={15} aria-hidden />
+                    Banco de ideas
+                  </button>
+                </div>
+              </div>
               <CadenceHud topic={topic} board={{ ...data, items: channelItems }} onChanged={board.again} />
               {tab === "board" ? (
                 <BoardView topic={topic} items={channelItems} selectedId={selectedId} onSelect={setSelectedId} onChanged={board.again} />

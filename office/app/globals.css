@@ -5845,3 +5845,189 @@ img[data-known="false"] {
   font-size: 13.5px;
   line-height: 1.48;
 }
+
+.studio-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.gcal-connected-btn {
+  border-color: color-mix(in srgb, #5aa87c 45%, var(--line)) !important;
+  color: color-mix(in srgb, #5aa87c 85%, var(--ink)) !important;
+}
+
+.gcal-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.gcal-safe-banner {
+  border-color: color-mix(in srgb, #5aa87c 42%, var(--line));
+  background: color-mix(in srgb, #5aa87c 8%, var(--fill));
+}
+
+.gcal-safe-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: color-mix(in srgb, #5aa87c 85%, var(--ink));
+}
+
+.gcal-ready {
+  display: grid;
+  gap: 12px;
+}
+
+.gcal-status-card {
+  display: grid;
+  gap: 10px;
+}
+
+.gcal-ready-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gcal-pill-ok {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 99px;
+  background: color-mix(in srgb, #5aa87c 20%, transparent);
+  color: color-mix(in srgb, #5aa87c 90%, var(--ink));
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.gcal-ext-btn,
+.gcal-cta-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--fill);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 560;
+  text-decoration: none;
+}
+
+.gcal-cta-link.primary {
+  background: var(--ink);
+  border-color: transparent;
+  color: var(--paper);
+}
+
+.gcal-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+}
+
+.gcal-steps > li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.gcal-steps > li[data-state="later"] {
+  opacity: 0.55;
+}
+
+.gcal-steps > li > i {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--fill-more);
+  color: var(--ink);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 650;
+}
+
+.gcal-steps > li[data-state="done"] > i {
+  background: color-mix(in srgb, #5aa87c 26%, var(--fill));
+  color: color-mix(in srgb, #5aa87c 90%, var(--ink));
+}
+
+.gcal-steps h3 {
+  margin: 2px 0 6px;
+  font-size: 15px;
+}
+
+.gcal-step-body {
+  display: grid;
+  gap: 10px;
+  font-size: 13.5px;
+  line-height: 1.48;
+}
+
+.gcal-step-body p {
+  margin: 0;
+  color: var(--soft);
+}
+
+.gcal-substeps {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 5px;
+  color: var(--ink);
+}
+
+.gcal-drop {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border: 1.5px dashed var(--line-more);
+  border-radius: 14px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.gcal-drop[data-over="true"],
+.gcal-drop:hover {
+  border-color: #f2a24c;
+  background: color-mix(in srgb, #f2a24c 8%, var(--paper));
+}
+
+.gcal-drop input {
+  display: none;
+}
+
+.gcal-drop span {
+  display: grid;
+  gap: 2px;
+}
+
+.gcal-drop small {
+  color: var(--soft);
+  font-size: 12px;
+}
+
+.link-inline {
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ink);
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}

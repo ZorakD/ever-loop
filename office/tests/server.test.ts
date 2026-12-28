@@ -14,6 +14,7 @@ import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { copyWorkspace } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
+import { GCAL_SCOPE, parseDesktopKey, saveGCalKey, syncGoogleCalendar } from "../server/gcal.ts";
 import { Office } from "../server/office.ts";
 import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
 import type { Action } from "../server/actions.ts";
@@ -656,4 +657,121 @@ test("private vault blocks public repos, detects formatted PC, backs up incremen
   assert.equal(existsSync(join(p.root, "BIBLIA-CONCEPTUAL.md")), true);
   assert.deepEqual(listRules(p, "manager"), ["Regla editorial privada de respaldo."]);
   assert.equal(vaultStatus(p)?.needsRestore, false);
+});
+
+test("Google Calendar uses calendar.app.created secondary calendar, sets 5PM/7AM reminders, and syncs 2-way without touching primary", async (t) => {
+  assert.equal(GCAL_SCOPE, "https://www.googleapis.com/auth/calendar.app.created");
+  assert.throws(() => parseDesktopKey(JSON.stringify({ web: { client_id: "x" } })), /Aplicación de escritorio/);
+
+  const { o, p, act } = await office(t);
+  const sampleKey = JSON.stringify({
+    installed: {
+      client_id: "123456789-abc.apps.googleusercontent.com",
+      client_secret: "GOCSPX-test-secret",
+      project_id: "everloop-personal-test",
+    },
+  });
+  saveGCalKey(p, sampleKey);
+  // Seed a mock refresh token in .everloop/gcal.json
+  writeFileSync(
+    join(p.state, "gcal.json"),
+    JSON.stringify({ key: parseDesktopKey(sampleKey), refresh: "1//mock-refresh-token" }, null, 2),
+  );
+
+  const added = await act({
+    action: "add-idea",
+    topic: "video-upscaling",
+    title: "Crónica de prueba",
+    note: "B-roll de calle",
+    group: "Tecnología",
+    toPipeline: true,
+  });
+  assert.equal(added.status, 200);
+  const ideaId = readStudio(p, "video-upscaling").items[0]!.id;
+  await act({
+    action: "update-idea",
+    topic: "video-upscaling",
+    id: ideaId,
+    dates: { shoot: "2026-12-29", publish: "2026-12-31" },
+  });
+
+  const remoteEvents = new Map<string, any>();
+  const touchedUrls: string[] = [];
+  let nextEventNum = 1;
+
+  const gcalMockFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    touchedUrls.push(`${method} ${url}`);
+    assert.ok(!url.includes("/calendars/primary"), "MUST NEVER touch primary calendar!");
+
+    if (url === "https://oauth2.googleapis.com/token") {
+      return new Response(
+        JSON.stringify({ access_token: "ya29.mock-access", expires_in: 3600, scope: GCAL_SCOPE }),
+        { status: 200 },
+      );
+    }
+    if (url.endsWith("/calendar/v3/calendars") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      assert.equal(body.summary, "EverLoop · Contenidos");
+      return new Response(JSON.stringify({ id: "sec_cal_123@group.calendar.google.com", summary: body.summary }), { status: 200 });
+    }
+    if (url.includes("/calendars/sec_cal_123%40group.calendar.google.com") && !url.includes("/events") && method === "GET") {
+      return new Response(JSON.stringify({ id: "sec_cal_123@group.calendar.google.com", summary: "EverLoop · Contenidos" }), { status: 200 });
+    }
+    if (url.includes("/events") && method === "GET") {
+      return new Response(JSON.stringify({ items: [...remoteEvents.values()] }), { status: 200 });
+    }
+    if (url.endsWith("/events") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const id = `ev_${nextEventNum++}`;
+      const ev = { id, status: "confirmed", ...body };
+      remoteEvents.set(id, ev);
+      return new Response(JSON.stringify(ev), { status: 200 });
+    }
+    if (url.includes("/events/ev_") && method === "PATCH") {
+      const id = decodeURIComponent(url.split("/events/")[1]!);
+      const body = JSON.parse(String(init?.body ?? "{}"));
+      const ev = { ...remoteEvents.get(id), ...body, id };
+      remoteEvents.set(id, ev);
+      return new Response(JSON.stringify(ev), { status: 200 });
+    }
+    if (url.includes("/events/ev_") && method === "DELETE") {
+      const id = decodeURIComponent(url.split("/events/")[1]!);
+      remoteEvents.delete(id);
+      return new Response(null, { status: 204 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  // 1. Initial sync creates secondary calendar & pushes 2 milestone events with 5PM/7AM reminders
+  const sync1 = await syncGoogleCalendar(o, "video-upscaling", { fetcher: gcalMockFetch });
+  assert.deepEqual(sync1, { pulled: 0, pushed: 2, removed: 0, calendarSummary: "EverLoop · Contenidos" });
+  assert.equal(remoteEvents.size, 2);
+
+  const shootEv = [...remoteEvents.values()].find((e) => e.extendedProperties.private.everloopMilestone === "shoot");
+  assert.ok(shootEv);
+  assert.equal(shootEv.transparency, "transparent");
+  assert.equal(shootEv.start.dateTime, "2026-12-29T07:00:00");
+  assert.deepEqual(shootEv.reminders.overrides, [
+    { method: "popup", minutes: 840 },
+    { method: "popup", minutes: 0 },
+  ]);
+
+  // 2. Simulate dragging the shoot event inside Google Calendar to 2026-12-30
+  shootEv.start.dateTime = "2026-12-30T07:00:00";
+  shootEv.end.dateTime = "2026-12-30T08:00:00";
+  const sync2 = await syncGoogleCalendar(o, "video-upscaling", { fetcher: gcalMockFetch });
+  assert.equal(sync2.pulled, 1);
+  assert.equal(readStudio(p, "video-upscaling").items[0]!.dates.shoot, "2026-12-30");
+
+  // 3. Clearing publish date in EverLoop removes only that event from the secondary calendar
+  await act({
+    action: "update-idea",
+    topic: "video-upscaling",
+    id: ideaId,
+    dates: { shoot: "2026-12-30", publish: "" },
+  });
+  const sync3 = await syncGoogleCalendar(o, "video-upscaling", { fetcher: gcalMockFetch });
+  assert.equal(sync3.removed, 1);
+  assert.equal(remoteEvents.size, 1);
 });

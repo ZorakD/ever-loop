@@ -1,6 +1,7 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from "node:http";
 import { describeApiError } from "../../src/anthropic/client.ts";
 import { act, actionSchema } from "./actions.ts";
+import { startGCalSignIn } from "./gcal.ts";
 import type { Office } from "./office.ts";
 import { readList, readPage } from "./reads.ts";
 
@@ -72,8 +73,10 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       const parsed = actionSchema.safeParse(JSON.parse(await body(req)));
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
-      if (parsed.data.action === "preview" || parsed.data.action === "open-preview") return send(res, 200, { said: await act(office, parsed.data) });
-      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "set-cadence", "apply-curation"].includes(parsed.data.action);
+      if (parsed.data.action === "preview" || parsed.data.action === "open-preview" || parsed.data.action === "gcal-key" || parsed.data.action === "gcal-disconnect") {
+        return send(res, 200, { said: await act(office, parsed.data) });
+      }
+      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "set-cadence", "apply-curation", "gcal-sync"].includes(parsed.data.action);
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);
@@ -98,6 +101,11 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, await readPage(office, q));
       case "/api/list":
         return send(res, 200, await readList(office, q));
+      case "/api/google":
+        if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") {
+          return send(res, 403, { error: "Only the office itself may do that" });
+        }
+        return void res.writeHead(302, { Location: await startGCalSignIn(office), "Cache-Control": "no-store" }).end();
       default:
         return send(res, 404, { error: "There is nothing here" });
     }

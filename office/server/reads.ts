@@ -16,11 +16,13 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
 import { mobileAppUrl, mobileInboxUrl, readCuration, readStudio, syncMobileInbox } from "./content.ts";
 import { readEnvSettings } from "./env.ts";
+import { isGCalReady, readGCalStatus, syncGoogleCalendar } from "./gcal.ts";
 import { readTeamConfig } from "./team.ts";
 import type { Office } from "./office.ts";
 import type { BuildInfo, BuildRow, IdeaRow, Page } from "./types.ts";
 
 let lastAutoSync = 0;
+let lastAutoGCalSync = 0;
 
   // Read-only list endpoints below; studio also performs a quiet throttled mobile inbox check when a GitHub token exists.
 
@@ -231,6 +233,7 @@ const LISTS = {
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
   changes: async (o: Office, q: Query) => changesSince(o.client, o.paths, loadProject(o.paths, need(q, "topic")), need(q, "session")),
   env: async (o: Office) => readEnvSettings(o.paths.root),
+  gcal: async (o: Office) => readGCalStatus(o),
   team: async (o: Office, q: Query) => {
     const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
     return readTeamConfig(o.paths, topic);
@@ -241,8 +244,18 @@ const LISTS = {
       lastAutoSync = Date.now();
       await syncMobileInbox(o, topic).catch(() => {});
     }
+    if (isGCalReady(o.paths) && !process.env.NODE_TEST_CONTEXT && Date.now() - lastAutoGCalSync > 60_000) {
+      lastAutoGCalSync = Date.now();
+      await syncGoogleCalendar(o, topic).catch(() => {});
+    }
     const curation = await readCuration(o, topic).catch(() => null);
-    return { ...readStudio(o.paths, topic), mobileInboxUrl: mobileInboxUrl(o, topic), mobileAppUrl: mobileAppUrl(o.paths), curation };
+    return {
+      ...readStudio(o.paths, topic),
+      mobileInboxUrl: mobileInboxUrl(o, topic),
+      mobileAppUrl: mobileAppUrl(o.paths),
+      curation,
+      gcalConnected: isGCalReady(o.paths),
+    };
   },
 };
 

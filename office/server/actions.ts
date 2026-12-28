@@ -15,6 +15,7 @@ import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, par
 import { applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, saveStudio, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
+import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
 import { updateTeamMember } from "./team.ts";
 import { backupPrivateVault, restorePrivateVault, scheduleVaultBackup, vaultStatus } from "./vault.ts";
 import type { Office } from "./office.ts";
@@ -99,6 +100,9 @@ export const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("backup-vault") }),
   z.object({ action: z.literal("restore-vault") }),
+  z.object({ action: z.literal("gcal-key"), file: z.string().min(1).max(40_000) }),
+  z.object({ action: z.literal("gcal-sync"), topic: name }),
+  z.object({ action: z.literal("gcal-disconnect") }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -353,6 +357,9 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "sync-mobile": {
       requireTopic(a.topic, paths);
       const r = await syncAllMobile(o, a.topic);
+      if (isGCalReady(paths) && !process.env.NODE_TEST_CONTEXT) {
+        await syncGoogleCalendar(o, a.topic).catch(() => {});
+      }
       const bits: string[] = [];
       if (r.added > 0) bits.push(`${r.added} idea${r.added === 1 ? "" : "s"} nueva${r.added === 1 ? "" : "s"}`);
       if (r.updatedIdeas > 0) bits.push(`${r.updatedIdeas} ajuste${r.updatedIdeas === 1 ? "" : "s"} de agenda`);
@@ -397,6 +404,28 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const r = await restorePrivateVault(paths);
       await o.reload();
       return `Estudio restaurado desde ${r.repoSlug} (${r.restored} archivos recuperados: ${r.topics.join(", ") || "configuración lista"}).`;
+    }
+
+    case "gcal-key": {
+      const key = saveGCalKey(paths, a.file);
+      return `Llave OAuth de "${key.project}" guardada en este PC. Continúa con el Paso 2 para iniciar sesión con Google.`;
+    }
+
+    case "gcal-sync": {
+      requireTopic(a.topic, paths);
+      const r = await syncGoogleCalendar(o, a.topic);
+      const bits: string[] = [];
+      if (r.pulled > 0) bits.push(`${r.pulled} fecha${r.pulled === 1 ? "" : "s"} traída${r.pulled === 1 ? "" : "s"} desde Google Calendar`);
+      if (r.pushed > 0) bits.push(`${r.pushed} hito${r.pushed === 1 ? "" : "s"} enviado${r.pushed === 1 ? "" : "s"}`);
+      if (r.removed > 0) bits.push(`${r.removed} limpiado${r.removed === 1 ? "" : "s"}`);
+      return bits.length
+        ? `Sincronizado con "${r.calendarSummary}": ${bits.join(", ")}.`
+        : `"${r.calendarSummary}" está 100% al día con tu pipeline.`;
+    }
+
+    case "gcal-disconnect": {
+      await disconnectGCal(paths);
+      return "Google Calendar desconectado de este PC. El calendario secundario en tu cuenta de Google permanece intacto.";
     }
   }
 }

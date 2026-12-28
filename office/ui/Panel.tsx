@@ -15,6 +15,7 @@ import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
 import { Computer } from "./Computer.tsx";
+import { GoogleCalendarPanel } from "./GCal.tsx";
 import { doingOf } from "./Office.tsx";
 import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
@@ -45,6 +46,7 @@ const TITLES: Partial<Record<View["at"], string>> = {
   ideas: t(PLACES.ideas.label),
   "idea-bank": "Banco de ideas",
   pipeline: "Pipeline y calendario",
+  gcal: "Google Calendar (aislado)",
   topics: t(PLACES.topic.label),
   "new-topic": t(PLACES["topic new"].label),
   team: t(MENUS.team),
@@ -214,6 +216,8 @@ export function Panel({ view }: { view: View }) {
       return <IdeaBank initialIdeaId={view.ideaId} />;
     case "pipeline":
       return <PipelineCalendar />;
+    case "gcal":
+      return <GoogleCalendarPanel />;
     case "experiments":
       return <Experiments topic={view.topic} />;
     case "direction":
@@ -230,6 +234,7 @@ export function Panel({ view }: { view: View }) {
         <Menu
           entries={[
             { label: "Apariencia y estética", icon: Palette, about: "Cambia el edificio exterior y su calle, el estilo de los personajes, el tablero y las lámparas de piso.", onChoose: () => go({ at: "appearance", tab: "building" }) },
+            { label: "Google Calendar", icon: CalendarCheck, about: "Sincroniza tus fechas en un calendario secundario independiente sin tocar tus otros calendarios.", onChoose: () => go({ at: "gcal" }) },
             { label: "Llaves y tokens", icon: KeyRound, about: "Anthropic API key, GitHub token y Vercel token guardados localmente en .env.", onChoose: () => go({ at: "keys" }) },
             topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku/Sonnet/Opus por agente (con precios) y activa entre los 25 skills (copywriting, edición, estrategia, etc.).", onChoose: () => go({ at: "team-config" }) },
             { label: t(PLACES.rules.label), icon: ListChecks, about: "Tus reglas fijas para cada rol (tono, tiempos, estilo, independencia).", onChoose: () => go({ at: "rules" }) },
