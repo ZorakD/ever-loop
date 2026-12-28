@@ -44,6 +44,7 @@ export interface SceneProps {
   chosen: string | null;
   facing: boolean;
   atBoard?: boolean;
+  boardDossierOpen?: boolean;
   boardSelectedId?: string | null;
   atRetro?: boolean;
   still: boolean;
@@ -230,9 +231,17 @@ export const Scene = memo(function Scene(props: SceneProps) {
             </div>
           );
         })}
-        {inside && props.atBoard && stage.news.told.length > 0 && (
+        {inside && props.atBoard && !props.boardDossierOpen && stage.news.told.length > 0 && (
           <div key="board-inspect" ref={label("board-inspect")} className="label" data-front>
-            <button type="button" className="board-inspect-pill" onClick={() => props.onInspectBoard?.()}>
+            <button
+              type="button"
+              className="board-inspect-pill"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onInspectBoard?.();
+              }}
+            >
               <i>✦</i> Ver caminos y detalle →
             </button>
           </div>
@@ -348,9 +357,22 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
       lowest = y - el.offsetHeight / 2 - 5;
       el.style.transform = `translate3d(${((at.x * 0.5 + 0.5) * size.width).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateY(-50%)`;
     }
+    const inspectEl = labels.current.get("board-inspect");
+    if (inspectEl) {
+      at.set(WALL, 0.71, ROOM.back + 0.14).project(camera);
+      if (at.z < -1 || at.z > 1) {
+        inspectEl.style.visibility = "hidden";
+      } else {
+        inspectEl.style.visibility = "";
+        const ix = (at.x * 0.5 + 0.5) * size.width;
+        const iy = (0.5 - at.y * 0.5) * size.height;
+        inspectEl.style.transform = `translate3d(${ix.toFixed(1)}px, ${iy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+        inspectEl.style.zIndex = "250000";
+      }
+    }
     const placed: Array<{ el: HTMLElement; x: number; y: number; w: number; h: number; z: number; front: boolean }> = [];
     for (const [name, el] of labels.current) {
-      if (name.startsWith("storey ")) continue;
+      if (name.startsWith("storey ") || name === "board-inspect") continue;
       const a = world.actors.get(name);
       if (a) {
         at.set(a.x, topOf(a, PEOPLE[style]), a.z);
@@ -360,8 +382,6 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
         at.set(d.x, 1.3, d.z);
       } else if (name === "thing ori") {
         at.set(world.ori.x, world.ori.y + 0.48, world.ori.z);
-      } else if (name === "board-inspect") {
-        at.set(WALL, 0.78, ROOM.back + 0.14);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
       at.project(camera);

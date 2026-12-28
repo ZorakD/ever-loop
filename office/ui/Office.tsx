@@ -435,6 +435,7 @@ export function Office() {
               chosen={visited}
               facing={facing}
               atBoard={atBoard}
+              boardDossierOpen={boardDossierOpen}
               boardSelectedId={boardMessageId}
               atRetro={retroFocus && !view}
               still={still}

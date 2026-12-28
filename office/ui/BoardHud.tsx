@@ -36,6 +36,17 @@ function cleanHeadlinePaths(text: string): string {
   return text.replace(/\/mnt\/memory\/[a-z0-9_-]+\//gi, "/");
 }
 
+function stripDuplicateLead(fullText: string, headline: string): string {
+  const cleaned = cleanHeadlinePaths(fullText).trim();
+  const parts = cleaned.split(/\n{2,}/);
+  const first = (parts[0] ?? "").trim().replace(/^\*\*(.+)\*\*$/, "$1").replace(/[:.]+$/, "");
+  const head = cleanHeadlinePaths(headline).trim().replace(/[:.]+$/, "");
+  if (parts.length > 1 && first.toLowerCase() === head.toLowerCase()) {
+    return parts.slice(1).join("\n\n");
+  }
+  return cleaned;
+}
+
 function buildDeliverableTabs(files: Array<{ path: string; about: string }> | null): DeliverableTab[] {
   if (!files) return [];
   const tabs: DeliverableTab[] = [];
@@ -280,7 +291,7 @@ export function BoardHud({
                     </div>
                   </div>
                   <h2 className="board-dossier-title">{cleanHeadlinePaths(activeTold.text)}</h2>
-                  <Prose>{cleanHeadlinePaths(activeFeed?.text ?? activeTold.text)}</Prose>
+                  <Prose>{stripDuplicateLead(activeFeed?.text ?? activeTold.text, activeTold.text)}</Prose>
                 </>
               ) : (
                 effectiveTopic && <BoardNoteReader key={activeTab} topic={effectiveTopic} path={activeTab} />
