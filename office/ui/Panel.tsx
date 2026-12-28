@@ -112,7 +112,7 @@ export function Panel({ view }: { view: View }) {
         />
       );
     case "start-on":
-      return <StartOn topic={view.topic} initialNote={view.initialNote} />;
+      return <StartOn topic={view.topic} initialNote={view.initialNote} ideaId={view.ideaId} defaultMode={view.defaultMode} suggestedUsd={view.suggestedUsd} />;
     case "new-build":
       return <NewBuild />;
     case "continue":
@@ -602,7 +602,11 @@ function Raise() {
       button="Subir el tope"
       onSpend={(n, overDaily) => void act({ action: "raise", session: session.id, usd: n, overDaily, note: note || undefined }).then((ok) => ok || back())}
     >
-      <TextField label="¿Quieres decirle al Showrunner para qué es?" hint="Déjalo vacío si solo quieres subir el tope." long={3} value={note} onChange={setNote} />
+      <div className="context-free-top">
+        <span>¿Quieres decirle algo al Showrunner?</span>
+        <MicButton label="Hablar" onText={(spoken) => setNote((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))} />
+      </div>
+      <TextField label="Nota opcional" hint="Déjalo vacío si solo quieres subir el tope." long={3} value={note} onChange={setNote} />
     </Spend>
   );
 }
@@ -924,6 +928,10 @@ function Continue({ id }: { id: string }) {
         return (
           <Spend label="¿Cuánto presupuesto adicional puede usar?" suggested={2} question={(n) => `¿Retomar ${which} con hasta ${usd(n)} adicionales?`} yes="Sí, retomarla" button="Retomar jornada" warning={extra} onSpend={go}>
             {choice}
+            <div className="context-free-top">
+              <span>Responde sus preguntas o dale contexto por voz</span>
+              <MicButton label="Responder por voz" onText={(spoken) => setNote((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))} />
+            </div>
             <TextField label="¿Qué quieres que haga ahora?" hint="Déjalo vacío para que retome justo donde iba." long={4} value={note} onChange={setNote} />
           </Spend>
         );

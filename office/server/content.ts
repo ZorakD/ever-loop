@@ -309,7 +309,8 @@ export function renderIdeaBankMarkdown(board: StudioBoard): string {
     lines.push("", `## ${group}`);
     for (const item of list) {
       const ch = board.shared ? ` \`[${channelTag(item)}]\`` : "";
-      lines.push(`- \`[${STATUS_TAG[item.status]}]\`${ch} \`(#${item.id})\` **${item.title}:** ${item.note || "(sin nota todavía)"}`);
+      const askTag = item.needsQuestions ? " `[pide preguntas]`" : "";
+      lines.push(`- \`[${STATUS_TAG[item.status]}]\`${askTag}${ch} \`(#${item.id})\` **${item.title}:** ${item.note || "(sin nota todavía)"}`);
     }
   }
   return lines.join("\n") + "\n";
@@ -649,8 +650,10 @@ export interface MobileCommand {
   itemId?: string;
   title?: string;
   note?: string;
+  appendNote?: string;
   group?: string;
   questions?: string[];
+  needsQuestions?: boolean;
   discardReason?: string;
   dates?: ContentDates;
   status?: ContentStatus;
@@ -692,6 +695,7 @@ export async function pushMobileAgenda(o: Office, topic: string, fetcher: typeof
       group: i.group,
       channels: i.channels ?? [],
       ...(i.questions?.length ? { questions: i.questions } : {}),
+      ...(i.needsQuestions ? { needsQuestions: true } : {}),
       status: i.status,
       stage: i.stage,
       dates: i.dates,
@@ -780,7 +784,15 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
       if (cmd.stage === "published") nextStatus = "published";
       else if (cmd.dates && Object.keys(mergedDates).length > 0 && nextStatus === "seed") nextStatus = "pipeline";
       const nextTitle = typeof cmd.title === "string" && cmd.title.trim().length >= 2 ? cmd.title.trim().slice(0, 200) : prev.title;
-      const nextNote = typeof cmd.note === "string" ? cmd.note.trim().slice(0, 2000) : prev.note;
+      let nextNote = prev.note;
+      if (typeof cmd.note === "string") {
+        nextNote = cmd.note.trim().slice(0, 2000);
+      }
+      if (typeof cmd.appendNote === "string" && cmd.appendNote.trim().length > 0) {
+        const cleanBase = /^capturada desde el celular$/i.test(nextNote.trim()) ? "" : nextNote.trim();
+        const added = cmd.appendNote.trim();
+        nextNote = (cleanBase ? `${cleanBase}\n\n[Contexto móvil]: ${added}` : added).slice(0, 2000);
+      }
       const nextGroup = typeof cmd.group === "string" ? autoCategorize(nextTitle, nextNote, cmd.group) : prev.group;
       const nextChannels = Array.isArray(cmd.channels)
         ? cmd.channels.map((c) => String(c).trim().toLowerCase()).filter((c) => validTopics.has(c))
@@ -788,6 +800,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
       const nextQuestions = Array.isArray(cmd.questions)
         ? cmd.questions.filter((q): q is string => typeof q === "string" && q.trim().length > 0).map((q) => q.trim().slice(0, 300))
         : prev.questions;
+      const nextNeedsQuestions = typeof cmd.needsQuestions === "boolean" ? cmd.needsQuestions : prev.needsQuestions;
       board.items[idx] = {
         ...prev,
         title: nextTitle,
@@ -795,6 +808,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
         group: nextGroup,
         ...(board.shared && nextChannels !== undefined ? { channels: nextChannels } : {}),
         ...(nextQuestions !== undefined ? { questions: nextQuestions } : {}),
+        ...(nextNeedsQuestions !== undefined ? { needsQuestions: nextNeedsQuestions } : {}),
         dates: mergedDates,
         status: nextStatus,
         stage: nextStage,
@@ -1088,6 +1102,7 @@ export async function applyCuration(o: Office, topic: string, dismiss = false): 
       group: u.group ? autoCategorize(prev.title, nextNote, u.group) : prev.group,
       ...(board.shared && u.channels && u.channels.length ? { channels: u.channels } : {}),
       ...(u.questions?.length ? { questions: u.questions } : {}),
+      needsQuestions: false,
       ...(u.pillars ? { pillars: { ...(prev.pillars ?? {}), ...u.pillars } } : {}),
       note: nextNote,
       updatedAt: today,
@@ -1134,5 +1149,6 @@ export async function applyCuration(o: Office, topic: string, dismiss = false): 
 
   writeHandledCuration(o.paths, topic, proposal.fingerprint);
   await saveStudio(o, topic, board);
+  void pushMobileAgenda(o, topic).catch(() => {});
   return { updated, addedBranches, addedSynergies, dismissed: false };
 }

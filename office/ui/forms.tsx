@@ -93,8 +93,12 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
   const start = Math.min(suggested ?? max, fits >= 0.5 ? fits : Math.min(5, max));
-  const amounts = [...new Set([...AMOUNTS, start])].filter((a) => a <= max).sort((a, b) => a - b);
+  const baseAmounts = suggested !== undefined && suggested <= 1 ? [0.5, 1, 2, 5, 10] : AMOUNTS;
+  const amounts = [...new Set([...baseAmounts, start])].filter((a) => a <= max).sort((a, b) => a - b);
   const [chosen, setChosen] = useState<number | "other">(start);
+  useEffect(() => {
+    setChosen((prev) => (prev === "other" ? prev : start));
+  }, [start]);
   const [typed, setTyped] = useState("");
   const [asking, setAsking] = useState(false);
   const other = useId();

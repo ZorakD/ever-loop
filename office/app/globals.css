@@ -7051,3 +7051,188 @@ img[data-known="false"] {
 .board-dossier-foot button:hover {
   background: color-mix(in srgb, var(--ink) 16%, transparent);
 }
+
+/* ---- Pre-Briefing por Voz y Modo Psicólogo Editorial ---- */
+
+.seed-picker-box {
+  display: grid;
+  gap: 6px;
+}
+
+.seed-picker-box label {
+  font-size: 13.5px;
+  font-weight: 610;
+}
+
+.seed-picker-box select {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13.5px;
+}
+
+.context-brief-wrap {
+  display: grid;
+  gap: 14px;
+}
+
+.context-piece-banner {
+  display: grid;
+  gap: 2px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--brand-oiga, #e08a3c) 15%, var(--fill)), color-mix(in srgb, var(--brand-zorak, #4ca3b5) 10%, var(--fill)));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--brand-oiga, #e08a3c) 35%, var(--line));
+}
+
+.context-piece-banner small {
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--soft);
+}
+
+.context-piece-banner b {
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+.context-brief-card {
+  display: grid;
+  gap: 11px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.context-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.context-head > div {
+  flex: 1 1 210px;
+  display: grid;
+  gap: 3px;
+}
+
+.context-head b {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.2px;
+  font-weight: 640;
+}
+
+.context-head small {
+  font-size: 12.2px;
+  line-height: 1.38;
+  color: var(--soft);
+}
+
+.context-saved-box {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--field) 80%, transparent);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.context-saved-box small {
+  font-size: 11.2px;
+  font-weight: 640;
+  color: var(--soft);
+}
+
+.context-saved-box p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.44;
+  white-space: pre-wrap;
+  max-height: 130px;
+  overflow-y: auto;
+}
+
+.context-guide {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, #4ca3b5 10%, var(--field));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #4ca3b5 28%, var(--line));
+  font-size: 12.6px;
+  line-height: 1.42;
+}
+
+.context-guide[data-agent="true"] {
+  background: color-mix(in srgb, #e08a3c 13%, var(--field));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #e08a3c 38%, var(--line));
+}
+
+.context-guide > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.context-guide ul {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+  color: color-mix(in srgb, var(--ink) 88%, var(--soft));
+}
+
+.context-brief-card textarea,
+.questions-card textarea {
+  width: 100%;
+  padding: 11px 13px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.context-brief-card textarea:focus,
+.questions-card textarea:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+
+.context-free-field {
+  display: grid;
+  gap: 6px;
+}
+
+.context-free-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.context-free-top > span {
+  font-size: 12.8px;
+  font-weight: 600;
+  color: var(--soft);
+}

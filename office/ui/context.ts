@@ -17,7 +17,7 @@ export type View =
   | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "pipeline" | "gcal" | "topics" | "new-topic" | "team" | "team-config" | "keys" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "idea-bank"; ideaId?: string }
-  | { at: "start-on"; topic: string; initialNote?: string }
+  | { at: "start-on"; topic: string; initialNote?: string; ideaId?: string; defaultMode?: "paths" | "questions"; suggestedUsd?: number }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
   | { at: "build" | "preview"; name: string }

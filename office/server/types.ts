@@ -264,6 +264,8 @@ export interface StudioItem {
   pillars?: Partial<Record<PillarId, PillarState>>;
   /** Open clarifying questions from the Showrunner/Writer for the creator. */
   questions?: string[];
+  /** True when the creator flagged this vague seed to request Showrunner psychologist questions. */
+  needsQuestions?: boolean;
   /** Optional parent seed id when one seed branches into multiple videos. */
   parentId?: string;
   status: ContentStatus;

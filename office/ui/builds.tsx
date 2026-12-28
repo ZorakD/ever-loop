@@ -1,12 +1,13 @@
-import { FileText, FolderOpen, FolderPlus, MonitorPlay, NotebookText, Plus, ScrollText } from "lucide-react";
+import { Brain, FileText, FolderOpen, FolderPlus, HelpCircle, MonitorPlay, NotebookText, Plus, ScrollText, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
-import type { Ready } from "../server/types.ts";
-import { readList } from "./api.ts";
+import type { Ready, StudioItem } from "../server/types.ts";
+import { readList, send } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { t } from "./es.ts";
 import { Choices, Spend, TextField } from "./forms.tsx";
+import { MicButton } from "./Mic.tsx";
 import { asName, SendButton } from "./Panel.tsx";
 
 /** Builds, and starting sessions of any kind. */
@@ -143,28 +144,257 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
 
 const without = (r: Ready) => (r.publishing ? `${r.publishing} Arrancará sin publicar en GitHub.` : null);
 
-export function StartOn({ topic, initialNote }: { topic: string; initialNote?: string }) {
+export const VOICE_CONTEXT_GUIDES = [
+  "¿Qué pasó exactamente (o qué te disparó la idea) y cómo terminó hoy?",
+  "¿Qué detalle real, frase, lugar o momento específico quieres que entre?",
+  "¿Qué enfoque o tono buscas y con qué material o locación cuentas?",
+];
+
+function cleanStoredNote(raw: string | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  return /^capturada desde el celular$/i.test(trimmed) ? "" : trimmed;
+}
+
+function buildIdeaKickoffPrompt(item: StudioItem, topic: string, canonicalContext: string, mode: "paths" | "questions"): string {
+  if (mode === "questions") {
+    return [
+      `MODO PSICÓLOGO EDITORIAL (SOLO PREGÚNTAME PRIMERO — JORNADA ULTRA CORTA Y ECONÓMICA):`,
+      `PROHIBIDO delegar o despertar al Investigador, Guionista o Director Creativo en esta jornada. Trabaja ÚNICAMENTE tú como Showrunner actuando como un psicólogo editorial agudo para ayudarme a descubrir y centrar qué quiero contar con la semilla (#${item.id}) "${item.title}".`,
+      canonicalContext
+        ? `Contexto parcial que ya tengo:\n${canonicalContext}`
+        : `Todavía es una semilla cruda sin contexto desarrollado.`,
+      `Haz únicamente esto y cierra la jornada de inmediato:`,
+      `1. Propón 1 o 2 hipótesis breves de ángulos por donde esta idea podría brillar en ${nameOf(topic)}.`,
+      `2. Formula entre 3 y 5 preguntas concretas, empáticas y fáciles de responder por voz (sin asumir hechos que no te he contado) para sacar la historia real, la tensión y el material.`,
+      `3. Guarda esas preguntas en /ideas/curaduria.json dentro de "updates" usando el id exacto "${item.id}" y title "${item.title}" en el campo "questions" (sin borrar mi nota actual), muéstramelas claras en tu mensaje final y detente inmediatamente.`,
+    ].join("\n\n");
+  }
+
+  const contextBlock = canonicalContext
+    ? `\n\nHECHOS Y CONTEXTO CANÓNICO DEL CREADOR (NO ASUMIR ESCENARIOS CONTRARIOS — SI FALTA ALGÚN DATO PERSONAL CRÍTICO, PREGÚNTALO AL CERRAR EN VEZ DE INVENTARLO):\n${canonicalContext}`
+    : `\n\n(Todavía no agregué contexto extra: no asumas hechos personales no confirmados; si una rama depende de un dato mío, déjalo indicado como pregunta puntual al final.)`;
+
+  switch (item.stage) {
+    case "idea":
+      return `Trabaja únicamente la Fase 1 (Premisa + 3 caminos narrativos con investigación ligera) para (#${item.id}) "${item.title}".${contextBlock}\n\nDetente al entregar los 3 caminos para que yo elija.`;
+    case "premise":
+      return `Continúa con la Fase 2 (Guion + 3 ganchos + semillas de Thumbnail/Portada) para (#${item.id}) "${item.title}".${contextBlock}\n\nRespeta estrictamente el tiempo del canal y detente para back-and-forth.`;
+    case "script":
+      return `Construye la Fase 3 (Escaleta técnica A/V a 2 columnas y lista de B-roll innegociable) para el guion validado de (#${item.id}) "${item.title}".${contextBlock}`;
+    case "rundown":
+    case "edit":
+      return `Genera la Fase 4 (Kit de Publicación Final + 3 Recomendaciones de Thumbnail/Portada listo para copiar) en /kits/ para (#${item.id}) "${item.title}". Incluye: (1) 3 recomendaciones accionables de Thumbnail/Portada fotografiables por mí (encuadre, expresión natural, contraste y texto de 0-4 palabras que NO repita el título; o portada 9:16 con zona segura 4:5 + Fotograma 0 si es vertical), y (2) bloques copiables separados por plataforma (YouTube largo: 3 títulos, descripción con capítulos/timestamps iniciando en 00:00, tags SEO y comentario fijado; vertical corto: caption de Instagram Reels + hashtags aparte del texto con keywords SEO de TikTok).${contextBlock}`;
+    default:
+      return `Revisa el estado actual y siguiente paso para (#${item.id}) "${item.title}".${contextBlock}`;
+  }
+}
+
+export function StartOn({
+  topic,
+  initialNote,
+  ideaId,
+  defaultMode = "paths",
+  suggestedUsd,
+}: {
+  topic: string;
+  initialNote?: string;
+  ideaId?: string;
+  defaultMode?: "paths" | "questions";
+  suggestedUsd?: number;
+}) {
   const { state, act, back } = useOffice();
   const [note, setNote] = useState(initialNote ?? "");
+  const [pickedIdeaId, setPickedIdeaId] = useState(ideaId ?? "");
+  const [mode, setMode] = useState<"paths" | "questions">(defaultMode);
+  const [contextText, setContextText] = useState("");
   const exploring = topic === "exploration";
-  const research = topic === state.topic?.name;
-  const build = useLoaded(async () => (exploring || research ? null : { planning: (await readList("build", { of: topic })).needsApproval }), topic);
-  const start = (withoutPublishing: boolean) => (amount: number, overDaily: boolean) =>
-    void act({ action: "start", topic, usd: amount, overDaily, withoutPublishing, note: note ? (exploring ? `Look in this area: ${note}` : note) : undefined }).then((ok) => ok || back());
+  const isChannel = topic === state.topic?.name || Boolean(state.channels?.some((c) => c.id === topic));
+  const studio = useLoaded(async () => (isChannel ? readList("studio", { topic }) : null), `start-studio ${topic}`);
+  const build = useLoaded(async () => (exploring || isChannel ? null : { planning: (await readList("build", { of: topic })).needsApproval }), topic);
+
+  const items = studio.value?.items.filter((i) => i.status !== "discarded" && i.status !== "published") ?? [];
+  const pickedIdea = pickedIdeaId ? items.find((i) => i.id === pickedIdeaId) ?? null : null;
+  const canPickMode = Boolean(pickedIdea && (pickedIdea.stage === "idea" || defaultMode === "questions"));
+  const effectiveMode: "paths" | "questions" = canPickMode ? mode : "paths";
+  const effectiveSuggested =
+    pickedIdea && effectiveMode === "questions" ? 0.5 : suggestedUsd ?? 2;
+
+  const startChannel = (withoutPublishing: boolean) => async (amount: number, overDaily: boolean) => {
+    let finalNote: string | undefined;
+    if (pickedIdea) {
+      const added = contextText.trim();
+      const existing = cleanStoredNote(pickedIdea.note);
+      if (added) {
+        try {
+          await send({
+            action: "update-idea",
+            topic,
+            id: pickedIdea.id,
+            appendNote: added,
+            needsQuestions: false,
+            ...(effectiveMode === "paths" && pickedIdea.questions?.length ? { questions: [] } : {}),
+          });
+        } catch {
+          // Non-blocking: context still travels inside the session prompt below.
+        }
+      }
+      const combinedContext = [existing, added].filter(Boolean).join("\n\n");
+      finalNote = buildIdeaKickoffPrompt(pickedIdea, topic, combinedContext, effectiveMode);
+    } else if (note.trim()) {
+      finalNote = exploring ? `Look in this area: ${note.trim()}` : note.trim();
+    }
+    const ok = await act({ action: "start", topic, usd: amount, overDaily, withoutPublishing, note: finalNote });
+    if (!ok) back();
+  };
+
+  const startBuild = (withoutPublishing: boolean) => (amount: number, overDaily: boolean) =>
+    void act({ action: "start", topic, usd: amount, overDaily, withoutPublishing }).then((ok) => ok || back());
+
   return (
     <WhenReady topic={topic}>
       {(ready) =>
-        exploring || research ? (
-          <Spend label="¿Cuánto puede gastar esta jornada como máximo?" suggested={2} question={(n) => `¿Iniciar una jornada en ${nameOf(topic)} con tope de ${usd(n)}?`} yes="Sí, arrancar" button="Iniciar jornada" warning={without(ready)} onSpend={start(ready.publishing !== null)}>
-            <TextField label={exploring ? "¿Algún área que te dé curiosidad?" : "¿En qué quieres que se enfoquen hoy?"} hint={exploring ? "Déjalo vacío para explorar libremente." : "Déjalo vacío para seguir el pipeline y tu dirección actual."} long={3} value={note} onChange={setNote} />
+        exploring || isChannel ? (
+          <Spend
+            label="¿Cuánto puede gastar esta jornada como máximo?"
+            suggested={effectiveSuggested}
+            question={(n) =>
+              pickedIdea && effectiveMode === "questions"
+                ? `¿Iniciar Modo psicólogo (solo preguntas del Showrunner) para "${pickedIdea.title}" en ${nameOf(topic)} con tope de ${usd(n)}?`
+                : `¿Iniciar una jornada en ${nameOf(topic)} con tope de ${usd(n)}?`
+            }
+            yes="Sí, arrancar"
+            button={pickedIdea ? (effectiveMode === "questions" ? "Pedir preguntas al Showrunner" : "Guardar contexto e iniciar jornada") : "Iniciar jornada"}
+            warning={without(ready)}
+            onSpend={(amt, over) => void startChannel(ready.publishing !== null)(amt, over)}
+          >
+            {isChannel && !initialNote && items.length > 0 && !ideaId && (
+              <div className="seed-picker-box">
+                <label htmlFor="start-seed-select">¿Sobre qué semilla o pieza quieres trabajar hoy?</label>
+                <select
+                  id="start-seed-select"
+                  value={pickedIdeaId}
+                  onChange={(e) => {
+                    setPickedIdeaId(e.target.value);
+                    setMode("paths");
+                  }}
+                >
+                  <option value="">— Jornada general (seguir pipeline o dar instrucción libre) —</option>
+                  {items.map((it) => (
+                    <option key={it.id} value={it.id}>
+                      {it.status === "pipeline" ? "🔥 " : it.questions?.length ? "🧠 " : "• "}
+                      {it.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {pickedIdea ? (
+              <div className="context-brief-wrap">
+                <div className="context-piece-banner">
+                  <small>Pieza seleccionada · {nameOf(topic)}</small>
+                  <b>{pickedIdea.title}</b>
+                </div>
+
+                {canPickMode && (
+                  <Choices
+                    label="¿Cómo quieres trabajar esta semilla hoy?"
+                    value={mode}
+                    onChange={setMode}
+                    options={[
+                      {
+                        value: "paths",
+                        label: "Generar 3 caminos (equipo completo)",
+                        about: "Ya tengo contexto: investiga datos reales, escribe los 3 enfoques con ganchos y audítalos (~$0.30–$0.80).",
+                      },
+                      {
+                        value: "questions",
+                        label: "Modo psicólogo: solo pregúntame primero (~$0.05–$0.12)",
+                        about: "No la tengo tan clara: solo entra el Showrunner a proponer 1–2 ángulos y hacerme 3–5 preguntas para centrar qué quiero contar.",
+                      },
+                    ]}
+                  />
+                )}
+
+                <section className="context-brief-card">
+                  <div className="context-head">
+                    <div>
+                      <b>
+                        {effectiveMode === "questions" ? (
+                          <>
+                            <Brain size={15} aria-hidden /> Cuéntale lo poco que tengas en mente (opcional)
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles size={15} aria-hidden /> Agregar contexto por voz o texto
+                          </>
+                        )}
+                      </b>
+                      <small>Lo que cuentes aquí queda guardado en la semilla y evita que el equipo asuma cosas que no pasaron.</small>
+                    </div>
+                    <MicButton
+                      label="Hablar por voz"
+                      onText={(spoken) => setContextText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+                    />
+                  </div>
+
+                  {cleanStoredNote(pickedIdea.note) && (
+                    <div className="context-saved-box">
+                      <small>Contexto ya guardado en esta semilla (el equipo ya lo lee):</small>
+                      <p>{cleanStoredNote(pickedIdea.note)}</p>
+                    </div>
+                  )}
+
+                  <div className="context-guide" data-agent={Boolean(pickedIdea.questions?.length)}>
+                    <span>
+                      <HelpCircle size={13} aria-hidden />
+                      {pickedIdea.questions?.length ? "Preguntas que te dejó el Showrunner:" : "Guía rápida para tu nota de voz (responde solo lo que aplique):"}
+                    </span>
+                    <ul>
+                      {(pickedIdea.questions?.length ? pickedIdea.questions : VOICE_CONTEXT_GUIDES).map((q, i) => (
+                        <li key={i}>{q}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <textarea
+                    rows={4}
+                    placeholder={
+                      effectiveMode === "questions"
+                        ? "Opcional: di por voz qué te llamó la atención o por qué estás indeciso con esta idea..."
+                        : "Toca 'Hablar por voz' (puedes pausar y seguir agregando) o escribe aquí los hechos reales, anécdota o enfoque..."
+                    }
+                    value={contextText}
+                    onChange={(e) => setContextText(e.target.value)}
+                  />
+                </section>
+              </div>
+            ) : (
+              <div className="context-free-field">
+                <div className="context-free-top">
+                  <span>{exploring ? "¿Algún área que te dé curiosidad?" : "¿En qué quieres que se enfoquen hoy? (puedes hablar por voz)"}</span>
+                  <MicButton
+                    label="Dictar contexto"
+                    onText={(spoken) => setNote((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+                  />
+                </div>
+                <TextField
+                  label={exploring ? "Tema o área" : "Instrucción o contexto para la jornada"}
+                  hint={exploring ? "Déjalo vacío para explorar libremente." : "Déjalo vacío para seguir el pipeline y tu dirección actual."}
+                  long={4}
+                  value={note}
+                  onChange={setNote}
+                />
+              </div>
+            )}
           </Spend>
         ) : (
           <Loaded from={build}>
             {(b) =>
               b?.planning ? (
-                <Spend label="¿Cuánto puede costar el plan como máximo?" suggested={2} question={(n) => `¿Dejar que el equipo planee ${topic} hasta por ${usd(n)}? No construye nada antes de tu aprobación.`} yes="Sí, arrancar" button="Empezar plan" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend label="¿Cuánto puede costar el plan como máximo?" suggested={2} question={(n) => `¿Dejar que el equipo planee ${topic} hasta por ${usd(n)}? No construye nada antes de tu aprobación.`} yes="Sí, arrancar" button="Empezar plan" warning={without(ready)} onSpend={startBuild(ready.publishing !== null)} />
               ) : (
-                <Spend label="¿Cuánto puede costar este build como máximo?" question={(n) => `¿Dejar que el equipo haga ${topic} de principio a fin, hasta por ${usd(n)}?`} yes="Sí, arrancar" button="Iniciar equipo" warning={without(ready)} onSpend={start(ready.publishing !== null)} />
+                <Spend label="¿Cuánto puede costar este build como máximo?" question={(n) => `¿Dejar que el equipo haga ${topic} de principio a fin, hasta por ${usd(n)}?`} yes="Sí, arrancar" button="Iniciar equipo" warning={without(ready)} onSpend={startBuild(ready.publishing !== null)} />
               )
             }
           </Loaded>

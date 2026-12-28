@@ -75,10 +75,12 @@ export const actionSchema = z.discriminatedUnion("action", [
     id: z.string().min(1),
     title: text(200).min(2).optional(),
     note: text(2000).optional(),
+    appendNote: text(2000).optional(),
     group: text(80).optional(),
     channels: z.array(name).max(4).optional(),
     pillars: pillarsSchema,
     questions: z.array(text(300)).max(8).optional(),
+    needsQuestions: z.boolean().optional(),
     status: z.enum(STATUSES).optional(),
     stage: z.enum(STAGES).optional(),
     dates: datesSchema,
@@ -318,15 +320,22 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       if (a.stage === "published") nextStatus = "published";
       else if (a.stage && a.stage !== "idea" && nextStatus === "seed") nextStatus = "pipeline";
       const nextTitle = a.title ?? prev.title;
-      const nextNote = a.note ?? prev.note;
+      let computedNote: string | undefined = a.note;
+      if (computedNote === undefined && a.appendNote && a.appendNote.trim()) {
+        const cleanPrev = /^capturada desde el celular$/i.test(prev.note.trim()) ? "" : prev.note.trim();
+        const stamp = new Date().toLocaleDateString("es-CO", { month: "short", day: "numeric" });
+        computedNote = cleanPrev ? `${cleanPrev}\n\n[Contexto ${stamp}]: ${a.appendNote.trim()}`.slice(0, 2000) : a.appendNote.trim();
+      }
+      const nextNote = computedNote ?? prev.note;
       board.items[idx] = {
         ...prev,
         ...(a.title !== undefined ? { title: a.title } : {}),
-        ...(a.note !== undefined ? { note: a.note } : {}),
+        ...(computedNote !== undefined ? { note: computedNote } : {}),
         ...(a.group !== undefined ? { group: autoCategorize(nextTitle, nextNote, a.group) } : {}),
         ...(a.channels !== undefined ? { channels: a.channels } : {}),
         ...(a.pillars !== undefined ? { pillars: { ...(prev.pillars ?? {}), ...a.pillars } } : {}),
         ...(a.questions !== undefined ? { questions: a.questions } : {}),
+        ...(a.needsQuestions !== undefined ? { needsQuestions: a.needsQuestions } : {}),
         status: nextStatus,
         stage: nextStage,
         ...(a.dates !== undefined ? { dates: cleanDates({ ...prev.dates, ...a.dates }) } : {}),

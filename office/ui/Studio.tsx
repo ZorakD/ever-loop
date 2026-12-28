@@ -1,8 +1,9 @@
-import { ArrowLeft, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Flame, GitBranch, HelpCircle, Lightbulb, Play, Plus, QrCode, RefreshCw, Search, Smartphone, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowLeft, Brain, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Flame, GitBranch, HelpCircle, Lightbulb, Play, Plus, QrCode, RefreshCw, Search, Smartphone, Sparkles, Trash2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, StudioBoard, StudioItem } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
+import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
 import { useOffice } from "./context.ts";
 import { Confirm, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
@@ -77,24 +78,8 @@ function publishKitPrompt(item: StudioItem): string {
   return `Genera la Fase 4 (Kit de Publicación Final + 3 Recomendaciones de Thumbnail/Portada listo para copiar) en /kits/ para: "${item.title}". Incluye: (1) 3 recomendaciones accionables de Thumbnail/Portada fotografiables por mí (encuadre, expresión natural, contraste y texto de 0-4 palabras que NO repita el título; o portada 9:16 con zona segura 4:5 + Fotograma 0 si es vertical), y (2) bloques copiables separados por plataforma (YouTube largo: 3 títulos, descripción con capítulos/timestamps iniciando en 00:00, tags SEO y comentario fijado; vertical corto: caption de Instagram Reels + hashtags aparte del texto con keywords SEO de TikTok). Si pegué abajo mi duración final o .srt de edición, usa esos tiempos exactos.`;
 }
 
-function nextActionPrompt(item: StudioItem): string {
-  switch (item.stage) {
-    case "idea":
-      return `Trabaja únicamente la Fase 1 (Premisa + 3 caminos con investigación ligera) para: "${item.title}". Contexto: ${item.note || "sin notas extra"}. Detente al entregar los 3 caminos para que yo elija.`;
-    case "premise":
-      return `Continúa con la Fase 2 (Guion + 3 ganchos + semillas de Thumbnail/Portada) para: "${item.title}". Respeta estrictamente el tiempo del canal y detente para back-and-forth.`;
-    case "script":
-      return `Construye la Fase 3 (Escaleta técnica A/V a 2 columnas y lista de B-roll innegociable) para el guion validado de: "${item.title}".`;
-    case "rundown":
-    case "edit":
-      return publishKitPrompt(item);
-    default:
-      return `Revisa el estado actual y siguiente paso para "${item.title}" (${item.note || ""}).`;
-  }
-}
-
 const STAGE_GUIDE: Record<ContentStage, string> = {
-  idea: "Etapa 1 · Semilla: responde las preguntas de abajo o lanza Fase 1 (3 caminos narrativos · costo típico ~$0.20–$0.50).",
+  idea: "Etapa 1 · Semilla: graba tu nota de voz de contexto o usa Modo psicólogo (~$0.05–$0.12) si aún no la tienes clara; luego lanza Fase 1 (3 caminos · ~$0.30–$0.80).",
   premise: "Etapa 2 · Premisa: elige tu camino favorito en Guiones y archivos y pasa a Fase 2 (Guion + 3 ganchos + ideas de foto de portada · ~$0.35–$0.80).",
   script: "Etapa 3 · Guion: revisa el borrador con el Guionista y genera la Fase 3 (Escaleta técnica A/V + B-roll · ~$0.20–$0.45).",
   rundown: "Etapa 4 · Escaleta lista: hora de grabar (recuerda tomar la foto fija para el Thumbnail). También puedes ir generando el Kit de publicación.",
@@ -147,6 +132,15 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
   const profileBank = () => {
     const prompt = `Jornada de Perfilado del Banco y Sinergias (corta y barata, sin escribir guiones completos): lee todo /ideas/banco.md, convierte las ideas semilla (nuevas del celular, PC y crudas) en mini-premisas cortas (enfoque, punto de entrada, desarrollo de fondo y material clave) sin borrar la semilla original, sugiere cuáles de los 7 Pilares aplican ("yes" vs "skip" a propósito), agrega 1-3 preguntas en "questions" cuando una idea sea ambigua, propón "branches" si una semilla da para varios videos distintos o conectados, y 3-5 "synergies" + Top 5-10 priorizado según las reglas de mis canales. Guarda el resultado en /ideas/curaduria.json (usando los (#id) exactos) y en /ideas/sinergias.md para aplicarlo en 1 clic.`;
     go({ at: "start-on", topic, initialNote: prompt });
+  };
+
+  const askPsychologistBatch = (flaggedCount: number) => {
+    const scopeHint =
+      flaggedCount > 0
+        ? `Prioriza especialmente las ${flaggedCount} semilla(s) marcadas con \`[pide preguntas]\` en /ideas/banco.md (y suma hasta completar 5-8 semillas crudas si ves otras muy ambiguas).`
+        : `Examina por encima las semillas más crudas o ambiguas de /ideas/banco.md (elige las 5-8 con mayor potencial que aún no tengan contexto claro).`;
+    const prompt = `SESIÓN DE ORGANIZACIÓN Y MODO PSICÓLOGO EN LOTE (ULTRA CORTA Y ECONÓMICA — PROHIBIDO DELEGAR A INVESTIGADOR, GUIONISTA O DIRECTOR CREATIVO): trabaja ÚNICAMENTE tú como Showrunner actuando como psicólogo editorial. ${scopeHint} Para cada una: (1) no inventes ni asumas hechos personales que no estén escritos, (2) deja en "reason" 1-2 hipótesis breves de ángulos posibles, y (3) escribe en "questions" de 2 a 4 preguntas afiladas y fáciles de responder por voz desde mi celular en tiempos muertos para destrabar qué quiero contar. Guarda todo en /ideas/curaduria.json bajo "updates" usando los (#id) exactos (sin sobrescribir mis notas originales) y cierra la jornada de inmediato para que se sincronicen con mi celular.`;
+    go({ at: "start-on", topic, initialNote: prompt, suggestedUsd: 1 });
   };
 
   const toggleGroup = (name: string) => {
@@ -216,6 +210,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
           }
 
           const mobileHref = data.mobileAppUrl || data.mobileInboxUrl;
+          const flaggedForQuestions = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
 
           return (
             <>
@@ -266,6 +261,14 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
                     </button>
                   )}
                 </div>
+                <button
+                  type="button"
+                  onClick={() => askPsychologistBatch(flaggedForQuestions)}
+                  title="Sesión ultra barata solo con el Showrunner: prepara preguntas afiladas para tus semillas dudosas y las envía a tu celular"
+                >
+                  <Brain size={15} aria-hidden />
+                  Modo psicólogo{flaggedForQuestions > 0 ? ` (${flaggedForQuestions})` : ""}
+                </button>
                 <button type="button" onClick={profileBank} title="Pide al Showrunner perfilar tus ideas crudas, asignar canales y detectar sinergias">
                   <Sparkles size={15} aria-hidden />
                   Perfilar banco
@@ -535,7 +538,8 @@ function IdeaTile({ item, shared, spotlight, onOpen }: { item: StudioItem; share
             </span>
           )}
           {yesCount > 0 && <span className="pillar-mini">{yesCount}/7</span>}
-          {qCount > 0 && <span className="question-mini">? {qCount}</span>}
+          {qCount > 0 && <span className="question-mini">🧠 {qCount}</span>}
+          {item.needsQuestions && qCount === 0 && <span className="question-mini">❓ Pide preg.</span>}
         </span>
         <small>{item.dates.publish ? `Pub. ${shortDate(item.dates.publish)}` : STATUS_LABEL[item.status]}</small>
       </div>
@@ -572,9 +576,10 @@ function IdeaDetail({
   const [reason, setReason] = useState("");
   const [dates, setDates] = useState<ContentDates>(item.dates);
   const hasAgentQuestions = Boolean(item.questions && item.questions.length > 0);
-  const needsLanding = hasAgentQuestions || (item.stage === "idea" && item.status !== "discarded" && item.status !== "published");
+  const cleanNote = /^capturada desde el celular$/i.test(item.note.trim()) ? "" : item.note.trim();
+  const needsLanding = hasAgentQuestions || Boolean(item.needsQuestions) || (item.stage === "idea" && cleanNote.length < 60 && item.status !== "discarded" && item.status !== "published");
   const [questionsOpen, setQuestionsOpen] = useState(() => needsLanding);
-  const [answers, setAnswers] = useState<Record<number, string>>({});
+  const [voiceContext, setVoiceContext] = useState("");
   const [branching, setBranching] = useState(false);
   const [branchTitle, setBranchTitle] = useState("");
   const [branchNote, setBranchNote] = useState("");
@@ -582,15 +587,9 @@ function IdeaDetail({
     item.channels?.length === 1 && item.channels[0] === "oiga-esto" ? "zorak-d" : item.channels?.length === 1 && item.channels[0] === "zorak-d" ? "oiga-esto" : "zorak-d",
   );
 
-  const activeQuestions = hasAgentQuestions
-    ? item.questions!
-    : [
-        "¿Cuál es la anécdota o punto de entrada concreto?",
-        "¿Qué idea o reflexión de fondo quieres desarrollar?",
-        "¿Qué material, lugar o B-roll imaginas grabar (o ya tienes grabado)?",
-      ];
+  const activeQuestions = hasAgentQuestions ? item.questions! : VOICE_CONTEXT_GUIDES;
 
-  const patch = async (data: Partial<StudioItem>) => {
+  const patch = async (data: Partial<StudioItem> & { appendNote?: string }) => {
     if (await act({ action: "update-idea", topic, id: item.id, ...data }, "stay")) onChanged();
   };
 
@@ -606,16 +605,19 @@ function IdeaDetail({
     void patch({ pillars: { ...(item.pillars ?? {}), [id]: NEXT_PILLAR[cur] } });
   };
 
-  const submitAnswers = async () => {
-    const filled = activeQuestions
-      .map((q, i) => ({ q, a: (answers[i] ?? "").trim() }))
-      .filter((x) => x.a.length > 0);
-    if (!filled.length) return;
-    const block = filled.map((x) => `• ${x.q} → ${x.a}`).join("\n");
-    const combined = item.note.trim() ? `${item.note.trim()}\n\nNotas aterrizadas:\n${block}` : `Notas aterrizadas:\n${block}`;
-    await patch({ note: combined, questions: [], stage: item.stage === "idea" ? "premise" : item.stage });
-    setAnswers({});
-    setQuestionsOpen(false);
+  const saveVoiceContext = async (andLaunch = false) => {
+    const added = voiceContext.trim();
+    if (added) {
+      await patch({
+        appendNote: added,
+        needsQuestions: false,
+        ...(hasAgentQuestions ? { questions: [] } : {}),
+      });
+      setVoiceContext("");
+    }
+    if (andLaunch) {
+      go({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "paths" });
+    }
   };
 
   const createBranch = async () => {
@@ -727,9 +729,19 @@ function IdeaDetail({
           {item.discardReason && <p className="note">Motivo de descarte: {item.discardReason}</p>}
           <div className="buttons">
             {item.status !== "discarded" && item.status !== "published" && (
-              <button type="button" className="primary" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: nextActionPrompt(item) })}>
+              <button type="button" className="primary" onClick={() => go({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "paths" })}>
                 <Play size={14} aria-hidden />
                 {nextActionLabel(item.stage)}
+              </button>
+            )}
+            {item.status !== "discarded" && item.status !== "published" && item.stage === "idea" && (
+              <button
+                type="button"
+                onClick={() => go({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "questions" })}
+                title="Solo entra el Showrunner (~$0.05–$0.12) a hacerte 3–5 preguntas afiladas para ayudarte a descubrir qué quieres contar"
+              >
+                <Brain size={14} aria-hidden />
+                Modo psicólogo (solo preguntas)
               </button>
             )}
             {item.status !== "discarded" && item.status !== "published" && item.stage === "script" && (
@@ -766,7 +778,7 @@ function IdeaDetail({
         </div>
       )}
 
-      {/* Sección desplegable para aterrizar semillas justo debajo de la tarjeta principal */}
+      {/* Sección desplegable de Nota de Voz / Contexto acumulativo con guía */}
       {!editing && !deleting && !discarding && item.status !== "discarded" && item.status !== "published" && (
         <div className="studio-card questions-card" data-open={questionsOpen}>
           <button
@@ -777,55 +789,74 @@ function IdeaDetail({
           >
             <h4>
               {questionsOpen ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
-              <HelpCircle size={15} aria-hidden />
-              {hasAgentQuestions ? "Preguntas del equipo para aterrizarla" : "Preguntas guía para aterrizar esta semilla"}
+              {hasAgentQuestions ? <Brain size={15} aria-hidden /> : <HelpCircle size={15} aria-hidden />}
+              {hasAgentQuestions ? "Preguntas del Showrunner para destrabar esta idea" : "Agregar contexto por voz o texto"}
             </h4>
             <span className="questions-state" data-done={!needsLanding}>
-              {needsLanding ? "Opcional · Pendiente" : "Aterrizada ✓"}
+              {hasAgentQuestions ? `${item.questions!.length} preguntas` : item.needsQuestions ? "En cola de preguntas" : cleanNote ? "Con contexto ✓" : "Semilla cruda"}
             </span>
           </button>
           {questionsOpen && (
-            <>
-              <p className="pillars-tip">Responde solo las que quieras (escribiendo o dictando) para convertir esta semilla en una premisa clara.</p>
-              <form
-                className="form"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void submitAnswers();
-                }}
-              >
-                <div className="question-list">
+            <form
+              className="form"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void saveVoiceContext(false);
+              }}
+            >
+              <div className="context-guide" data-agent={hasAgentQuestions}>
+                <span>
+                  <HelpCircle size={13} aria-hidden />
+                  {hasAgentQuestions
+                    ? "Respóndelas hablando seguido en una sola nota de voz (o escribe lo que quieras):"
+                    : "Guía rápida para contar tu nota de voz (no hace falta responder todo):"}
+                </span>
+                <ul>
                   {activeQuestions.map((q, i) => (
-                    <div key={i} className="question-item">
-                      <div className="question-top">
-                        <label htmlFor={`q-${i}`}>{q}</label>
-                        <MicButton
-                          label="Hablar"
-                          onText={(spoken) =>
-                            setAnswers((prev) => ({
-                              ...prev,
-                              [i]: prev[i]?.trim() ? `${prev[i]!.trim()} ${spoken}` : spoken,
-                            }))
-                          }
-                        />
-                      </div>
-                      <textarea
-                        id={`q-${i}`}
-                        rows={2}
-                        placeholder="Escribe aquí o toca 'Hablar' para dictar..."
-                        value={answers[i] ?? ""}
-                        onChange={(e) => setAnswers((prev) => ({ ...prev, [i]: e.target.value }))}
-                      />
-                    </div>
+                    <li key={i}>{q}</li>
                   ))}
-                </div>
-                <div className="buttons">
-                  <button type="submit" className="primary" disabled={busy || !Object.values(answers).some((v) => v.trim().length > 0)}>
-                    Guardar respuestas y pasar a Premisa
+                </ul>
+              </div>
+
+              <div className="context-free-top">
+                <span>Tu nota de contexto (se acumula sin borrar lo anterior)</span>
+                <MicButton
+                  label="Hablar / Agregar nota de voz"
+                  onText={(spoken) => setVoiceContext((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+                />
+              </div>
+
+              <textarea
+                rows={4}
+                placeholder="Toca 'Hablar' y cuéntale la historia real al equipo como si fuera un audio, o escríbelo aquí..."
+                value={voiceContext}
+                onChange={(e) => setVoiceContext(e.target.value)}
+              />
+
+              <div className="buttons">
+                <button type="submit" className="primary" disabled={busy || !voiceContext.trim()}>
+                  Guardar contexto en la semilla
+                </button>
+                {voiceContext.trim() && (
+                  <button type="button" disabled={busy} onClick={() => void saveVoiceContext(true)}>
+                    <Play size={14} aria-hidden />
+                    Guardar e ir a lanzar
                   </button>
-                </div>
-              </form>
-            </>
+                )}
+                {!hasAgentQuestions && item.stage === "idea" && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={Boolean(item.needsQuestions)}
+                    onClick={() => void patch({ needsQuestions: !item.needsQuestions })}
+                    title="Déjala marcada para incluirla en la próxima sesión en lote de Modo psicólogo"
+                  >
+                    <Brain size={14} aria-hidden />
+                    {item.needsQuestions ? "En cola de preguntas ✓" : "Marcar para pedir preguntas en lote"}
+                  </button>
+                )}
+              </div>
+            </form>
           )}
         </div>
       )}
@@ -1209,7 +1240,7 @@ function PipelineCard({ topic, item, open, onToggle, onChanged }: { topic: strin
                 {busy ? "Guardando" : "Guardar fechas y paso"}
               </button>
               {item.stage !== "published" && (
-                <button type="button" onClick={() => go({ at: "start-on", topic, initialNote: nextActionPrompt(item) })}>
+                <button type="button" onClick={() => go({ at: "start-on", topic, ideaId: item.id, defaultMode: "paths" })}>
                   <Sparkles size={14} aria-hidden />
                   {nextActionLabel(item.stage)}
                 </button>

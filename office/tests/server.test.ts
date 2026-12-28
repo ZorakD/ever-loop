@@ -13,7 +13,7 @@ import { setActiveTopic } from "../../src/topics.ts";
 import { fakeClient, fakeSession } from "../../tests/fake-client.ts";
 import { copyWorkspace } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
-import { autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
+import { applyCuration, autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, renderIdeaBankMarkdown, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
 import { GCAL_SCOPE, parseDesktopKey, saveGCalKey, syncGoogleCalendar } from "../server/gcal.ts";
 import { Office } from "../server/office.ts";
 import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
@@ -800,4 +800,96 @@ test("Spanish step translator, 1-click memory document detector and costDetails 
   assert.equal(res.body.sessionCapUsd, 10);
   assert.equal(res.body.money.todayUsd, 3);
   assert.equal(res.body.rows.length, 1);
+});
+
+test("accumulative voice context (appendNote) and Psychologist Mode (needsQuestions -> curaduria.json -> mobile sync) work end-to-end", async (t) => {
+  const savedToken = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_test_psychologist_flow";
+  t.after(() => {
+    if (savedToken === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedToken;
+  });
+
+  const { o, p, act } = await office(t);
+  appendFileSync(join(p.root, "lab.yaml"), "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n");
+
+  // 1. Seed captured from mobile starts with boilerplate note
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Semilla ambigua por aterrizar", note: "Capturada desde el celular", group: "" });
+  const seedId = readStudio(p, "video-upscaling").items[0]!.id;
+
+  // 2. Mobile command appends voice context AND flags needsQuestions without prematurely forcing stage="premise"
+  const puts: Array<{ url: string; content: string }> = [];
+  const mockFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (method === "GET" && url.includes("mobile/comandos.json")) {
+      const body = JSON.stringify({
+        commands: [
+          {
+            id: "ctx1",
+            type: "update-idea",
+            itemId: seedId,
+            appendNote: "Vi esto caminando ayer pero aún no sé cuál es la tesis real.",
+            needsQuestions: true,
+          },
+        ],
+      });
+      return new Response(JSON.stringify({ sha: "sha_ctx1", content: Buffer.from(body, "utf8").toString("base64") }), { status: 200 });
+    }
+    if (method === "GET" && url.includes("mobile/agenda.json")) {
+      return new Response("Not found", { status: 404 });
+    }
+    if (method === "PUT") {
+      const parsed = JSON.parse(String(init?.body ?? "{}")) as { content: string };
+      puts.push({ url, content: Buffer.from(parsed.content, "base64").toString("utf8") });
+      return new Response(JSON.stringify({ content: { sha: "sha_put" } }), { status: 200 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  await syncMobileCommands(o, "video-upscaling", mockFetch);
+  let board = readStudio(p, "video-upscaling");
+  let item = board.items.find((i) => i.id === seedId)!;
+  assert.equal(item.stage, "idea");
+  assert.equal(item.needsQuestions, true);
+  assert.equal(item.note, "Vi esto caminando ayer pero aún no sé cuál es la tesis real.");
+  assert.match(renderIdeaBankMarkdown(board), /\[pide preguntas\]/);
+
+  // 3. Adding another voice note on PC accumulates cleanly onto existing context
+  await act({
+    action: "update-idea",
+    topic: "video-upscaling",
+    id: seedId,
+    appendNote: "Además grabé un clip corto de 10 segundos en la esquina.",
+  });
+  item = readStudio(p, "video-upscaling").items.find((i) => i.id === seedId)!;
+  assert.match(item.note, /Vi esto caminando ayer/);
+  assert.match(item.note, /Además grabé un clip corto de 10 segundos/);
+
+  // 4. Applying Showrunner Psychologist curation stores questions & clears needsQuestions
+  const curationDir = join(p.topics, "video-upscaling", "memory-seed", "ideas");
+  mkdirSync(curationDir, { recursive: true });
+  writeFileSync(
+    join(curationDir, "curaduria.json"),
+    JSON.stringify({
+      generatedAt: "2026-12-28",
+      summary: "Modo psicólogo: preguntas para destrabar enfoque",
+      updates: [
+        {
+          id: seedId,
+          title: "Semilla ambigua por aterrizar",
+          questions: [
+            "¿Qué emoción exacta sentiste al ver esa escena?",
+            "¿Qué te gustaría que el espectador se cuestione al terminar el video?",
+          ],
+        },
+      ],
+    }),
+  );
+  const res = await applyCuration(o, "video-upscaling", false);
+  assert.equal(res.updated, 1);
+
+  item = readStudio(p, "video-upscaling").items.find((i) => i.id === seedId)!;
+  assert.equal(item.needsQuestions, false);
+  assert.equal(item.questions?.length, 2);
+  assert.match(item.note, /Además grabé un clip corto/);
 });
