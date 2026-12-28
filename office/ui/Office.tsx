@@ -488,31 +488,34 @@ export function Office() {
               </button>
             )}
             {!view && (
-              <div className="skyline-bar" role="toolbar" aria-label="Vista exterior y estética">
-                <button
-                  type="button"
-                  aria-pressed={stage.outside}
-                  onClick={() => {
-                    playClick();
-                    setRetroFocus(false);
-                    setBoardFocus(false);
-                    setBoardDossierOpen(false);
-                    stage.setOutside(!stage.outside);
-                    setMoved(false);
-                    redraw();
-                  }}
-                >
-                  {stage.outside ? <Home size={15} strokeWidth={1.8} aria-hidden /> : <Building2 size={15} strokeWidth={1.8} aria-hidden />}
-                  {stage.outside ? "Entrar al estudio" : "Edificio y calle"}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => open({ at: "appearance", tab: stage.outside ? "building" : "team" })}
-                  title="Cambiar edificio exterior, personajes y tablero"
-                >
-                  <Palette size={15} strokeWidth={1.8} aria-hidden />
-                  Estética
-                </button>
+              <div className="skyline-zone">
+                <div className="skyline-bar" data-outside={stage.outside} role="toolbar" aria-label="Vista exterior y estética">
+                  <button
+                    type="button"
+                    aria-pressed={stage.outside}
+                    title={stage.outside ? "Entrar al estudio" : "Edificio y calle"}
+                    onClick={() => {
+                      playClick();
+                      setRetroFocus(false);
+                      setBoardFocus(false);
+                      setBoardDossierOpen(false);
+                      stage.setOutside(!stage.outside);
+                      setMoved(false);
+                      redraw();
+                    }}
+                  >
+                    {stage.outside ? <Home size={14} strokeWidth={1.85} aria-hidden /> : <Building2 size={14} strokeWidth={1.85} aria-hidden />}
+                    <span>{stage.outside ? "Entrar al estudio" : "Edificio y calle"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => open({ at: "appearance", tab: stage.outside ? "building" : "team" })}
+                    title="Cambiar edificio exterior, personajes y tablero"
+                  >
+                    <Palette size={14} strokeWidth={1.85} aria-hidden />
+                    <span>Estética</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>

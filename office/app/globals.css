@@ -5756,28 +5756,90 @@ img[data-known="false"] {
   font-size: 11px;
 }
 
-/* ---- Apariencia y estética + Vista exterior del edificio ---- */
+/* ---- Apariencia y estética + Vista exterior del edificio (minimizado en reposo, se despliega al acercar el mouse) ---- */
+
+.skyline-zone {
+  position: relative;
+  padding: 8px 8px 22px 28px;
+  margin: -8px -8px -22px -28px;
+}
 
 .skyline-bar {
   position: relative;
   display: flex;
-  gap: 6px;
-  padding: 4px;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
   border-radius: 99px;
+  background: color-mix(in srgb, var(--solid) 72%, transparent);
+  box-shadow: inset 0 0 0 0.5px var(--line);
+  opacity: 0.45;
+  transform: scale(0.88);
+  transform-origin: top right;
+  transition:
+    opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.24s ease,
+    box-shadow 0.24s ease,
+    gap 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    padding 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.skyline-bar[data-outside="true"] {
+  opacity: 0.72;
+}
+
+.skyline-zone:is(:hover, :focus-within) .skyline-bar {
+  gap: 5px;
+  padding: 4px;
   background: var(--solid);
   box-shadow: inset 0 0 0 0.5px var(--line), inset 0 1px 0 var(--rim), var(--shadow);
+  opacity: 1;
+  transform: scale(1);
 }
 
 .skyline-bar button {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 6px 13px 7px;
+  justify-content: center;
+  gap: 0;
+  padding: 6px;
   border-radius: 99px;
-  color: var(--ink);
-  font-size: 13.5px;
+  color: var(--soft);
+  font-size: 13px;
   font-weight: 560;
   line-height: 1.2;
+  white-space: nowrap;
+  transition:
+    padding 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    gap 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+.skyline-bar button svg {
+  flex: none;
+}
+
+.skyline-bar button span {
+  display: inline-block;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition:
+    max-width 0.26s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+}
+
+.skyline-zone:is(:hover, :focus-within) .skyline-bar button {
+  gap: 7px;
+  padding: 6px 13px 7px;
+  color: var(--ink);
+}
+
+.skyline-zone:is(:hover, :focus-within) .skyline-bar button span {
+  max-width: 150px;
+  opacity: 1;
 }
 
 .skyline-bar button:hover {
@@ -5786,6 +5848,10 @@ img[data-known="false"] {
 
 .skyline-bar button[aria-pressed="true"] {
   background: var(--ink);
+  color: var(--space);
+}
+
+.skyline-zone:is(:hover, :focus-within) .skyline-bar button[aria-pressed="true"] {
   color: var(--space);
 }
 
