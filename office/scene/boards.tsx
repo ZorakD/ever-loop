@@ -19,6 +19,7 @@ export interface BoardProps {
   font: string;
   night: number;
   still: boolean;
+  selectedId?: string | null;
 }
 
 const BLACK = "#15181d";
@@ -33,15 +34,15 @@ export function Board({ look, ...props }: BoardProps & { look: BoardId }) {
   );
 }
 
-function wordsOf({ session, topic, told, from, ended }: News, floor: string, timeZone: string) {
-  const last = told.at(-1);
+function wordsOf({ session, topic, told, from, ended }: News, floor: string, timeZone: string, selectedId?: string | null) {
+  const last = (selectedId ? told.find((t) => t.id === selectedId) : undefined) ?? told.at(-1);
   const today = ended === null || day(ended, timeZone) === day(Date.now(), timeZone);
   return {
     working: session !== null && ended === null,
     title: topic === null ? floor : nameOf(topic),
-    text: last?.text ?? (session === null ? "Sin sesión activa · Listo para crear" : ended === null ? "El equipo está arrancando..." : "Sesión finalizada"),
+    text: last?.text ?? (session === null ? "Sin jornada activa · Listo para crear" : ended === null ? "El equipo está arrancando..." : "Jornada finalizada"),
     began: session === null ? "" : clock(from, timeZone),
-    when: ended !== null ? (today ? clock(ended, timeZone) : day(ended, timeZone)) : last ? clock(last.at, timeZone) : "",
+    when: last ? (day(last.at, timeZone) === day(Date.now(), timeZone) ? clock(last.at, timeZone) : day(last.at, timeZone)) : ended !== null ? (today ? clock(ended, timeZone) : day(ended, timeZone)) : "",
     today,
   };
 }
@@ -133,9 +134,9 @@ function drawPictures(c: CanvasRenderingContext2D, image: HTMLImageElement, x: n
   }
 }
 
-function WallScreen({ news, floor, timeZone, font, night }: BoardProps) {
+function WallScreen({ news, floor, timeZone, font, night, selectedId }: BoardProps) {
   const image = useImage(news.session && news.picture ? pictureAt(news.session, news.picture) : null);
-  const words = wordsOf(news, floor, timeZone);
+  const words = wordsOf(news, floor, timeZone, selectedId);
   const { canvas, texture } = useMemo(() => {
     const canvas = document.createElement("canvas");
     canvas.width = 1280;
@@ -323,8 +324,8 @@ function drawCell(c: CanvasRenderingContext2D, atlas: FlapAtlas, i: number, was:
   c.fillRect(x + CELL.w - 3.5, y + HALF - 5.5, 2.5, 11);
 }
 
-function FlapBoard({ news, floor, timeZone, font, night, still }: BoardProps) {
-  const words = wordsOf(news, floor, timeZone);
+function FlapBoard({ news, floor, timeZone, font, night, still, selectedId }: BoardProps) {
+  const words = wordsOf(news, floor, timeZone, selectedId);
   const pages = flapsFor({ lit: words.working, when: words.today ? words.when : words.when.replace(/^\w+, /, ""), title: words.title, text: words.text });
   const all = pages.join("");
   const [turned, setTurned] = useState({ of: all, pages: 0 });

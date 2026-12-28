@@ -1509,6 +1509,7 @@ export interface RoomProps {
   /** By desk. */
   computers: ReadonlyMap<string, Computer>;
   boardLook: BoardId;
+  boardSelectedId?: string | null;
   news: News;
   floorId: string;
   floorTitle: string;
@@ -1521,7 +1522,7 @@ export interface RoomProps {
   onDesk(desk: string | null): void;
 }
 
-export const Room = memo(function Room({ world, busy, computers, boardLook, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+export const Room = memo(function Room({ world, busy, computers, boardLook, boardSelectedId, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -1550,7 +1551,7 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, news
         );
       })}
       {thing("door", <Door world={world} />)}
-      {thing("board", <Board look={boardLook} news={news} floor={floorTitle} timeZone={timeZone} font={font} night={night} still={world.still} />)}
+      {thing("board", <Board look={boardLook} selectedId={boardSelectedId} news={news} floor={floorTitle} timeZone={timeZone} font={font} night={night} still={world.still} />)}
       {thing("shelf", <Shelf />)}
       {thing("ideas", <PinBoard />)}
       {thing("safe", <Safe />)}

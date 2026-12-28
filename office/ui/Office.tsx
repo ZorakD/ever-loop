@@ -14,6 +14,7 @@ import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { personNameEs, stepTextEs, t } from "./es.ts";
+import { BoardHud } from "./BoardHud.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
@@ -97,6 +98,9 @@ export function Office() {
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
   const [retroFocus, setRetroFocus] = useState(false);
+  const [boardFocus, setBoardFocus] = useState(false);
+  const [boardMessageId, setBoardMessageId] = useState<string | null>(null);
+  const [boardDossierOpen, setBoardDossierOpen] = useState(false);
   const [home, setHome] = useState(0);
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
@@ -162,7 +166,7 @@ export function Office() {
 
   const { state } = stage;
   const back = useCallback(() => (playClick(), setViews((v) => v.slice(0, -1))), []);
-  const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setViews([view])), []);
+  const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setBoardFocus(false), setBoardDossierOpen(false), setViews([view])), []);
 
   // On a freshly formatted/cloned PC without local channels or GitHub token, open the GitHub permission & restore panel automatically once.
   useEffect(() => {
@@ -176,6 +180,8 @@ export function Office() {
   const toggle = useCallback((next: View) => {
     playClick();
     setRetroFocus(false);
+    setBoardFocus(false);
+    setBoardDossierOpen(false);
     setViews((prev) => {
       const first = prev[0];
       const same = first !== undefined && first.at === next.at && (next.at !== "person" || (first.at === "person" && first.name === next.name));
@@ -206,6 +212,9 @@ export function Office() {
   const switchChannel = (topicId: string) => {
     if (state?.topic?.name === topicId) return;
     setRetroFocus(false);
+    setBoardFocus(false);
+    setBoardDossierOpen(false);
+    setBoardMessageId(null);
     stage.previewTopic(topicId);
     redraw();
     void send({ action: "switch-topic", topic: topicId })
@@ -229,7 +238,22 @@ export function Office() {
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") return back();
+      if (e.key === "Escape") {
+        if (boardDossierOpen) {
+          playClick();
+          setBoardDossierOpen(false);
+          return;
+        }
+        if (views.length > 0) return back();
+        if (boardFocus || retroFocus) {
+          playClick();
+          setBoardFocus(false);
+          setRetroFocus(false);
+          setBoardMessageId(null);
+          setHome((n) => n + 1);
+        }
+        return;
+      }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("input, textarea, select, [contenteditable]")) return;
@@ -238,11 +262,11 @@ export function Office() {
       else if (e.key === "3") (e.preventDefault(), toggle({ at: "read" }));
       else if (e.key === "4") (e.preventDefault(), toggle({ at: "research" }));
       else if (e.key === "5") (e.preventDefault(), toggle({ at: "team" }));
-      else if (e.key === " ") (e.preventDefault(), setRetroFocus(false), setHome((n) => n + 1));
+      else if (e.key === " ") (e.preventDefault(), setRetroFocus(false), setBoardFocus(false), setBoardDossierOpen(false), setBoardMessageId(null), setHome((n) => n + 1));
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [back, toggle]);
+  }, [back, toggle, views.length, boardFocus, boardDossierOpen, retroFocus]);
 
   const view = views.at(-1) ?? null;
   const studioWide = view?.at === "idea-bank" || view?.at === "pipeline";
@@ -351,6 +375,8 @@ export function Office() {
     if (thing === "retro") {
       playClick();
       setViews([]);
+      setBoardFocus(false);
+      setBoardDossierOpen(false);
       if (retroFocus && !moved) {
         setRetroFocus(false);
       } else {
@@ -361,8 +387,21 @@ export function Office() {
     }
     if (thing === "door") open({ at: running ? "session" : "start" });
     else if (thing === "board") {
-      open({ at: "board" });
-      setHome((n) => n + 1);
+      playClick();
+      if (boardFocus) {
+        setBoardFocus(false);
+        setBoardDossierOpen(false);
+        setBoardMessageId(null);
+        setViews([]);
+        setHome((n) => n + 1);
+      } else {
+        setRetroFocus(false);
+        setViews([]);
+        setBoardMessageId(null);
+        setBoardDossierOpen(false);
+        setBoardFocus(true);
+        setHome((n) => n + 1);
+      }
     }
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
     else if (thing === "ideas") open({ at: "idea-bank" });
@@ -373,7 +412,8 @@ export function Office() {
   const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
   // The camera goes to a person who was chosen, and stays there while their computer is open.
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
-  const facing = view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard);
+  const atBoard = boardFocus && !view && !stage.outside;
+  const facing = atBoard || view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard);
 
   return (
     <>
@@ -394,6 +434,8 @@ export function Office() {
               timeZone={state.timeZone}
               chosen={visited}
               facing={facing}
+              atBoard={atBoard}
+              boardSelectedId={boardMessageId}
               atRetro={retroFocus && !view}
               still={still}
               things={things}
@@ -407,6 +449,7 @@ export function Office() {
                 redraw();
               }}
               onThing={onThing}
+              onInspectBoard={() => (playClick(), setBoardDossierOpen(true))}
               onComputer={(name) => open({ at: "screen", name })}
               onMessage={(id) => open({ at: "message", id })}
               onChange={redraw}
@@ -425,18 +468,22 @@ export function Office() {
             </button>
           )}
           <div className="top-tools">
-            {(moved || retroFocus) && !widePanel && !screenOrPrePanel && (
+            {(moved || retroFocus || boardFocus) && !widePanel && !screenOrPrePanel && (
               <button
                 type="button"
                 className="whole"
-                title="Atajo: barra espaciadora"
+                title="Atajo: barra espaciadora (o clic de nuevo en el tablero)"
                 onClick={() => {
+                  playClick();
                   setRetroFocus(false);
+                  setBoardFocus(false);
+                  setBoardDossierOpen(false);
+                  setBoardMessageId(null);
                   setHome((n) => n + 1);
                 }}
               >
                 <Scan size={16} strokeWidth={1.8} aria-hidden />
-                {stage.outside ? "Centrar edificio" : "Mostrar toda la oficina"}
+                {stage.outside ? "Centrar edificio" : boardFocus ? "Alejar del tablero" : "Mostrar toda la oficina"}
               </button>
             )}
             {!view && (
@@ -447,6 +494,8 @@ export function Office() {
                   onClick={() => {
                     playClick();
                     setRetroFocus(false);
+                    setBoardFocus(false);
+                    setBoardDossierOpen(false);
                     stage.setOutside(!stage.outside);
                     setMoved(false);
                     redraw();
@@ -539,25 +588,58 @@ export function Office() {
             <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => toggle({ at: "costs" })} />
           </aside>
 
-          <section className="console" data-live={running || stage.replay !== null} ref={measure} aria-label="Hablar con el equipo">
-            <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
-            {stage.replay ? (
-              <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
-            ) : running ? (
-              <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
-            ) : (
-              <div className="starts">
-                <button type="button" className="primary" onClick={() => open({ at: "start" })}>
-                  {t(MENUS.start)}
-                </button>
-                {state.canContinue && (
-                  <button type="button" onClick={() => open({ at: "continue" })}>
-                    {t(PLACES.continue.label)}
+          {atBoard ? (
+            <BoardHud
+              stage={stage}
+              topic={state.topic?.name}
+              running={running}
+              timeZone={state.timeZone}
+              boardLook={boardLook}
+              selectedId={boardMessageId}
+              dossierOpen={boardDossierOpen}
+              onDossierOpen={setBoardDossierOpen}
+              onSelectId={setBoardMessageId}
+              onBoardLook={setBoardLook}
+              onZoomOut={() => {
+                playClick();
+                setBoardDossierOpen(false);
+                setBoardFocus(false);
+                setBoardMessageId(null);
+                setHome((n) => n + 1);
+              }}
+              onReplyInComposer={() => {
+                playClick();
+                setBoardDossierOpen(false);
+                setBoardFocus(false);
+                setTimeout(() => composer.current?.focus(), 40);
+              }}
+              onStartWithNote={(targetTopic, initialNote) => open({ at: "start-on", topic: targetTopic, initialNote })}
+              onOpenPipeline={() => open({ at: "pipeline" })}
+              onOpenIdeaBank={() => open({ at: "idea-bank" })}
+              onStartSession={() => open({ at: "start" })}
+              measureRef={measure}
+            />
+          ) : (
+            <section className="console" data-live={running || stage.replay !== null} ref={measure} aria-label="Hablar con el equipo">
+              <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
+              {stage.replay ? (
+                <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
+              ) : running ? (
+                <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
+              ) : (
+                <div className="starts">
+                  <button type="button" className="primary" onClick={() => open({ at: "start" })}>
+                    {t(MENUS.start)}
                   </button>
-                )}
-              </div>
-            )}
-          </section>
+                  {state.canContinue && (
+                    <button type="button" onClick={() => open({ at: "continue" })}>
+                      {t(PLACES.continue.label)}
+                    </button>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
 
           {(notice || offline || state.problem) && (
             <div className="notice" data-wrong={notice?.wrong ?? true} role="status">

@@ -43,6 +43,8 @@ export interface SceneProps {
   timeZone: string;
   chosen: string | null;
   facing: boolean;
+  atBoard?: boolean;
+  boardSelectedId?: string | null;
   atRetro?: boolean;
   still: boolean;
   things: Record<Thing, string>;
@@ -51,6 +53,7 @@ export interface SceneProps {
   onChoose(name: string): void;
   onFloor(floorId: string): void;
   onThing(thing: Thing): void;
+  onInspectBoard?(): void;
   onComputer(name: string): void;
   onMessage(id: string): void;
   onChange(): void;
@@ -142,6 +145,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
             world={world}
             busy={busySet}
             boardLook={props.boardLook}
+            boardSelectedId={props.boardSelectedId}
             news={stage.news}
             floorId={props.floorId}
             floorTitle={props.floorTitle}
@@ -226,10 +230,17 @@ export const Scene = memo(function Scene(props: SceneProps) {
             </div>
           );
         })}
+        {inside && props.atBoard && stage.news.told.length > 0 && (
+          <div key="board-inspect" ref={label("board-inspect")} className="label" data-front>
+            <button type="button" className="board-inspect-pill" onClick={() => props.onInspectBoard?.()}>
+              <i>✦</i> Ver caminos y detalle →
+            </button>
+          </div>
+        )}
         {inside && thing && (
           <div key={thing} ref={label(`thing ${thing}`)} className="label" data-front>
             <span className="tag" data-thing>
-              <i>✦</i> {thing === "ori" ? world.ori.labelEs : things[thing]}
+              <i>✦</i> {thing === "ori" ? world.ori.labelEs : thing === "board" && props.atBoard ? "Alejar del tablero" : things[thing]}
             </span>
           </div>
         )}
@@ -349,6 +360,8 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
         at.set(d.x, 1.3, d.z);
       } else if (name === "thing ori") {
         at.set(world.ori.x, world.ori.y + 0.48, world.ori.z);
+      } else if (name === "board-inspect") {
+        at.set(WALL, 0.78, ROOM.back + 0.14);
       } else if (name.startsWith("thing ")) at.set(...THING_AT[name.slice(6) as Thing]);
       else continue;
       at.project(camera);
@@ -409,8 +422,8 @@ function wholeOf(stage: Stage, design: DesignId, width: number, height: number):
   };
 }
 
-const AT_BOARD = { middle: new Vector3(WALL, 1.48, ROOM.back), from: new Vector3().setFromSphericalCoords(1, 1.28, 0.28) };
-const AROUND_BOARD = { wide: 4.3, high: 2.8 };
+const AT_BOARD = { middle: new Vector3(WALL, 1.4, ROOM.back + 0.08), from: new Vector3().setFromSphericalCoords(1, 1.44, 0.0) };
+const AROUND_BOARD = { wide: 3.55, high: 2.02 };
 const AT_RETRO = { middle: new Vector3(6.65, 0.72, 2.35), from: new Vector3().setFromSphericalCoords(1, 1.16, -0.72) };
 const AROUND_RETRO = { wide: 3.1, high: 2.05 };
 
@@ -507,6 +520,8 @@ function Rig({
     const delta = Math.min(rawDelta, 0.05);
     const c = controls.current;
     if (!c) return;
+    c.maxPolarAngle = facing && !stage.outside ? 1.5 : goal.current ? Math.max(1.35, c.getPolarAngle() + 0.02) : 1.35;
+    c.minDistance = facing && !stage.outside ? 4.5 : 6;
     if (level.current !== stage.level) {
       const by = (level.current - stage.level) * LEVEL;
       level.current = stage.level;
@@ -528,7 +543,7 @@ function Rig({
       const whole = wholeOf(stage, design, size.width, size.height);
       const all =
         facing && !stage.outside
-          ? { middle: AT_BOARD.middle, distance: Math.max((AROUND_BOARD.wide * perMeter) / freeW, (AROUND_BOARD.high * perMeter) / freeH, 8) }
+          ? { middle: AT_BOARD.middle, distance: Math.max((AROUND_BOARD.wide * perMeter) / freeW, (AROUND_BOARD.high * perMeter) / freeH, 6.2) }
           : atRetro && !stage.outside
             ? { middle: AT_RETRO.middle, distance: Math.max((AROUND_RETRO.wide * perMeter) / freeW, (AROUND_RETRO.high * perMeter) / freeH, 9.2) }
             : fit(whole, freeW, freeH, size.height, camera.fov);
