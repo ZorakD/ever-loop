@@ -9,7 +9,7 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 import { scheduleGCalPush } from "./gcal.ts";
-import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, StudioBoard, StudioItem } from "./types.ts";
+import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestTier, StudioBoard, StudioItem } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
 /**
@@ -815,6 +815,7 @@ export async function syncMobileCommands(o: Office, defaultTopic: string, fetche
         ...(typeof cmd.nextStep === "string" ? { nextStep: cmd.nextStep.trim().slice(0, 400) } : {}),
         ...(typeof cmd.discardReason === "string" ? { discardReason: cmd.discardReason.trim().slice(0, 400) } : {}),
         updatedAt: today,
+        touchedAt: Date.now(),
       };
       boardDirty = true;
       updatedIdeas++;
@@ -889,69 +890,298 @@ const QUEST_HINT_BY_STAGE: Record<ContentStage, string> = {
   published: "Publicada",
 };
 
-/** Calcula en <1ms la Misión Activa ("Quest Tracker") del estudio para guiar el HUD. */
-export function computeActiveQuest(paths: Paths, topic: string): { channels: Array<{ id: string; label: string; title?: string }>; quest: ActiveQuest | null } | null {
+function cleanNoteText(raw: string | undefined): string {
+  const s = (raw ?? "").trim();
+  return /^capturada desde el celular$/i.test(s) ? "" : s;
+}
+
+function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string): QuestLogEntry {
+  const tierLabel = tier === "main" ? "Principal" : tier === "secondary" ? "Secundaria" : "Terciaria";
+  const cleanNote = cleanNoteText(item.note);
+  const hasQuestions = Boolean(item.questions && item.questions.length > 0);
+  const hasContext = cleanNote.length >= 40 && !hasQuestions;
+
+  let overdueLabel: string | undefined;
+  for (const key of ["script", "shoot", "edit", "publish"] as const) {
+    if (key === "shoot" && item.status === "filmed") continue;
+    const d = item.dates[key];
+    if (d && d <= today) {
+      overdueLabel = d === today ? `${MILESTONE_ES[key]} hoy` : `${MILESTONE_ES[key]} pendiente (${d})`;
+      break;
+    }
+  }
+
+  if (item.stage === "idea") {
+    if (hasQuestions) {
+      return {
+        id: `q-${item.id}`,
+        tier,
+        tierLabel,
+        title: item.title,
+        objective: `Paso 1/5 · Responde ${item.questions!.length} pregunta${item.questions!.length === 1 ? "" : "s"} del Showrunner`,
+        stepNum: 1,
+        totalSteps: 5,
+        guide: "El Showrunner te dejó preguntas concretas para destrabar el enfoque. Respóndelas por voz (gratis) y luego lanza los 3 caminos.",
+        cta: "🎙️ Responder por voz",
+        costTag: "Gratis · $0",
+        action: "context",
+        ideaId: item.id,
+        stage: item.stage,
+        status: item.status,
+        hasContext,
+        hasQuestions: true,
+        overdueLabel,
+      };
+    }
+    if (!hasContext) {
+      return {
+        id: `q-${item.id}`,
+        tier,
+        tierLabel,
+        title: item.title,
+        objective: "Paso 1/5 · Cuéntale contexto rápido por voz",
+        stepNum: 1,
+        totalSteps: 5,
+        guide: "Háblale 30 segundos por voz contando qué pasó realmente para que el equipo no invente hechos (o pide preguntas en Modo psicólogo si aún dudas).",
+        cta: "🎙️ Dar contexto",
+        costTag: "Gratis · $0",
+        action: "context",
+        ideaId: item.id,
+        stage: item.stage,
+        status: item.status,
+        hasContext: false,
+        hasQuestions: false,
+        overdueLabel,
+      };
+    }
+    return {
+      id: `q-${item.id}`,
+      tier,
+      tierLabel,
+      title: item.title,
+      objective: "Paso 2/5 · Pedir los 3 caminos (Fase 1)",
+      stepNum: 2,
+      totalSteps: 5,
+      guide: "Ya tiene tu contexto real guardado. Lanza la Fase 1 para que el equipo investigue y te proponga 3 caminos narrativos con ganchos en el Tablero.",
+      cta: "▶ Pedir 3 caminos",
+      costTag: "~$0.30–$0.80",
+      action: "launch-phase",
+      ideaId: item.id,
+      stage: item.stage,
+      status: item.status,
+      hasContext: true,
+      hasQuestions: false,
+      overdueLabel,
+    };
+  }
+
+  if (item.stage === "premise") {
+    return {
+      id: `q-${item.id}`,
+      tier,
+      tierLabel,
+      title: item.title,
+      objective: "Paso 3/5 · Elegir camino y escribir Guion",
+      stepNum: 3,
+      totalSteps: 5,
+      guide: "Acércate al Tablero del estudio (o Guiones y archivos) para leer los 3 caminos entregados, elige tu favorito y lanza la Fase 2 (Guion + 3 ganchos + ideas de portada).",
+      cta: "▶ Pasar a Guion",
+      costTag: "~$0.35–$0.80",
+      action: "launch-phase",
+      ideaId: item.id,
+      stage: item.stage,
+      status: item.status,
+      hasContext: true,
+      overdueLabel,
+    };
+  }
+
+  if (item.stage === "script") {
+    return {
+      id: `q-${item.id}`,
+      tier,
+      tierLabel,
+      title: item.title,
+      objective: "Paso 4/5 · Revisar guion y armar Escaleta A/V",
+      stepNum: 4,
+      totalSteps: 5,
+      guide: "Revisa el borrador en Guiones y archivos. Cuando te guste cómo suena, genera la Fase 3 (Escaleta técnica A/V a 2 columnas + lista de B-roll para grabar).",
+      cta: "🎬 Armar Escaleta A/V",
+      costTag: "~$0.20–$0.45",
+      action: "launch-phase",
+      ideaId: item.id,
+      stage: item.stage,
+      status: item.status,
+      hasContext: true,
+      overdueLabel,
+    };
+  }
+
+  if (item.stage === "rundown" && item.status !== "filmed") {
+    return {
+      id: `q-${item.id}`,
+      tier,
+      tierLabel,
+      title: item.title,
+      objective: "Paso 4/5 · Tu turno: grabar video y foto de portada",
+      stepNum: 4,
+      totalSteps: 5,
+      guide: "Tu escaleta ya está lista. Graba el video (¡y recuerda tomar la foto fija para el Thumbnail!) y márcala aquí como Grabada.",
+      cta: "🎥 Marcar como Grabada",
+      costTag: "Gratis · $0",
+      action: "mark-filmed",
+      ideaId: item.id,
+      stage: item.stage,
+      status: item.status,
+      hasContext: true,
+      overdueLabel,
+    };
+  }
+
+  return {
+    id: `q-${item.id}`,
+    tier,
+    tierLabel,
+    title: item.title,
+    objective: "Paso 5/5 · Kit de publicación + Portada",
+    stepNum: 5,
+    totalSteps: 5,
+    guide: "Pide en 1 clic tu Kit de publicación copiable (3 recomendaciones de Thumbnail/Portada, títulos, capítulos desde 00:00, descripción y textos por red).",
+    cta: "✨ Generar Kit + Portada",
+    costTag: "~$0.15–$0.35",
+    action: "launch-phase",
+    ideaId: item.id,
+    stage: item.stage,
+    status: item.status,
+    hasContext: true,
+    overdueLabel,
+  };
+}
+
+/** Calcula en <1ms el Rastreador de Misiones estilo Path of Exile (Principal, Secundarias, Terciarias) ordenado por trayecto real. */
+export function computeActiveQuest(
+  paths: Paths,
+  topic: string,
+): {
+  channels: Array<{ id: string; label: string; title?: string }>;
+  quest: ActiveQuest | null;
+  quests: QuestLogEntry[];
+  questStats: { seeds: number; rawSeeds: number; inFocus: number; filmed: number };
+} | null {
   if (!isSharedContentTopic(paths, topic)) return null;
   const board = readStudio(paths, topic);
   const channels = board.availableChannels ?? [];
   const scoped = board.items.filter((i) => i.status !== "discarded" && i.status !== "published" && (!i.channels?.length || i.channels.includes(topic)));
   const today = new Date().toISOString().slice(0, 10);
 
-  // 1. ¿Alguna fecha de hoy o vencida?
-  for (const item of scoped) {
-    for (const key of ["script", "shoot", "edit", "publish"] as const) {
-      if (key === "shoot" && item.status === "filmed") continue;
-      const d = item.dates[key];
-      if (d && d <= today) {
-        return {
-          channels,
-          quest: {
-            kind: "overdue",
-            kicker: d === today ? `Hito para hoy · ${MILESTONE_ES[key]}` : `Fecha pendiente · ${MILESTONE_ES[key]}`,
-            title: item.title,
-            hint: `${MILESTONE_ES[key]} (${d}) · ${STAGE_LABEL[item.stage]}`,
-            cta: "Abrir agenda",
-            target: "pipeline",
-          },
-        };
-      }
+  const byTrajectory = (list: StudioItem[]): StudioItem[] =>
+    list
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => (b.item.touchedAt ?? 0) - (a.item.touchedAt ?? 0) || a.idx - b.idx)
+      .map((x) => x.item);
+
+  const inFocusList = byTrajectory(scoped.filter((i) => i.status === "pipeline"));
+  const filmedList = byTrajectory(scoped.filter((i) => i.status === "filmed"));
+  const seeds = byTrajectory(scoped.filter((i) => i.status === "seed"));
+  const rawSeeds = seeds.filter((s) => cleanNoteText(s.note).length < 45 || Boolean(s.questions?.length) || Boolean(s.needsQuestions));
+
+  const quests: QuestLogEntry[] = [];
+  const activePool = [...inFocusList, ...filmedList];
+
+  if (activePool.length > 0) {
+    // Sort combined active pool by touchedAt if someone explicitly touched a filmed item most recently, else keep pipeline #1 on top.
+    const orderedActive = activePool
+      .map((item, idx) => ({ item, idx }))
+      .sort((a, b) => {
+        const ta = a.item.touchedAt ?? 0;
+        const tb = b.item.touchedAt ?? 0;
+        if (ta !== tb) return tb - ta;
+        return a.idx - b.idx;
+      })
+      .map((x) => x.item);
+
+    const mainItem = orderedActive[0]!;
+    quests.push(buildPieceQuestEntry(mainItem, "main", today));
+
+    for (const sec of orderedActive.slice(1, 5)) {
+      quests.push(buildPieceQuestEntry(sec, "secondary", today));
     }
+  } else if (seeds.length > 0) {
+    quests.push({
+      id: "q-pick-main",
+      tier: "main",
+      tierLabel: "Principal",
+      title: "Elige tu Misión Principal en el Muro de Post-its",
+      objective: `Tienes ${seeds.length} semilla${seeds.length === 1 ? "" : "s"} esperando en el corcho`,
+      stepNum: 0,
+      totalSteps: 5,
+      guide: "Acércate al Muro de Post-its de la pared izquierda y arrastra la idea que más te entusiasme hoy a la columna «En foco» para empezar paso a paso.",
+      cta: "📌 Abrir Muro de Post-its",
+      costTag: "Gratis · $0",
+      action: "open-postits",
+    });
   }
 
-  // 2. ¿Alguna pieza activa en foco (pipeline / grabada)?
-  const focus = scoped.find((i) => i.status === "pipeline" || i.status === "filmed");
-  if (focus) {
-    return {
-      channels,
-      quest: {
-        kind: "focus",
-        kicker: `Misión en foco · ${STAGE_LABEL[focus.stage]}`,
-        title: focus.title,
-        hint: focus.nextStep || QUEST_HINT_BY_STAGE[focus.stage],
-        cta: "Continuar misión",
-        target: "idea-bank",
-        ideaId: focus.id,
-      },
+  // Misiones terciarias opcionales (estilo PoE)
+  if (rawSeeds.length > 0) {
+    quests.push({
+      id: "q-tertiary-seeds",
+      tier: "tertiary",
+      tierLabel: "Terciaria",
+      title: `Nutrir semillas del corcho (${rawSeeds.length})`,
+      objective: "Dales contexto por voz o pide preguntas al Showrunner",
+      stepNum: 0,
+      totalSteps: 0,
+      guide: "En cualquier rato libre, entra al Muro de Post-its (o desde tu celular) para contar contexto por voz o correr el Modo psicólogo sobre tus semillas crudas.",
+      cta: "📌 Ir al Muro de Post-its",
+      costTag: "Gratis · $0",
+      action: "open-postits",
+    });
+  }
+
+  const unscheduledActive = activePool.filter((i) => !i.dates.script && !i.dates.shoot && !i.dates.edit && !i.dates.publish);
+  if (unscheduledActive.length > 0) {
+    quests.push({
+      id: "q-tertiary-dates",
+      tier: "tertiary",
+      tierLabel: "Terciaria",
+      title: "Programar fechas de grabación / publicación",
+      objective: `${unscheduledActive.length} pieza${unscheduledActive.length === 1 ? "" : "s"} activa${unscheduledActive.length === 1 ? "" : "s"} sin fecha en calendario`,
+      stepNum: 0,
+      totalSteps: 0,
+      guide: "Ponle fechas tentativas a tu misión activa para que se sincronicen con Google Calendar y los recordatorios 5pm/7am de tu Pixel.",
+      cta: "📅 Abrir Agenda",
+      costTag: "Gratis · $0",
+      action: "open-pipeline",
+    });
+  }
+
+  // Legacy single `quest` summary kept in sync with quests[0]
+  let quest: ActiveQuest | null = null;
+  const first = quests[0];
+  if (first) {
+    quest = {
+      kind: first.overdueLabel ? "overdue" : first.ideaId ? "focus" : "seed",
+      kicker: `${first.tierLabel} · ${first.overdueLabel ?? (first.stage ? STAGE_LABEL[first.stage] : "Estudio")}`,
+      title: first.title,
+      hint: first.objective,
+      cta: first.cta,
+      target: first.action === "open-pipeline" ? "pipeline" : "idea-bank",
+      ...(first.ideaId ? { ideaId: first.ideaId } : {}),
     };
   }
 
-  // 3. Semillas esperando ser elegidas
-  const seeds = scoped.filter((i) => i.status === "seed");
-  if (seeds.length > 0) {
-    return {
-      channels,
-      quest: {
-        kind: "seed",
-        kicker: `Banco listo · ${seeds.length} semilla${seeds.length === 1 ? "" : "s"}`,
-        title: seeds[0]!.title,
-        hint: "Escoge una semilla para aterrizarla y arrancar 3 caminos",
-        cta: "Elegir semilla",
-        target: "idea-bank",
-      },
-    };
-  }
-
-  return { channels, quest: null };
+  return {
+    channels,
+    quest,
+    quests,
+    questStats: {
+      seeds: seeds.length,
+      rawSeeds: rawSeeds.length,
+      inFocus: inFocusList.length,
+      filmed: filmedList.length,
+    },
+  };
 }
 
 // ---------------------------------------------------------------------------

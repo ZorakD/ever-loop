@@ -102,7 +102,7 @@ type BankFilter = "all" | ContentStatus;
 type ChannelFilter = "all" | "unassigned" | string;
 
 export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
-  const { state, act, go, busy } = useOffice();
+  const { state, act, go, busy, zoomPostIts } = useOffice();
   const topic = state.topic?.name ?? "oiga-esto";
   const board = useLoaded(() => readList("studio", { topic }), `studio ${topic}`);
   const [filter, setFilter] = useState<BankFilter>("all");
@@ -261,6 +261,11 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
                     </button>
                   )}
                 </div>
+                {zoomPostIts && (
+                  <button type="button" onClick={zoomPostIts} title="Acercar la cámara al Muro 3D de Post-its arrastrables">
+                    📌 Muro Post-its
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => askPsychologistBatch(flaggedForQuestions)}
@@ -589,7 +594,7 @@ function IdeaDetail({
 
   const activeQuestions = hasAgentQuestions ? item.questions! : VOICE_CONTEXT_GUIDES;
 
-  const patch = async (data: Partial<StudioItem> & { appendNote?: string }) => {
+  const patch = async (data: Partial<StudioItem> & { appendNote?: string; touch?: boolean; promoteFirst?: boolean }) => {
     if (await act({ action: "update-idea", topic, id: item.id, ...data }, "stay")) onChanged();
   };
 
@@ -751,9 +756,19 @@ function IdeaDetail({
               </button>
             )}
             {item.status === "seed" && (
-              <button type="button" disabled={busy} onClick={() => void patch({ status: "pipeline" })}>
-                Pasar a En foco (Pipeline)
+              <button type="button" disabled={busy} onClick={() => void patch({ status: "pipeline", promoteFirst: true })}>
+                ★ Poner en foco (Misión #1)
               </button>
+            )}
+            {(item.status === "pipeline" || item.status === "filmed") && (
+              <>
+                <button type="button" disabled={busy} onClick={() => void patch({ promoteFirst: true })} title="Sube esta pieza al puesto #1 de tu Rastreador de Misiones">
+                  ★ Poner de primera
+                </button>
+                <button type="button" disabled={busy} onClick={() => void patch({ status: "seed" })} title="Saca esta pieza de En foco y guárdala tranquila en Semillas">
+                  Posponer a Semillas
+                </button>
+              </>
             )}
             <button type="button" disabled={busy} onClick={() => setEditing(true)}>
               Editar
@@ -923,62 +938,64 @@ function IdeaDetail({
         </form>
       )}
 
-      {/* Checklist consciente de los 7 Pilares de Storytelling */}
+      {/* Opciones avanzadas plegadas para mantener la ficha minimalista y sin abrumar */}
       {!deleting && !discarding && (
-        <div className="studio-card pillars-card">
-          <div className="pillars-head">
-            <h4>Checklist consciente: 7 Pilares</h4>
-            <small>
-              {includedCount} incluidos · {skippedCount} omitidos a propósito · {7 - includedCount - skippedCount} pendientes
-            </small>
-          </div>
-          <p className="pillars-tip">Haz clic en cada pilar para alternar: <b>Incluido</b> → <b>Omitido a propósito</b> (por tiempo o temática) → <b>Pendiente</b>.</p>
-          <div className="pillars-grid">
-            {PILLARS.map((p) => {
-              const st: PillarState = item.pillars?.[p.id] ?? "pending";
-              return (
-                <button type="button" key={p.id} className="pillar-row" data-state={st} disabled={busy} onClick={() => cyclePillar(p.id)}>
-                  <span className="pillar-dot" aria-hidden>
-                    {st === "yes" ? "✓" : st === "skip" ? "—" : "·"}
-                  </span>
-                  <span className="pillar-text">
-                    <b>{p.name}</b>
-                    <small>{p.hint}</small>
-                  </span>
-                  <em className="pillar-status">{PILLAR_LABEL[st]}</em>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
+        <details className="studio-advanced" open={Boolean(dates.script || dates.shoot || dates.edit || dates.publish || includedCount > 0)}>
+          <summary>Opciones avanzadas de la pieza (Fechas en calendario y checklist de 7 Pilares)</summary>
+          <div className="studio-advanced-body">
+            <div className="studio-card pillars-card">
+              <div className="pillars-head">
+                <h4>Checklist consciente: 7 Pilares</h4>
+                <small>
+                  {includedCount} incluidos · {skippedCount} omitidos a propósito · {7 - includedCount - skippedCount} pendientes
+                </small>
+              </div>
+              <p className="pillars-tip">Haz clic en cada pilar para alternar: <b>Incluido</b> → <b>Omitido a propósito</b> (por tiempo o temática) → <b>Pendiente</b>.</p>
+              <div className="pillars-grid">
+                {PILLARS.map((p) => {
+                  const st: PillarState = item.pillars?.[p.id] ?? "pending";
+                  return (
+                    <button type="button" key={p.id} className="pillar-row" data-state={st} disabled={busy} onClick={() => cyclePillar(p.id)}>
+                      <span className="pillar-dot" aria-hidden>
+                        {st === "yes" ? "✓" : st === "skip" ? "—" : "·"}
+                      </span>
+                      <span className="pillar-text">
+                        <b>{p.name}</b>
+                        <small>{p.hint}</small>
+                      </span>
+                      <em className="pillar-status">{PILLAR_LABEL[st]}</em>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-      {/* 4 fechas objetivo directo desde la ficha (la etapa ya se cambia arriba en el mapa de 6 pasos) */}
-      {!deleting && !discarding && (
-        <div className="studio-card detail-schedule">
-          <h4>Fechas objetivo (se sincronizan con tu calendario)</h4>
-          <form
-            className="form"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void patch({ dates, status: item.status === "seed" ? "pipeline" : item.status });
-            }}
-          >
-            <div className="dates-grid">
-              {MILESTONES.map((m) => (
-                <label key={m.key} className="date-input" data-kind={m.color}>
-                  <span>{m.label}</span>
-                  <input type="date" value={dates[m.key] ?? ""} onChange={(e) => setDates((prev) => ({ ...prev, [m.key]: e.target.value }))} />
-                </label>
-              ))}
+            <div className="studio-card detail-schedule">
+              <h4>Fechas objetivo (se sincronizan con Google Calendar y tu celular)</h4>
+              <form
+                className="form"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void patch({ dates, status: item.status === "seed" ? "pipeline" : item.status });
+                }}
+              >
+                <div className="dates-grid">
+                  {MILESTONES.map((m) => (
+                    <label key={m.key} className="date-input" data-kind={m.color}>
+                      <span>{m.label}</span>
+                      <input type="date" value={dates[m.key] ?? ""} onChange={(e) => setDates((prev) => ({ ...prev, [m.key]: e.target.value }))} />
+                    </label>
+                  ))}
+                </div>
+                <div className="buttons">
+                  <button type="submit" className="primary" disabled={busy}>
+                    {busy ? "Guardando" : "Guardar fechas"}
+                  </button>
+                </div>
+              </form>
             </div>
-            <div className="buttons">
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? "Guardando" : "Guardar fechas"}
-              </button>
-            </div>
-          </form>
-        </div>
+          </div>
+        </details>
       )}
     </div>
   );

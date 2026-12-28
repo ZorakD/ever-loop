@@ -44,6 +44,7 @@ export interface SceneProps {
   chosen: string | null;
   facing: boolean;
   atBoard?: boolean;
+  atIdeas?: boolean;
   boardDossierOpen?: boolean;
   boardSelectedId?: string | null;
   atRetro?: boolean;
@@ -249,7 +250,14 @@ export const Scene = memo(function Scene(props: SceneProps) {
         {inside && thing && (
           <div key={thing} ref={label(`thing ${thing}`)} className="label" data-front>
             <span className="tag" data-thing>
-              <i>✦</i> {thing === "ori" ? world.ori.labelEs : thing === "board" && props.atBoard ? "Alejar del tablero" : things[thing]}
+              <i>✦</i>{" "}
+              {thing === "ori"
+                ? world.ori.labelEs
+                : thing === "board" && props.atBoard
+                  ? "Alejar del tablero"
+                  : thing === "ideas" && props.atIdeas
+                    ? "Alejar del muro de post-its"
+                    : things[thing]}
             </span>
           </div>
         )}
@@ -444,6 +452,8 @@ function wholeOf(stage: Stage, design: DesignId, width: number, height: number):
 
 const AT_BOARD = { middle: new Vector3(WALL, 1.4, ROOM.back + 0.08), from: new Vector3().setFromSphericalCoords(1, 1.44, 0.0) };
 const AROUND_BOARD = { wide: 3.55, high: 2.02 };
+const AT_IDEAS = { middle: new Vector3(ROOM.left + 0.06, 1.51, -4.55), from: new Vector3().setFromSphericalCoords(1, 1.48, Math.PI / 2) };
+const AROUND_IDEAS = { wide: 2.05, high: 1.48 };
 const AT_RETRO = { middle: new Vector3(6.65, 0.72, 2.35), from: new Vector3().setFromSphericalCoords(1, 1.16, -0.72) };
 const AROUND_RETRO = { wide: 3.1, high: 2.05 };
 
@@ -453,12 +463,13 @@ function Rig({
   insets,
   chosen,
   facing,
+  atIdeas,
   atRetro,
   still,
   home,
   onMoved,
   dragging,
-}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atRetro" | "still" | "home" | "onMoved"> & { dragging: RefObject<boolean> }) {
+}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atIdeas" | "atRetro" | "still" | "home" | "onMoved"> & { dragging: RefObject<boolean> }) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
@@ -533,15 +544,16 @@ function Rig({
   useEffect(() => {
     goal.current = { name: chosen };
     onMoved(false);
-  }, [chosen, facing, atRetro, home, outside, design, onMoved]);
+  }, [chosen, facing, atIdeas, atRetro, home, outside, design, onMoved]);
   useEffect(() => void (goal.current ??= first.current ? { name: null } : null), [size.width, size.height]);
 
   useFrame((_, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const c = controls.current;
     if (!c) return;
-    c.maxPolarAngle = facing && !stage.outside ? 1.5 : goal.current ? Math.max(1.35, c.getPolarAngle() + 0.02) : 1.35;
-    c.minDistance = facing && !stage.outside ? 4.5 : 6;
+    const closeup = (facing || Boolean(atIdeas)) && !stage.outside;
+    c.maxPolarAngle = closeup ? 1.52 : goal.current ? Math.max(1.35, c.getPolarAngle() + 0.02) : 1.35;
+    c.minDistance = atIdeas && !stage.outside ? 2.6 : facing && !stage.outside ? 4.5 : 6;
     if (level.current !== stage.level) {
       const by = (level.current - stage.level) * LEVEL;
       level.current = stage.level;
@@ -562,15 +574,17 @@ function Rig({
       const perMeter = size.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
       const whole = wholeOf(stage, design, size.width, size.height);
       const all =
-        facing && !stage.outside
-          ? { middle: AT_BOARD.middle, distance: Math.max((AROUND_BOARD.wide * perMeter) / freeW, (AROUND_BOARD.high * perMeter) / freeH, 6.2) }
-          : atRetro && !stage.outside
-            ? { middle: AT_RETRO.middle, distance: Math.max((AROUND_RETRO.wide * perMeter) / freeW, (AROUND_RETRO.high * perMeter) / freeH, 9.2) }
-            : fit(whole, freeW, freeH, size.height, camera.fov);
+        atIdeas && !stage.outside
+          ? { middle: AT_IDEAS.middle, distance: Math.max((AROUND_IDEAS.wide * perMeter) / freeW, (AROUND_IDEAS.high * perMeter) / freeH, 3.8) }
+          : facing && !stage.outside
+            ? { middle: AT_BOARD.middle, distance: Math.max((AROUND_BOARD.wide * perMeter) / freeW, (AROUND_BOARD.high * perMeter) / freeH, 6.2) }
+            : atRetro && !stage.outside
+              ? { middle: AT_RETRO.middle, distance: Math.max((AROUND_RETRO.wide * perMeter) / freeW, (AROUND_RETRO.high * perMeter) / freeH, 9.2) }
+              : fit(whole, freeW, freeH, size.height, camera.fov);
       const target = a ? new Vector3(a.x, 0.8, a.z) : all.middle;
       const distance = a ? 18.5 : all.distance;
       const from = camera.position.clone().sub(c.target);
-      const desiredFrom = facing && !stage.outside ? AT_BOARD.from : atRetro && !stage.outside ? AT_RETRO.from : whole.from;
+      const desiredFrom = atIdeas && !stage.outside ? AT_IDEAS.from : facing && !stage.outside ? AT_BOARD.from : atRetro && !stage.outside ? AT_RETRO.from : whole.from;
       if (!a) from.normalize().lerp(desiredFrom, ease).setLength(camera.position.distanceTo(c.target));
       c.target.lerp(target, ease);
       from.setLength(from.length() + (distance - from.length()) * ease);

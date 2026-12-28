@@ -101,6 +101,38 @@ export interface ActiveQuest {
   ideaId?: string;
 }
 
+export type QuestTier = "main" | "secondary" | "tertiary";
+
+export type QuestActionKind =
+  | "context"
+  | "questions"
+  | "launch-phase"
+  | "view-board"
+  | "mark-filmed"
+  | "mark-published"
+  | "open-postits"
+  | "open-pipeline";
+
+export interface QuestLogEntry {
+  id: string;
+  tier: QuestTier;
+  tierLabel: string;
+  title: string;
+  objective: string;
+  stepNum: number;
+  totalSteps: number;
+  guide: string;
+  cta: string;
+  costTag: string;
+  action: QuestActionKind;
+  ideaId?: string;
+  stage?: ContentStage;
+  status?: ContentStatus;
+  hasContext?: boolean;
+  hasQuestions?: boolean;
+  overdueLabel?: string;
+}
+
 export interface VaultStatus {
   repoSlug: string;
   tokenEnv: string;
@@ -135,6 +167,10 @@ export interface OfficeState {
   channels?: Array<{ id: string; label: string; title?: string }>;
   /** Active quest / next action for the HUD Quest Tracker. */
   quest?: ActiveQuest | null;
+  /** Path-of-Exile style multi-tier quest log (Principal, Secundaria, Terciaria) sorted by creator trajectory. */
+  quests?: QuestLogEntry[];
+  /** Quick counts for the local $0 NPC Studio Guide. */
+  questStats?: { seeds: number; rawSeeds: number; inFocus: number; filmed: number };
   /** Private GitHub studio vault status for fresh-PC auto-restore and cloud backup. */
   vault?: VaultStatus | null;
 }
@@ -274,6 +310,8 @@ export interface StudioItem {
   nextStep?: string;
   discardReason?: string;
   updatedAt: string;
+  /** Epoch ms of last creator interaction so recently worked pieces automatically rise to #1. */
+  touchedAt?: number;
 }
 
 export interface CadenceGoal {

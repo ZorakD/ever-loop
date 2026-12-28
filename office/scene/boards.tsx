@@ -29,6 +29,10 @@ export function Board({ look, ...props }: BoardProps & { look: BoardId }) {
   const Look = { screen: WallScreen, flaps: FlapBoard }[look];
   return (
     <group position={[WALL, 0, ROOM.back]}>
+      <mesh position={[0, 1.52, 0.07]} userData={{ live: true }}>
+        <boxGeometry args={[3.16, 1.58, 0.24]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       <Look {...props} />
     </group>
   );
@@ -215,7 +219,7 @@ function WallScreen({ news, floor, timeZone, font, night, selectedId }: BoardPro
   const [w, h] = [2.98, 1.32];
   return (
     <group position-y={0.86}>
-      <mesh position={[0, h / 2, 0.004]}>
+      <mesh position={[0, h / 2, 0.004]} raycast={() => null}>
         <planeGeometry args={[(w * 512) / 364, (h * 256) / 144]} />
         <meshBasicMaterial ref={glow} map={light} transparent opacity={0.05} blending={AdditiveBlending} depthWrite={false} polygonOffset polygonOffsetFactor={-3} />
       </mesh>

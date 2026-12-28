@@ -45,7 +45,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("raise"), session: z.string(), usd: spend.usd, overDaily: spend.overDaily, note }),
   z.object({ action: z.literal("wrap-up"), session: z.string() }),
   z.object({ action: z.literal("stop"), session: z.string() }),
-  z.object({ action: z.literal("start"), topic: name, note, ...spend }),
+  z.object({ action: z.literal("start"), topic: name, note, ideaId: z.string().max(80).optional(), ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
   z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
   z.object({ action: z.literal("new-build"), name, goal: text(20_000).min(20, "descríbelo un poco más, en una o dos frases"), repository: z.string().optional(), askFirst: z.boolean() }),
@@ -86,6 +86,8 @@ export const actionSchema = z.discriminatedUnion("action", [
     dates: datesSchema,
     nextStep: text(400).optional(),
     discardReason: text(400).optional(),
+    touch: z.boolean().optional(),
+    promoteFirst: z.boolean().optional(),
   }),
   z.object({ action: z.literal("delete-idea"), topic: name, id: z.string().min(1) }),
   z.object({ action: z.literal("set-cadence"), topic: name, current: text(120).min(1), target: text(120).min(1), horizon: text(120).min(1), notes: text(500).optional() }),
@@ -137,6 +139,24 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "start": {
       const project = await getReady(o, a.topic, a.withoutPublishing);
       await startSession({ client, paths, project, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
+      if (a.ideaId) {
+        try {
+          const board = readStudio(paths, a.topic);
+          const idx = board.items.findIndex((i) => i.id === a.ideaId);
+          if (idx >= 0) {
+            const cur = board.items[idx]!;
+            board.items[idx] = {
+              ...cur,
+              status: cur.status === "seed" ? "pipeline" : cur.status,
+              touchedAt: Date.now(),
+              updatedAt: new Date().toISOString().slice(0, 10),
+            };
+            await saveStudio(o, a.topic, board, { skipGCal: true });
+          }
+        } catch {
+          // Non-blocking trajectory touch.
+        }
+      }
       return "¡Jornada iniciada! Corre en la nube de Anthropic, así que puedes cerrar esta pestaña cuando quieras.";
     }
 
@@ -302,6 +322,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         stage: "idea" as const,
         dates: {},
         updatedAt: new Date().toISOString().slice(0, 10),
+        touchedAt: Date.now(),
       };
       board.items.unshift(item);
       await saveStudio(o, a.topic, board);
@@ -327,7 +348,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         computedNote = cleanPrev ? `${cleanPrev}\n\n[Contexto ${stamp}]: ${a.appendNote.trim()}`.slice(0, 2000) : a.appendNote.trim();
       }
       const nextNote = computedNote ?? prev.note;
-      board.items[idx] = {
+      const shouldTouch =
+        Boolean(a.touch) ||
+        Boolean(a.promoteFirst) ||
+        computedNote !== undefined ||
+        (a.status !== undefined && a.status !== "seed" && a.status !== "discarded") ||
+        (a.stage !== undefined && a.stage !== prev.stage);
+      const updatedItem = {
         ...prev,
         ...(a.title !== undefined ? { title: a.title } : {}),
         ...(computedNote !== undefined ? { note: computedNote } : {}),
@@ -342,10 +369,21 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         ...(a.nextStep !== undefined ? { nextStep: a.nextStep } : {}),
         ...(a.discardReason !== undefined ? { discardReason: a.discardReason } : {}),
         updatedAt: new Date().toISOString().slice(0, 10),
+        ...(shouldTouch ? { touchedAt: Date.now() } : {}),
       };
+      if (a.promoteFirst) {
+        board.items.splice(idx, 1);
+        board.items.unshift(updatedItem);
+      } else {
+        board.items[idx] = updatedItem;
+      }
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
-      return `Actualizado: "${board.items[idx]!.title}".`;
+      return a.promoteFirst
+        ? `"${updatedItem.title}" quedó de primera como tu Misión Principal.`
+        : a.status === "seed" && prev.status !== "seed"
+          ? `"${updatedItem.title}" quedó pospuesta en Semillas.`
+          : `Actualizado: "${updatedItem.title}".`;
     }
 
     case "delete-idea": {

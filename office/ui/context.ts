@@ -39,6 +39,8 @@ export interface OfficeTools {
   watch(session: string): Promise<void>;
   /** Puts the cursor where messages to the team are written. */
   compose(): void;
+  /** Flies the 3D camera straight to the interactive left-wall Post-it Corkboard. */
+  zoomPostIts?(): void;
   design: DesignId;
   setDesign(design: DesignId): void;
   style: StyleId;

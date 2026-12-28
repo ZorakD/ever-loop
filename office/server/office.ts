@@ -238,7 +238,7 @@ export class Office {
       publishes: Boolean(this.project?.config.results_repository),
       problem: this.#problem,
       vault,
-      ...(hud ? { channels: hud.channels, quest: hud.quest } : {}),
+      ...(hud ? { channels: hud.channels, quest: hud.quest, quests: hud.quests, questStats: hud.questStats } : {}),
     };
   }
 

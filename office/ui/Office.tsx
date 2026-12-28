@@ -1,12 +1,12 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, ChevronRight, Clapperboard, Download, Flame, Home, KeyRound, Lightbulb, Maximize2, Menu as MenuIcon, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Target, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, Clapperboard, Download, Home, KeyRound, Lightbulb, Maximize2, Menu as MenuIcon, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
 import type { Thing } from "../scene/Room.tsx";
 import type { Action } from "../server/actions.ts";
-import type { ActiveQuest, FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
+import type { FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, type Replay, type Seen } from "../world/stage.ts";
@@ -18,6 +18,8 @@ import { BoardHud } from "./BoardHud.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
+import { PinBoardHud } from "./PinBoardHud.tsx";
+import { PoEQuestTracker, StudioGuideNpc } from "./QuestHud.tsx";
 import { isSoundOn, playClick, playPurr, playSave, setSoundOn } from "./sound.ts";
 
 const ACTIVE_POLL_MS = 3_000;
@@ -99,6 +101,7 @@ export function Office() {
   const [moved, setMoved] = useState(false);
   const [retroFocus, setRetroFocus] = useState(false);
   const [boardFocus, setBoardFocus] = useState(false);
+  const [ideasFocus, setIdeasFocus] = useState(false);
   const [boardMessageId, setBoardMessageId] = useState<string | null>(null);
   const [boardDossierOpen, setBoardDossierOpen] = useState(false);
   const [home, setHome] = useState(0);
@@ -166,7 +169,7 @@ export function Office() {
 
   const { state } = stage;
   const back = useCallback(() => (playClick(), setViews((v) => v.slice(0, -1))), []);
-  const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setBoardFocus(false), setBoardDossierOpen(false), setViews([view])), []);
+  const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setBoardFocus(false), setIdeasFocus(false), setBoardDossierOpen(false), setViews([view])), []);
 
   // On a freshly formatted/cloned PC without local channels or GitHub token, open the GitHub permission & restore panel automatically once.
   useEffect(() => {
@@ -181,6 +184,7 @@ export function Office() {
     playClick();
     setRetroFocus(false);
     setBoardFocus(false);
+    setIdeasFocus(false);
     setBoardDossierOpen(false);
     setViews((prev) => {
       const first = prev[0];
@@ -188,6 +192,29 @@ export function Office() {
       return same ? [] : [next];
     });
   }, []);
+
+  const zoomToPostIts = useCallback(() => {
+    playClick();
+    setRetroFocus(false);
+    setBoardFocus(false);
+    setBoardDossierOpen(false);
+    setViews([]);
+    if (stage.outside) stage.setOutside(false);
+    setIdeasFocus(true);
+    setHome((n) => n + 1);
+  }, [stage]);
+
+  const zoomToBoard = useCallback(() => {
+    playClick();
+    setRetroFocus(false);
+    setIdeasFocus(false);
+    setViews([]);
+    if (stage.outside) stage.setOutside(false);
+    setBoardMessageId(null);
+    setBoardDossierOpen(false);
+    setBoardFocus(true);
+    setHome((n) => n + 1);
+  }, [stage]);
 
   const act = async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
     if (busy) return false;
@@ -213,6 +240,7 @@ export function Office() {
     if (state?.topic?.name === topicId) return;
     setRetroFocus(false);
     setBoardFocus(false);
+    setIdeasFocus(false);
     setBoardDossierOpen(false);
     setBoardMessageId(null);
     stage.previewTopic(topicId);
@@ -245,9 +273,10 @@ export function Office() {
           return;
         }
         if (views.length > 0) return back();
-        if (boardFocus || retroFocus) {
+        if (boardFocus || ideasFocus || retroFocus) {
           playClick();
           setBoardFocus(false);
+          setIdeasFocus(false);
           setRetroFocus(false);
           setBoardMessageId(null);
           setHome((n) => n + 1);
@@ -257,16 +286,25 @@ export function Office() {
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest?.("input, textarea, select, [contenteditable]")) return;
-      if (e.key === "1") (e.preventDefault(), toggle({ at: "idea-bank" }));
+      if (e.key === "1") {
+        e.preventDefault();
+        if (ideasFocus) {
+          playClick();
+          setIdeasFocus(false);
+          setHome((n) => n + 1);
+        } else {
+          zoomToPostIts();
+        }
+      }
       else if (e.key === "2") (e.preventDefault(), toggle({ at: "pipeline" }));
       else if (e.key === "3") (e.preventDefault(), toggle({ at: "read" }));
       else if (e.key === "4") (e.preventDefault(), toggle({ at: "research" }));
       else if (e.key === "5") (e.preventDefault(), toggle({ at: "team" }));
-      else if (e.key === " ") (e.preventDefault(), setRetroFocus(false), setBoardFocus(false), setBoardDossierOpen(false), setBoardMessageId(null), setHome((n) => n + 1));
+      else if (e.key === " ") (e.preventDefault(), setRetroFocus(false), setBoardFocus(false), setIdeasFocus(false), setBoardDossierOpen(false), setBoardMessageId(null), setHome((n) => n + 1));
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [back, toggle, views.length, boardFocus, boardDossierOpen, retroFocus]);
+  }, [back, toggle, zoomToPostIts, views.length, boardFocus, ideasFocus, boardDossierOpen, retroFocus]);
 
   const view = views.at(-1) ?? null;
   const studioWide = view?.at === "idea-bank" || view?.at === "pipeline";
@@ -307,7 +345,7 @@ export function Office() {
       door: running ? t(MENUS.session) : t(MENUS.start),
       board: "Tablero del estudio",
       shelf: "Memoria y notas del equipo",
-      ideas: "Banco de ideas",
+      ideas: "Muro de Post-its (Ideas)",
       safe: "Gastos y límites",
       phone: running ? t(PLACES.tell.label) : t(MENUS.read),
       retro: "Rincón gamer CRT",
@@ -341,6 +379,7 @@ export function Office() {
     busy,
     watch,
     compose,
+    zoomPostIts: zoomToPostIts,
     design,
     setDesign,
     style,
@@ -376,6 +415,7 @@ export function Office() {
       playClick();
       setViews([]);
       setBoardFocus(false);
+      setIdeasFocus(false);
       setBoardDossierOpen(false);
       if (retroFocus && !moved) {
         setRetroFocus(false);
@@ -396,6 +436,7 @@ export function Office() {
         setHome((n) => n + 1);
       } else {
         setRetroFocus(false);
+        setIdeasFocus(false);
         setViews([]);
         setBoardMessageId(null);
         setBoardDossierOpen(false);
@@ -404,7 +445,16 @@ export function Office() {
       }
     }
     else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
-    else if (thing === "ideas") open({ at: "idea-bank" });
+    else if (thing === "ideas") {
+      if (ideasFocus) {
+        playClick();
+        setIdeasFocus(false);
+        setViews([]);
+        setHome((n) => n + 1);
+      } else {
+        zoomToPostIts();
+      }
+    }
     else if (thing === "safe") open({ at: "costs" });
     else if (running) compose();
     else open({ at: "read" });
@@ -413,6 +463,7 @@ export function Office() {
   // The camera goes to a person who was chosen, and stays there while their computer is open.
   const visited = chosen !== null && views.some((v) => v.at === "person" && v.name === chosen) ? chosen : null;
   const atBoard = boardFocus && !view && !stage.outside;
+  const atIdeas = ideasFocus && !view && !stage.outside;
   const facing = atBoard || view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard);
 
   return (
@@ -435,6 +486,7 @@ export function Office() {
               chosen={visited}
               facing={facing}
               atBoard={atBoard}
+              atIdeas={atIdeas}
               boardDossierOpen={boardDossierOpen}
               boardSelectedId={boardMessageId}
               atRetro={retroFocus && !view}
@@ -469,7 +521,7 @@ export function Office() {
             </button>
           )}
           <div className="top-tools">
-            {(moved || retroFocus || boardFocus) && !widePanel && !screenOrPrePanel && (
+            {(moved || retroFocus || boardFocus || ideasFocus) && !widePanel && !screenOrPrePanel && (
               <button
                 type="button"
                 className="whole"
@@ -478,13 +530,14 @@ export function Office() {
                   playClick();
                   setRetroFocus(false);
                   setBoardFocus(false);
+                  setIdeasFocus(false);
                   setBoardDossierOpen(false);
                   setBoardMessageId(null);
                   setHome((n) => n + 1);
                 }}
               >
                 <Scan size={16} strokeWidth={1.8} aria-hidden />
-                {stage.outside ? "Centrar edificio" : boardFocus ? "Alejar del tablero" : "Mostrar toda la oficina"}
+                {stage.outside ? "Centrar edificio" : boardFocus ? "Alejar del tablero" : ideasFocus ? "Alejar de post-its" : "Mostrar toda la oficina"}
               </button>
             )}
             {!view && (
@@ -498,6 +551,7 @@ export function Office() {
                       playClick();
                       setRetroFocus(false);
                       setBoardFocus(false);
+                      setIdeasFocus(false);
                       setBoardDossierOpen(false);
                       stage.setOutside(!stage.outside);
                       setMoved(false);
@@ -560,18 +614,6 @@ export function Office() {
                 </button>
               </div>
             </header>
-            {!stage.replay && state.quest && (
-              <QuestCard
-                quest={state.quest}
-                onOpen={() =>
-                  open(
-                    state.quest!.target === "pipeline"
-                      ? { at: "pipeline" }
-                      : { at: "idea-bank", ...(state.quest!.ideaId ? { ideaId: state.quest!.ideaId } : {}) },
-                  )
-                }
-              />
-            )}
             <Attention
               state={state}
               replay={stage.replay}
@@ -583,7 +625,24 @@ export function Office() {
             />
             <Team people={stage.people} chosen={chosen} onChoose={(name) => toggle({ at: "person", name })} />
             <nav aria-label="Menú">
-              <Item icon={Lightbulb} label="Banco de ideas" shortcut="1" on={views[0]?.at === "idea-bank"} onClick={() => toggle({ at: "idea-bank" })} />
+              <Item
+                icon={Lightbulb}
+                label="Muro de ideas"
+                shortcut="1"
+                on={atIdeas || views[0]?.at === "idea-bank"}
+                onClick={() => {
+                  if (atIdeas) {
+                    playClick();
+                    setIdeasFocus(false);
+                    setHome((n) => n + 1);
+                  } else if (views[0]?.at === "idea-bank") {
+                    playClick();
+                    setViews([]);
+                  } else {
+                    zoomToPostIts();
+                  }
+                }}
+              />
               <Item icon={CalendarDays} label="Pipeline y calendario" shortcut="2" on={views[0]?.at === "pipeline"} onClick={() => toggle({ at: "pipeline" })} />
               <Item icon={BookOpen} label={t(MENUS.read)} shortcut="3" on={views[0]?.at === "read"} onClick={() => toggle({ at: "read" })} />
               <Item icon={Clapperboard} label="Canales" shortcut="4" on={views[0]?.at === "research"} onClick={() => toggle({ at: "research" })} />
@@ -592,7 +651,37 @@ export function Office() {
             <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => toggle({ at: "costs" })} />
           </aside>
 
-          {atBoard ? (
+          {!view && !atBoard && !atIdeas && !stage.replay && !stage.outside && (
+            <PoEQuestTracker
+              stage={stage}
+              state={state}
+              onZoomPostIts={zoomToPostIts}
+              onZoomBoard={zoomToBoard}
+              onOpenView={open}
+            />
+          )}
+
+          {!view && !atBoard && !atIdeas && !stage.replay && (
+            <StudioGuideNpc
+              stage={stage}
+              state={state}
+              onZoomPostIts={zoomToPostIts}
+              onZoomBoard={zoomToBoard}
+              onOpenView={open}
+            />
+          )}
+
+          {atIdeas ? (
+            <PinBoardHud
+              topic={state.topic?.name ?? "oiga-esto"}
+              onZoomOut={() => {
+                playClick();
+                setIdeasFocus(false);
+                setHome((n) => n + 1);
+              }}
+              onOpenView={open}
+            />
+          ) : atBoard ? (
             <BoardHud
               stage={stage}
               topic={state.topic?.name}
@@ -693,23 +782,6 @@ function Item({ icon: Icon, label, shortcut, on, badge, onClick }: { icon: Lucid
       <Icon size={18} strokeWidth={1.7} aria-hidden />
       <span>{label}</span>
       {badge ? <b aria-label={`${badge} pendientes`}>{badge}</b> : shortcut ? <kbd className="nav-kbd" aria-hidden>{shortcut}</kbd> : null}
-    </button>
-  );
-}
-
-function QuestCard({ quest, onOpen }: { quest: ActiveQuest; onOpen(): void }) {
-  return (
-    <button type="button" className="quest-card" data-kind={quest.kind} onClick={onOpen}>
-      <span className="quest-kicker">
-        {quest.kind === "overdue" ? <Flame size={13} aria-hidden /> : <Target size={13} aria-hidden />}
-        {quest.kicker}
-      </span>
-      <b>{quest.title}</b>
-      <small>{quest.hint}</small>
-      <span className="quest-cta">
-        {quest.cta}
-        <ChevronRight size={14} strokeWidth={2.2} aria-hidden />
-      </span>
     </button>
   );
 }

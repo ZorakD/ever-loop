@@ -893,3 +893,44 @@ test("accumulative voice context (appendNote) and Psychologist Mode (needsQuesti
   assert.equal(item.questions?.length, 2);
   assert.match(item.note, /Además grabé un clip corto/);
 });
+
+test("Path of Exile quest tracker orders missions by trajectory (touchedAt / promoteFirst) and postpones to seeds", async (t) => {
+  const { o, p, act } = await office(t);
+  // Mark video-upscaling as a shared content topic so computeActiveQuest builds PoE quest tiers
+  appendFileSync(join(p.topics, "video-upscaling", "everloop.yaml"), "\nmode: content\n");
+  await o.reload();
+
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Alfa", note: "Contexto amplio de prueba con más de cuarenta y cinco caracteres reales.", toPipeline: true });
+  await new Promise((r) => setTimeout(r, 5));
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Beta", note: "", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Semilla Cruda", note: "", toPipeline: false });
+
+  const items = readStudio(p, "video-upscaling").items;
+  const alfa = items.find((i) => i.title === "Misión Alfa")!;
+  const beta = items.find((i) => i.title === "Misión Beta")!;
+
+  // Beta was touched most recently, so Beta is #1 Principal (Paso 1/5 context) and Alfa is Secundaria (Paso 2/5 launch)
+  let state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.ok(state.quests && state.quests.length >= 3);
+  assert.equal(state.quests[0]!.tier, "main");
+  assert.equal(state.quests[0]!.title, "Misión Beta");
+  assert.equal(state.quests[0]!.stepNum, 1);
+  assert.equal(state.quests[1]!.tier, "secondary");
+  assert.equal(state.quests[1]!.title, "Misión Alfa");
+  assert.equal(state.quests[1]!.stepNum, 2);
+  assert.ok(state.quests.some((q) => q.tier === "tertiary"));
+
+  // Promoting Alfa (or adding context to Alfa) automatically elevates Alfa to #1 Principal!
+  await new Promise((r) => setTimeout(r, 5));
+  await act({ action: "update-idea", topic: "video-upscaling", id: alfa.id, promoteFirst: true });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests![0]!.title, "Misión Alfa");
+  assert.equal(state.quests![1]!.title, "Misión Beta");
+
+  // Postponing Beta moves it out of focus into seeds
+  await act({ action: "update-idea", topic: "video-upscaling", id: beta.id, status: "seed" });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.questStats?.inFocus, 1);
+  assert.equal(state.questStats?.seeds, 2);
+  assert.ok(!state.quests!.some((q) => q.title === "Misión Beta"));
+});

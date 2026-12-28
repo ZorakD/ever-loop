@@ -186,10 +186,16 @@ function Door({ world }: { world: World }) {
     leaf.current.rotation.y += ((near ? 1.75 : 0) - leaf.current.rotation.y) * Math.min(1, delta * 5);
   });
   return (
-    <group position={[ROOM.left - 0.06, 0, DOOR.z - 0.54]} ref={leaf} userData={LIVE}>
-      <Box at={[0, 0.01, 0.54]} size={[0.055, 2.17, 1.06]} color={OAK} finish="wood" round={0.006} />
-      <Box at={[0.055, 0.86, 0.96]} size={[0.02, 0.44, 0.022]} color={INK} finish="metal" round={0.008} />
-    </group>
+    <>
+      <mesh position={[ROOM.left + 0.02, 1.12, DOOR.z]} userData={LIVE}>
+        <boxGeometry args={[0.28, 2.26, 1.16]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+      <group position={[ROOM.left - 0.06, 0, DOOR.z - 0.54]} ref={leaf} userData={LIVE}>
+        <Box at={[0, 0.01, 0.54]} size={[0.055, 2.17, 1.06]} color={OAK} finish="wood" round={0.006} />
+        <Box at={[0.055, 0.86, 0.96]} size={[0.02, 0.44, 0.022]} color={INK} finish="metal" round={0.008} />
+      </group>
+    </>
   );
 }
 
@@ -649,6 +655,11 @@ function Books() {
 function Shelf() {
   return (
     <group position={[F.shelf.x, 0, F.shelf.z]}>
+      {/* Volumen continuo clicable para que los huecos entre libros y repisas nunca pierdan el hover ni el clic */}
+      <mesh position={[0, 1.14, 0.02]} userData={LIVE}>
+        <boxGeometry args={[6.92, 2.32, 0.48]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       {[0.05, 0.51, 0.97, 1.43, 1.89].map((y) => (
         <Box key={y} at={[0, y, 0]} size={[6.8, 0.036, 0.36]} color={OAK} finish="wood" round={0.004} />
       ))}
@@ -871,13 +882,30 @@ function WhiteBoard({ text, font }: { text: string; font: string }) {
 }
 
 function PinBoard() {
-  const notes: ReadonlyArray<readonly [number, number, number, number, string]> = [[-0.5, 0.5, 0.26, 0.34, PAPER], [-0.18, 0.56, 0.24, 0.24, "#e2bd74"], [0.16, 0.48, 0.3, 0.38, "#dfe5e6"], [0.52, 0.58, 0.22, 0.22, "#c98f7c"], [-0.46, 0.14, 0.3, 0.24, "#9fb1a4"], [-0.06, 0.12, 0.24, 0.3, PAPER], [0.42, 0.14, 0.34, 0.3, "#e6dfd2"]];
+  const notes: ReadonlyArray<readonly [number, number, number, number, string, string]> = [
+    [-0.52, 0.54, 0.28, 0.34, "#f2c166", "#e05a47"],
+    [-0.18, 0.58, 0.25, 0.25, "#f5e6a8", "#e08a3c"],
+    [0.16, 0.5, 0.3, 0.36, "#bce3ec", "#4ca3b5"],
+    [0.52, 0.58, 0.23, 0.24, "#f0b9a8", "#e05a47"],
+    [-0.48, 0.14, 0.3, 0.25, "#b7d9c2", "#5aa87c"],
+    [-0.08, 0.12, 0.25, 0.29, PAPER, "#e08a3c"],
+    [0.24, 0.15, 0.24, 0.24, "#f5e6a8", "#4ca3b5"],
+    [0.53, 0.14, 0.25, 0.28, "#e6dfd2", "#5aa87c"],
+  ];
   return (
     <group position={[ROOM.left, 0.98, -4.55]} rotation-y={FACE.right}>
-      <Box at={[0, 0, 0.018]} size={[1.52, 1.06, 0.036]} color={OAK} finish="wood" round={0.004} />
-      <Box at={[0, 0.03, 0.032]} size={[1.46, 1.0, 0.02]} color="#8f8a80" finish="cloth" round={0.003} />
-      {notes.map(([x, y, w, h, c], i) => (
-        <Box key={i} at={[x, y, 0.046]} size={[w, h, 0.004]} color={c} round={0.001} rotation-z={((i * 37) % 11) / 90 - 0.05} />
+      {/* Hitbox continuo para que todo el tablero de post-its y su marco respondan sin huecos ni glitches */}
+      <mesh position={[0, 0.53, 0.06]} userData={LIVE}>
+        <boxGeometry args={[1.68, 1.24, 0.22]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
+      <Box at={[0, 0, 0.018]} size={[1.56, 1.08, 0.036]} color={OAK} finish="wood" round={0.006} />
+      <Box at={[0, 0.03, 0.032]} size={[1.48, 1.02, 0.02]} color="#8f785d" finish="cloth" round={0.003} />
+      {notes.map(([x, y, w, h, c, pin], i) => (
+        <group key={i} position={[x, y, 0.046]} rotation-z={((i * 37) % 11) / 90 - 0.05}>
+          <Box size={[w, h, 0.005]} color={c} round={0.002} />
+          <Ball at={[0, h - 0.03, 0.007]} r={0.011} color={pin} finish="gloss" castShadow={false} />
+        </group>
       ))}
     </group>
   );
@@ -886,6 +914,10 @@ function PinBoard() {
 function Safe() {
   return (
     <group position={[F.safe.x, 0, F.safe.z]}>
+      <mesh position={[0, 0.46, 0.02]} userData={LIVE}>
+        <boxGeometry args={[0.64, 0.94, 0.58]} />
+        <meshBasicMaterial visible={false} />
+      </mesh>
       <Box at={[0, 0.03, 0]} size={[0.54, 0.62, 0.5]} color="#33404a" finish="satin" round={0.02} />
       <Box at={[0, 0.07, 0.244]} size={[0.46, 0.54, 0.02]} color="#3c4b56" finish="satin" round={0.012} />
       <Rod at={[0.06, 0.32, 0.262]} r={0.062} h={0.024} color={BRASS} finish="metal" rotation-x={Math.PI / 2} />
@@ -1523,6 +1555,26 @@ export interface RoomProps {
 }
 
 export const Room = memo(function Room({ world, busy, computers, boardLook, boardSelectedId, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentHover = useRef<Thing | null>(null);
+  useEffect(() => () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); }, []);
+  const setStableHover = (next: Thing | null) => {
+    if (hoverTimer.current) {
+      clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    if (next !== null) {
+      if (currentHover.current !== next) {
+        currentHover.current = next;
+        onHover(next);
+      }
+      return;
+    }
+    hoverTimer.current = setTimeout(() => {
+      currentHover.current = null;
+      onHover(null);
+    }, 28);
+  };
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -1530,8 +1582,8 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
         e.stopPropagation();
         onThing(name);
       }}
-      onPointerOver={(e) => (e.stopPropagation(), onHover(name))}
-      onPointerOut={() => onHover(null)}
+      onPointerOver={(e) => (e.stopPropagation(), setStableHover(name))}
+      onPointerOut={() => setStableHover(null)}
     >
       {children}
     </group>

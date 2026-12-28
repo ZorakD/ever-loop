@@ -243,7 +243,15 @@ export function StartOn({
     } else if (note.trim()) {
       finalNote = exploring ? `Look in this area: ${note.trim()}` : note.trim();
     }
-    const ok = await act({ action: "start", topic, usd: amount, overDaily, withoutPublishing, note: finalNote });
+    const ok = await act({
+      action: "start",
+      topic,
+      usd: amount,
+      overDaily,
+      withoutPublishing,
+      note: finalNote,
+      ...(pickedIdea ? { ideaId: pickedIdea.id } : {}),
+    });
     if (!ok) back();
   };
 
