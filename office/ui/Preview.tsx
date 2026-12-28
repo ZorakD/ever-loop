@@ -50,45 +50,45 @@ export function Preview({ name }: { name: string }) {
         ) : (
           <div className="form preview">
             {works ? (
-              <p role="status">{sending || info.state === "uploading" ? "Sending what the team published last to Vercel." : "Vercel is building it. That takes a minute or two, and the link appears here."}</p>
+              <p role="status">{sending || info.state === "uploading" ? "Enviando lo último que publicó el equipo a Vercel." : "Vercel lo está compilando. Toma uno o dos minutos y el enlace aparecerá aquí."}</p>
             ) : info.url ? (
               <>
                 <a className="primary wide" href={info.url} target="_blank" rel="noreferrer noopener">
-                  Open the preview
+                  Abrir el preview
                   <ExternalLink size={17} strokeWidth={1.9} aria-hidden />
                 </a>
                 <p>
-                  {info.madeAt && `From ${time(info.madeAt)}. `}
-                  {info.open === null ? "" : info.open ? "Anyone who has the link can open it." : "Only you can open it, signed in to the Vercel account of your key."}
+                  {info.madeAt && `Del ${time(info.madeAt)}. `}
+                  {info.open === null ? "" : info.open ? "Cualquiera con el enlace puede abrirlo." : "Solo tú puedes abrirlo iniciando sesión en la cuenta de Vercel de tu token."}
                 </p>
                 {info.open === false && (
                   <button type="button" className="wide" disabled={opening} onClick={() => void ask({ action: "open-preview", build: name }, setOpening)}>
-                    {opening ? "One moment" : "Let anyone with the link open it"}
+                    {opening ? "Un momento" : "Permitir que cualquiera con el enlace lo abra"}
                   </button>
                 )}
                 {info.outdated && (
                   <>
-                    <p>The team has published something newer since.</p>
-                    {button("Update the preview", false)}
+                    <p>El equipo publicó algo más reciente desde entonces.</p>
+                    {button("Actualizar el preview", false)}
                   </>
                 )}
               </>
             ) : info.state === "failed" ? (
               <>
-                <p>Vercel could not build it: {info.problem}</p>
+                <p>Vercel no pudo compilarlo: {info.problem}</p>
                 {info.details && (
                   <p>
                     <a href={info.details} target="_blank" rel="noreferrer noopener">
-                      Read the whole log at Vercel
+                      Ver el log completo en Vercel
                     </a>
                   </p>
                 )}
-                {button("Try again")}
+                {button("Intentar de nuevo")}
               </>
             ) : (
               <>
-                <p>Vercel builds the website from what the team has published so far, and you get a link that anyone who has it can open. It costs no credits, and works while the team is still building.</p>
-                {button("Make the preview")}
+                <p>Vercel construye el preview con lo que el equipo lleva publicado y te da un enlace listo para compartir, sin gastar créditos.</p>
+                {button("Crear preview")}
               </>
             )}
             {problem && (
@@ -107,22 +107,22 @@ export function Preview({ name }: { name: string }) {
 function NoKey({ info, again }: { info: PreviewInfo; again(): void }) {
   return (
     <div className="form preview">
-      <p>Previews run on Vercel, which needs a key of yours. You do this once.</p>
+      <p>Los previews corren en Vercel y requieren un token tuyo (solo se configura una vez).</p>
       <ol>
         <li>
-          Create a key on{" "}
+          Crea un token en la{" "}
           <a href={info.keyPage} target="_blank" rel="noreferrer noopener">
-            Vercel's token page
+            página de tokens de Vercel
           </a>
-          . A free account is enough for your own projects. For paid client work, Vercel asks for its paid plan.
+          . Una cuenta gratuita basta para proyectos personales.
         </li>
         <li>
-          Put it into the file <code>.env</code> in your EverLoop folder, on a line of its own: <code>{info.keyName}=your key</code>
+          Guárdalo en <b>Equipo y ajustes › Llaves y tokens</b> (o en <code>.env</code> como <code>{info.keyName}=tu_token</code>).
         </li>
       </ol>
-      <p>The key stays on this computer. The team never gets it.</p>
+      <p>El token se queda en este PC; el equipo nunca lo recibe.</p>
       <button type="button" className="primary wide" onClick={again}>
-        Done, look again
+        Listo, revisar de nuevo
       </button>
     </div>
   );

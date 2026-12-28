@@ -96,9 +96,9 @@ export function BuildView({ name }: { name: string }) {
               entries={[
                 b.lastSession !== null && { label: t(PLACES.preview.label), icon: MonitorPlay, about: b.running ? "La web hasta donde el equipo ha publicado." : "La web que construyó el equipo.", onChoose: () => go({ at: "preview", name }) },
                 b.lastSession !== null && { label: "Abrir imágenes y archivos", icon: FolderOpen, about: "Los descarga a este PC y abre la carpeta.", onChoose: () => void act({ action: "open-results", topic: name }, "stay") },
-                b.lastSession !== null && { label: "Leer el brief", icon: FileText, about: "Lo que hizo la última sesión.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
+                b.lastSession !== null && { label: "Leer el brief", icon: FileText, about: "Lo que hizo la última jornada.", onChoose: () => go({ at: "page", title: "Brief", query: { name: "brief", session: b.lastSession! } }) },
                 b.lastSession !== null && { label: "Memoria y notas del equipo", icon: NotebookText, about: "Todo lo que dejaron escrito.", onChoose: () => go({ at: "notes", topic: name }) },
-                { label: "Agregar archivos para el equipo", icon: FolderPlus, about: "Abre una carpeta. Se usa desde la próxima sesión. Nada confidencial.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
+                { label: "Agregar archivos para el equipo", icon: FolderPlus, about: "Abre una carpeta. Se usa desde la próxima jornada. Nada confidencial.", onChoose: () => void act({ action: "open-build-files", build: name }, "stay") },
               ]}
             />
             {b.plan && (
@@ -141,7 +141,7 @@ function WhenReady({ topic, children }: { topic: string; children(ready: Ready):
   );
 }
 
-const without = (r: Ready) => (r.publishing ? `${r.publishing} It starts without publishing.` : null);
+const without = (r: Ready) => (r.publishing ? `${r.publishing} Arrancará sin publicar en GitHub.` : null);
 
 export function StartOn({ topic, initialNote }: { topic: string; initialNote?: string }) {
   const { state, act, back } = useOffice();

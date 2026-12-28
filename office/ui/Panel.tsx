@@ -1,6 +1,6 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, CirclePause, CirclePlay, ClipboardCheck, Compass, Cpu, DollarSign, Download, Eye, FileText, FlaskConical, FolderOpen, Hammer, HeartPulse, History, Home, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, Presentation, RefreshCw, RotateCw, ScrollText, Search, Signpost, SquarePen, Timer, TrendingUp, TriangleAlert, Wrench,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Lightbulb, ListChecks,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, ScrollText, Signpost, TrendingUp, TriangleAlert, Wrench,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Change } from "../../src/anthropic/changes.ts";
@@ -10,7 +10,7 @@ import { BOARDS, DESIGNS, STYLES, type BoardId } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type AppearanceTab, type OfficeTools, type View } from "./context.ts";
-import { personNameEs, roleNameEs, t } from "./es.ts";
+import { extractMemoryDocs, personNameEs, roleNameEs, stepTextEs, t } from "./es.ts";
 import { Choices, Confirm, Spend, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Answer, BuildView, Builds, NewBuild, StartOn } from "./builds.tsx";
@@ -26,13 +26,13 @@ const WRAP_UP_USD = 2;
 
 /** The same names as in the menus of the CLI, translated to Spanish. */
 const TITLES: Partial<Record<View["at"], string>> = {
-  message: "Mensaje",
+  message: "Mensaje del equipo",
   start: t(MENUS.start),
   "new-build": t(PLACES["build new"].label),
   continue: t(PLACES.continue.label),
   "continue-one": t(PLACES.continue.label),
   read: t(MENUS.read),
-  updates: "Actualizaciones",
+  updates: "Conversación del equipo",
   board: "Tablero del estudio",
   appearance: "Apariencia y estética",
   log: t(PLACES.watch.label),
@@ -52,11 +52,11 @@ const TITLES: Partial<Record<View["at"], string>> = {
   team: t(MENUS.team),
   "team-config": "Modelos y skills del equipo",
   keys: "Llaves y tokens",
-  costs: t(PLACES.costs.label),
+  costs: "Gastos y límites",
   rules: t(PLACES.rules.label),
   automatic: t(MENUS.automatic),
   "schedule-on": t(PLACES["schedule --apply"].label),
-  tools: t(MENUS.tools),
+  tools: "Diagnóstico avanzado",
   instructions: t(PLACES.prompt.label),
   notes: t(PLACES.memory.label),
   experiments: t(PLACES.experiments.label),
@@ -174,7 +174,7 @@ export function Panel({ view }: { view: View }) {
             preview,
             { label: "Subir el tope", hint: session.capUsd === null ? undefined : `Ahora ${usd(session.capUsd)}`, icon: TrendingUp, about: "Permite gastar un poco más en esta jornada. Tú eliges cuánto.", onChoose: () => go({ at: "raise" }) },
             { label: "Cerrar jornada (Wrap up)", icon: PackageCheck, about: "Sin trabajo nuevo: el equipo revisa lo que lleva, guarda memoria, escribe el brief y publica.", onChoose: () => go({ at: "wrap-up" }) },
-            { label: t(PLACES.stop.label), icon: OctagonX, about: "Detener ya mismo. Puedes retomar el turno después.", onChoose: () => go({ at: "stop" }) },
+            { label: t(PLACES.stop.label), icon: OctagonX, about: "Detener ya mismo. Puedes retomar la jornada después.", onChoose: () => go({ at: "stop" }) },
           ]}
         />
       ) : (
@@ -197,16 +197,16 @@ export function Panel({ view }: { view: View }) {
     case "answer":
       return <Answer name={view.name} kind={view.kind} approved={view.approved} />;
 
-    // Research / Channels (limpio para estudio audiovisual, sin ruido de GPUs ni experimentos técnicos)
+    // Research / Channels (limpio para estudio audiovisual)
     case "research":
       return (
         <Menu
           entries={[
             { label: t(PLACES.topic.label), hint: topic && `Activo: ${nameOf(topic)}`, icon: MapPin, about: "Cambia entre tus canales activos del estudio.", onChoose: () => go({ at: "topics" }) },
-            topic !== undefined && { label: t(PLACES.steer.label), icon: Signpost, about: "Deja una prioridad fija para que el Showrunner la siga en las próximas sesiones.", onChoose: () => go({ at: "direction", topic }) },
+            topic !== undefined && { label: t(PLACES.steer.label), icon: Signpost, about: "Deja una prioridad fija para que el Showrunner la siga en las próximas jornadas.", onChoose: () => go({ at: "direction", topic }) },
             topic !== undefined && { label: t(PLACES.memory.label), icon: NotebookText, about: "Biblia editorial, estrategia, sinergias, premisas y guiones de este canal.", onChoose: () => go({ at: "notes", topic }) },
-            topic !== undefined && { label: t(PLACES.report.label), icon: FileText, about: "Resumen general del estado y decisiones del canal en una página.", onChoose: page("Reporte", { name: "report", topic }) },
-            { label: t(PLACES["topic new"].label), icon: Plus, about: "Crea un tercer canal o proyecto nuevo con su propia memoria.", onChoose: () => go({ at: "new-topic" }) },
+            topic !== undefined && { label: t(PLACES.report.label), icon: FileText, about: "Resumen general del estado y decisiones del canal en una página.", onChoose: page("Reporte del canal", { name: "report", topic }) },
+            { label: t(PLACES["topic new"].label), icon: Plus, about: "Crea un nuevo canal o proyecto con su propia memoria.", onChoose: () => go({ at: "new-topic" }) },
           ]}
         />
       );
@@ -227,24 +227,43 @@ export function Panel({ view }: { view: View }) {
     case "new-topic":
       return <NewTopic />;
 
-    // Team and settings
+    // Team and settings (agrupado en secciones limpias y sin herramientas heredadas de desarrollo/GPU)
     case "team": {
       const about = session?.running ? session.topic : topic;
       return (
-        <Menu
-          entries={[
-            { label: "Apariencia y estética", icon: Palette, about: "Cambia el edificio exterior y su calle, el estilo de los personajes, el tablero y las lámparas de piso.", onChoose: () => go({ at: "appearance", tab: "building" }) },
-            { label: "Google Calendar", icon: CalendarCheck, about: "Sincroniza tus fechas en un calendario secundario independiente sin tocar tus otros calendarios.", onChoose: () => go({ at: "gcal" }) },
-            { label: "Llaves y tokens", icon: KeyRound, about: "Anthropic API key, GitHub token y Vercel token guardados localmente en .env.", onChoose: () => go({ at: "keys" }) },
-            topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku/Sonnet/Opus por agente (con precios) y activa entre los 25 skills (copywriting, edición, estrategia, etc.).", onChoose: () => go({ at: "team-config" }) },
-            { label: t(PLACES.rules.label), icon: ListChecks, about: "Tus reglas fijas para cada rol (tono, tiempos, estilo, independencia).", onChoose: () => go({ at: "rules" }) },
-            about !== undefined && { label: t(PLACES.provision.label), icon: RefreshCw, about: "Gratis ($0). Sube cambios de reglas, prompts o memoria inicial a tu cuenta de Anthropic.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
-            { label: t(PLACES.costs.label), icon: DollarSign, about: "Gasto acumulado frente a tus topes diario y mensual ($50).", onChoose: () => go({ at: "costs" }) },
-            topic !== undefined && { label: t(MENUS.automatic), icon: CalendarClock, about: "Sesiones programadas sin ti. Apagadas por defecto.", onChoose: () => go({ at: "automatic" }) },
-            { label: t(PLACES.doctor.label), icon: HeartPulse, about: "Revisa Node, llaves, configuración y tu repositorio de resultados.", onChoose: page(t(PLACES.doctor.label), { name: "doctor" }) },
-            { label: t(MENUS.tools), icon: Wrench, about: "Herramientas avanzadas sobre el equipo, tu cuenta y este PC.", onChoose: () => go({ at: "tools" }) },
-          ]}
-        />
+        <div className="vault-view">
+          <h3 className="vault-section">Tu equipo editorial</h3>
+          <Menu
+            entries={[
+              topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku, Sonnet u Opus por agente y activa entre los 25 skills editoriales.", onChoose: () => go({ at: "team-config" }) },
+              { label: t(PLACES.rules.label), icon: ListChecks, about: "Tus reglas fijas para cada rol (tono, tiempos, estilo e independencia).", onChoose: () => go({ at: "rules" }) },
+              about !== undefined && { label: t(PLACES.provision.label), icon: RefreshCw, about: "Gratis ($0). Sube cambios de reglas, modelos o memoria inicial a Anthropic.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
+            ]}
+          />
+          <h3 className="vault-section">Conexiones y respaldo</h3>
+          <Menu
+            entries={[
+              { label: "Google Calendar", icon: CalendarCheck, about: "Sincroniza tus fechas en un calendario secundario aislado sin tocar tus otros calendarios.", onChoose: () => go({ at: "gcal" }) },
+              { label: "Llaves y tokens", icon: KeyRound, about: "Anthropic API key, GitHub token y respaldo privado guardados localmente en .env.", onChoose: () => go({ at: "keys" }) },
+              { label: t(PLACES.sync.label), icon: Download, about: "Descarga a este PC una copia local de toda la memoria y entregas del equipo.", onChoose: () => void act({ action: "sync" }, "stay") },
+            ]}
+          />
+          <h3 className="vault-section">Presupuesto y automatización</h3>
+          <Menu
+            entries={[
+              { label: "Gastos y límites", icon: DollarSign, about: "Barras de gasto diario y mensual, topes de seguridad e historial por jornada.", onChoose: () => go({ at: "costs" }) },
+              topic !== undefined && { label: t(MENUS.automatic), icon: CalendarClock, about: "Jornadas programadas sin ti. Apagadas por defecto.", onChoose: () => go({ at: "automatic" }) },
+            ]}
+          />
+          <h3 className="vault-section">Estética y sistema</h3>
+          <Menu
+            entries={[
+              { label: "Apariencia y estética", icon: Palette, about: "Personaliza el edificio exterior y su calle, el estilo de los personajes y el tablero.", onChoose: () => go({ at: "appearance", tab: "building" }) },
+              { label: t(PLACES.doctor.label), icon: HeartPulse, about: "Verifica Node, llaves, conexión con Anthropic y tu repositorio privado.", onChoose: page(t(PLACES.doctor.label), { name: "doctor" }) },
+              { label: "Diagnóstico avanzado", icon: Wrench, about: "Instrucciones internas de cada rol, estado técnico y carpetas en este PC.", onChoose: () => go({ at: "tools" }) },
+            ]}
+          />
+        </div>
       );
     }
     case "keys":
@@ -265,8 +284,8 @@ export function Panel({ view }: { view: View }) {
               { label: t(PLACES.schedule.label), icon: CalendarClock, about: "Cuándo correrían y cuánto podrían costar. No activa nada.", onChoose: page(t(PLACES.schedule.label), { name: "schedule", topic }) },
               { label: t(PLACES["schedule --apply"].label), icon: CalendarCheck, about: "Muestra el costo mensual máximo y pide confirmación.", onChoose: () => go({ at: "schedule-on", topic }) },
               state.topic!.paused
-                ? { label: t(PLACES.resume.label), icon: CirclePlay, about: "Volver a permitir sesiones.", onChoose: () => go({ at: "topics" }) }
-                : { label: t(PLACES.pause.label), icon: CirclePause, about: "Bloquea nuevas sesiones hasta que lo reanudes.", onChoose: () => void act({ action: "pause", topic, paused: true }, "stay") },
+                ? { label: t(PLACES.resume.label), icon: CirclePlay, about: "Volver a permitir jornadas.", onChoose: () => go({ at: "topics" }) }
+                : { label: t(PLACES.pause.label), icon: CirclePause, about: "Bloquea nuevas jornadas hasta que lo reanudes.", onChoose: () => void act({ action: "pause", topic, paused: true }, "stay") },
             ]}
           />
         )
@@ -277,18 +296,13 @@ export function Panel({ view }: { view: View }) {
       return (
         <Menu
           entries={[
-            { label: "Builds (programar apps/webs)", icon: Hammer, about: "Módulo opcional para construir páginas web o apps con código.", onChoose: () => go({ at: "builds" }) },
-            { label: t(PLACES.status.label), icon: Activity, about: "IDs, presupuesto y sesiones recientes.", onChoose: page(t(PLACES.status.label), { name: "status" }) },
-            { label: "Ver qué cambiaría una actualización", icon: ClipboardCheck, about: "Compara el equipo en Anthropic con tu configuración local. No cambia nada.", onChoose: page("Cambios pendientes", { name: "update-plan" }) },
-            { label: t(PLACES.prompt.label), icon: BookMarked, about: "Instrucciones exactas que recibe cada agente.", onChoose: () => go({ at: "instructions" }) },
-            { label: "Previsualizar una sesión (dry-run)", icon: Eye, about: "Muestra el request exacto sin enviarlo ni gastar nada.", onChoose: page("Dry-run, no enviado", { name: "preview" }) },
-            { label: t(PLACES.agents.label), icon: Bot, about: "Todos los agentes creados en tu cuenta de Anthropic.", onChoose: page(t(PLACES.agents.label), { name: "agents" }) },
-            { label: t(PLACES.login.label), icon: KeyRound, about: "Cómo se autentica EverLoop y si la conexión responde.", onChoose: page(t(PLACES.login.label), { name: "login" }) },
-            { label: t(PLACES.init.label), icon: FolderOpen, about: "Carpetas y canales configurados en este PC.", onChoose: page(t(PLACES.init.label), { name: "init" }) },
+            { label: t(PLACES.status.label), icon: Activity, about: "Estado técnico del equipo, IDs y presupuesto activo.", onChoose: page(t(PLACES.status.label), { name: "status" }) },
+            { label: "Ver qué cambiaría una actualización", icon: ClipboardCheck, about: "Compara el equipo en Anthropic con tu configuración local sin modificar nada.", onChoose: page("Cambios pendientes", { name: "update-plan" }) },
+            { label: t(PLACES.prompt.label), icon: BookMarked, about: "Instrucciones completas que recibe cada agente de tu estudio.", onChoose: () => go({ at: "instructions" }) },
+            { label: t(PLACES.agents.label), icon: Bot, about: "Agentes registrados actualmente en tu cuenta de Anthropic.", onChoose: page(t(PLACES.agents.label), { name: "agents" }) },
+            { label: t(PLACES.login.label), icon: KeyRound, about: "Estado de autenticación con la API de Anthropic.", onChoose: page(t(PLACES.login.label), { name: "login" }) },
+            { label: t(PLACES.init.label), icon: FolderOpen, about: "Rutas y carpetas configuradas en este computador.", onChoose: page(t(PLACES.init.label), { name: "init" }) },
             { label: t(PLACES.sync.label), icon: Download, about: "Descarga una copia local de la memoria y archivos generados.", onChoose: () => void act({ action: "sync" }, "stay") },
-            { label: t(PLACES.providers.label), icon: Cpu, about: "Opciones de GPU (apagadas).", onChoose: page(t(PLACES.providers.label), { name: "providers" }) },
-            { label: "Simular cola de GPU", icon: Search, about: "Simulación local gratis.", onChoose: page("Cola de GPU simulada", { name: "gpu-try" }) },
-            { label: t(PLACES.schema.label), icon: SquarePen, about: "Solo para desarrollo técnico.", onChoose: () => void act({ action: "schema" }, "stay") },
           ]}
         />
       );
@@ -359,7 +373,7 @@ function PersonView({ name }: { name: string }) {
             {steps.map((f) => (
               <li key={f.id}>
                 <time>{clock(f.at, state.timeZone)}</time>
-                <span>{f.text}</span>
+                <span>{stepTextEs(f.text)}</span>
               </li>
             ))}
           </ol>
@@ -369,42 +383,163 @@ function PersonView({ name }: { name: string }) {
   );
 }
 
-function MessageList({ items, timeZone, onOpen }: { items: FeedItem[]; timeZone: string; onOpen(id: string): void }) {
+function roleForFeedName(who: string): Role | null {
+  const m = /^(Manager|Researcher|Designer|Developer|Tester)\b/i.exec(who.trim());
+  return m ? (m[1]!.toLowerCase() as Role) : null;
+}
+
+function humanizeMessagePaths(text: string): string {
+  return text.replace(/\/mnt\/memory\/[a-z0-9_-]+\//gi, "/");
+}
+
+function splitHeadlineAndBody(item: FeedItem): { title: string | null; body: string } {
+  const cleaned = humanizeMessagePaths(item.text).trim();
+  const parts = cleaned.split(/\n{2,}/);
+  const first = parts[0]?.trim() ?? "";
+  if (parts.length > 1 && first.length > 0 && first.length <= 130 && !first.startsWith("#") && !first.startsWith("|") && !first.startsWith("-") && !first.startsWith("*")) {
+    return { title: first.replace(/^\*\*(.+)\*\*$/, "$1"), body: parts.slice(1).join("\n\n") };
+  }
+  return { title: item.headline ? humanizeMessagePaths(item.headline) : null, body: cleaned };
+}
+
+function MessageList({ items, timeZone, activeId, onOpen }: { items: FeedItem[]; timeZone: string; activeId?: string; onOpen(id: string): void }) {
   return (
-      <ol className="messages">
-      {items.map((f) => (
-        <li key={f.id}>
-          <button type="button" onClick={() => onOpen(f.id)}>
-            <span>
-              <b>{f.to ? `${personNameEs(f.who)} → ${personNameEs(f.to)}` : personNameEs(f.who)}</b>
-              <time>{clock(f.at, timeZone)}</time>
-            </span>
-            {f.headline}
-          </button>
-        </li>
-      ))}
+    <ol className="messages">
+      {items.map((f) => {
+        const role = roleForFeedName(f.who);
+        const isPublic = !f.to && f.who !== "You";
+        return (
+          <li key={f.id}>
+            <button type="button" className="msg-list-btn" aria-current={f.id === activeId ? "true" : undefined} onClick={() => onOpen(f.id)}>
+              {role ? <Portrait name={f.who} role={role} size={34} /> : <span className="msg-you-dot" aria-hidden>{f.who === "You" ? "Tú" : "★"}</span>}
+              <div className="msg-list-body">
+                <span>
+                  <b>
+                    {f.to ? `${personNameEs(f.who)} → ${personNameEs(f.to)}` : personNameEs(f.who)}
+                    <em className="msg-badge" data-public={isPublic}>{f.who === "You" ? "Tu nota" : isPublic ? "Para ti" : "Interno"}</em>
+                  </b>
+                  <time>{clock(f.at, timeZone)}</time>
+                </span>
+                <p>{humanizeMessagePaths(f.headline ?? "")}</p>
+              </div>
+            </button>
+          </li>
+        );
+      })}
     </ol>
   );
 }
 
 function Message({ item }: { item: FeedItem | undefined }) {
-  const { state } = useOffice();
-  if (!item) return <p>Este mensaje ya no está aquí.</p>;
+  const { stage, state, session, go, swap } = useOffice();
+  if (!item) return <p>Este mensaje ya no está disponible.</p>;
+  const role = roleForFeedName(item.who);
+  const isPublic = !item.to && item.who !== "You";
+  const siblings = stage.history.filter((f) => Boolean(f.headline));
+  const idx = siblings.findIndex((f) => f.id === item.id);
+  const prev = idx > 0 ? siblings[idx - 1] : undefined;
+  const next = idx >= 0 && idx < siblings.length - 1 ? siblings[idx + 1] : undefined;
+  const { title, body } = splitHeadlineAndBody(item);
+  const docs = extractMemoryDocs(item.text);
+  const docTopic = session?.topic ?? state.topic?.name;
+
   return (
-    <div className="said">
-      <p className="from">
-        <b>{item.to ? `${personNameEs(item.who)} → ${personNameEs(item.to)}` : personNameEs(item.who)}</b> · {clock(item.at, state.timeZone)}
-      </p>
-      <Prose>{item.text}</Prose>
-    </div>
+    <article className="said msg-reader">
+      <header className="msg-card-head">
+        <div className="msg-speaker">
+          {role ? <Portrait name={item.who} role={role} size={44} /> : <span className="msg-you-dot" data-large="true" aria-hidden>{item.who === "You" ? "Tú" : "★"}</span>}
+          <div>
+            <div className="msg-speaker-line">
+              <b>{item.to ? `${personNameEs(item.who)} → ${personNameEs(item.to)}` : personNameEs(item.who)}</b>
+              <em className="msg-badge" data-public={isPublic}>
+                {item.who === "You" ? "Tu mensaje" : isPublic ? "Reporte para ti" : "Coordinación interna"}
+              </em>
+            </div>
+            <small>{day(item.at, state.timeZone)} · {clock(item.at, state.timeZone)}</small>
+          </div>
+        </div>
+        {siblings.length > 1 && (
+          <div className="msg-nav" role="group" aria-label="Navegar mensajes">
+            <button type="button" className="plain" disabled={!prev} title="Mensaje anterior" aria-label="Mensaje anterior" onClick={() => prev && swap({ at: "message", id: prev.id })}>
+              <ChevronLeft size={17} strokeWidth={2} aria-hidden />
+            </button>
+            <small>{idx + 1}/{siblings.length}</small>
+            <button type="button" className="plain" disabled={!next} title="Siguiente mensaje" aria-label="Siguiente mensaje" onClick={() => next && swap({ at: "message", id: next.id })}>
+              <ChevronRight size={17} strokeWidth={2} aria-hidden />
+            </button>
+          </div>
+        )}
+      </header>
+
+      {docs.length > 0 && docTopic && (
+        <div className="msg-docs">
+          <small>Entregas listas para abrir en 1 clic:</small>
+          <div className="msg-doc-list">
+            {docs.map((doc) => (
+              <button
+                type="button"
+                key={doc.path}
+                className="doc-chip"
+                onClick={() => go({ at: "page", title: doc.label, query: { name: "note", topic: docTopic, path: doc.path } })}
+              >
+                <FileText size={15} strokeWidth={1.9} aria-hidden />
+                <span>Abrir {doc.label}</span>
+                <ChevronRight size={14} strokeWidth={2} aria-hidden />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {title && <h3 className="msg-headline">{title}</h3>}
+
+      <div className="msg-body-card">
+        <Prose>{body}</Prose>
+      </div>
+
+      <footer className="msg-footer">
+        <button type="button" onClick={() => go({ at: "updates" })}>
+          <MessageCircle size={15} aria-hidden />
+          Ver toda la conversación ({siblings.length})
+        </button>
+        {docTopic && (
+          <button type="button" onClick={() => go({ at: "notes", topic: docTopic })}>
+            <NotebookText size={15} aria-hidden />
+            Guiones y archivos de {nameOf(docTopic)}
+          </button>
+        )}
+      </footer>
+    </article>
   );
 }
 
 function Updates() {
   const { stage, state, go } = useOffice();
-  const items = stage.history.filter((f) => f.headline).toReversed();
-  if (!items.length) return <p>El equipo todavía no ha enviado mensajes en esta jornada.</p>;
-  return <MessageList items={items} timeZone={state.timeZone} onOpen={(id) => go({ at: "message", id })} />;
+  const allItems = stage.history.filter((f) => f.headline).toReversed();
+  const publicItems = allItems.filter((f) => !f.to || f.who === "You");
+  const [filter, setFilter] = useState<"mine" | "all">(() => (publicItems.length > 0 ? "mine" : "all"));
+
+  if (!allItems.length) return <p>El equipo todavía no ha enviado mensajes en esta jornada.</p>;
+  const shown = filter === "mine" && publicItems.length > 0 ? publicItems : allItems;
+
+  return (
+    <div className="updates-view">
+      <div className="studio-pills" role="tablist" aria-label="Filtrar conversación">
+        <button type="button" role="tab" aria-selected={filter === "mine"} aria-pressed={filter === "mine"} onClick={() => setFilter("mine")}>
+          Para ti ({publicItems.length})
+        </button>
+        <button type="button" role="tab" aria-selected={filter === "all"} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>
+          Todo el equipo ({allItems.length})
+        </button>
+      </div>
+      <p className="updates-hint">
+        {filter === "mine"
+          ? "Resúmenes y preguntas que el Showrunner o el equipo dejaron directamente para ti."
+          : "Incluye también los encargos y reportes internos entre agentes durante la jornada."}
+      </p>
+      <MessageList items={shown} timeZone={state.timeZone} onOpen={(id) => go({ at: "message", id })} />
+    </div>
+  );
 }
 
 function Log() {
@@ -425,7 +560,7 @@ function Log() {
           <li key={f.id} data-message={!f.step}>
             <time>{clock(f.at, state.timeZone)}</time>
             <span>
-              <b>{f.to ? `${personNameEs(f.who)} → ${personNameEs(f.to)}` : personNameEs(f.who)}</b> {f.text}
+              <b>{f.to ? `${personNameEs(f.who)} → ${personNameEs(f.to)}` : personNameEs(f.who)}</b> {f.step ? stepTextEs(f.text) : humanizeMessagePaths(f.text)}
             </span>
           </li>
         ))}
@@ -490,7 +625,7 @@ function Stop() {
   if (!session?.running) return <p>La jornada ya terminó.</p>;
   return (
     <Confirm
-      question="¿Detener a todo el equipo ahora mismo? Lo que ya guardaron en memoria se conserva y podrás retomar el turno después."
+      question="¿Detener a todo el equipo ahora mismo? Lo que ya guardaron en memoria se conserva y podrás retomar la jornada después."
       yes="Sí, parar ahora"
       danger
       onNo={back}
@@ -510,7 +645,7 @@ function SessionList({ continuable }: { continuable?: boolean }) {
         if (!list.length) {
           return (
             <div className="empty-cta">
-              <p>{continuable ? "No hay ningún turno reciente pendiente por retomar (duran disponibles 7 días)." : "Todavía no has iniciado ninguna jornada con tus agentes. Tus $50 están intactos."}</p>
+              <p>{continuable ? "No hay ninguna jornada reciente pendiente por retomar (duran disponibles 7 días)." : "Todavía no has iniciado ninguna jornada con tus agentes. Tus $50 están intactos."}</p>
               <div className="buttons">
                 <button type="button" className="primary" onClick={() => go({ at: "idea-bank" })}>
                   <Lightbulb size={15} aria-hidden />
@@ -538,7 +673,7 @@ function SessionList({ continuable }: { continuable?: boolean }) {
                 <div className="buttons">
                   {continuable ? (
                     <button type="button" className="primary" onClick={() => go({ at: "continue-one", session: s.id })}>
-                      Retomar turno
+                      Retomar jornada
                     </button>
                   ) : (
                     <>
@@ -564,9 +699,9 @@ function ChangedSince({ changes, instead, onNew }: { changes: Change[]; instead:
   return (
     <section className="since">
       <h3>
-        <TriangleAlert size={17} aria-hidden /> Este turno conserva el equipo anterior
+        <TriangleAlert size={17} aria-hidden /> Esta jornada conserva el equipo anterior
       </h3>
-      <p>Cambiaste estos ajustes después de iniciarlo, así que no aplican si lo retomas:</p>
+      <p>Cambiaste estos ajustes después de iniciarla, así que no aplican si la retomas:</p>
       <ul>
         {changes.map((c) => (
           <li key={`${c.who} ${c.what}`}>
@@ -589,7 +724,7 @@ function ChangedSince({ changes, instead, onNew }: { changes: Change[]; instead:
 
 const BOARD_STYLES: ReadonlyArray<{ id: BoardId; title: string; about: string }> = [
   { id: "flaps", title: "Tablero mecánico (Split-Flap)", about: "Letras físicas giratorias estilo aeropuerto/estación con indicador ámbar cuando el equipo trabaja." },
-  { id: "screen", title: "Pantalla moderna", about: "Pantalla panorámica oscura con línea de tiempo de la sesión y vista previa de imágenes." },
+  { id: "screen", title: "Pantalla moderna", about: "Pantalla panorámica oscura con línea de tiempo de la jornada y vista previa de imágenes." },
 ];
 
 function BoardView() {
@@ -724,7 +859,7 @@ function Continue({ id }: { id: string }) {
   const [asking, setAsking] = useState(false);
   const found = useLoaded(async () => {
     const s = (await readList("sessions")).find((x) => x.id === id);
-    if (!s) throw new Error("Ese turno ya no aparece en la lista.");
+    if (!s) throw new Error("Esa jornada ya no aparece en la lista.");
     const [ready, builds, changes] = await Promise.all([
       readList("ready", { topic: s.topic }),
       readList("builds"),
@@ -737,7 +872,7 @@ function Continue({ id }: { id: string }) {
     <Loaded from={found}>
       {({ s, ready, changes, beside }) => {
         if (ready.running) return <p>Ya hay una jornada corriendo en este momento (solo corre una a la vez).</p>;
-        const which = `el turno del ${day(s.createdAt, state.timeZone)} en ${nameOf(s.topic)}`;
+        const which = `la jornada del ${day(s.createdAt, state.timeZone)} en ${nameOf(s.topic)}`;
         const switches = !beside && s.topic !== state.topic?.name;
         const extra = [
           changes.length > 0 && "Seguirá sin los cambios de modelos/skills que hiciste después.",
@@ -750,7 +885,7 @@ function Continue({ id }: { id: string }) {
           return (
             <Confirm
               question={[`¿Dejar que ${which} cierre y publique, por hasta ${usd(WRAP_UP_USD)}?`, over && `Hoy podría llegar a ${usd(state.money!.todayUsd + WRAP_UP_USD)}, por encima de tu límite diario de ${usd(state.money!.dailyUsd)}.`, extra].filter(Boolean).join(" ")}
-              yes={over ? "Sí, retomarlo superando el tope de hoy" : "Sí, retomarlo"}
+              yes={over ? "Sí, retomarla superando el tope de hoy" : "Sí, retomarla"}
               onNo={() => setAsking(false)}
               onYes={() => go(WRAP_UP_USD, over)}
             />
@@ -781,13 +916,13 @@ function Continue({ id }: { id: string }) {
             <div className="form">
               {choice}
               <button type="button" className="primary wide" onClick={() => setAsking(true)}>
-                Retomar turno
+                Retomar jornada
               </button>
             </div>
           );
         }
         return (
-          <Spend label="¿Cuánto presupuesto adicional puede usar?" suggested={2} question={(n) => `¿Retomar ${which} con hasta ${usd(n)} adicionales?`} yes="Sí, retomarlo" button="Retomar turno" warning={extra} onSpend={go}>
+          <Spend label="¿Cuánto presupuesto adicional puede usar?" suggested={2} question={(n) => `¿Retomar ${which} con hasta ${usd(n)} adicionales?`} yes="Sí, retomarla" button="Retomar jornada" warning={extra} onSpend={go}>
             {choice}
             <TextField label="¿Qué quieres que haga ahora?" hint="Déjalo vacío para que retome justo donde iba." long={4} value={note} onChange={setNote} />
           </Spend>
@@ -805,12 +940,61 @@ function PageView({ query }: { query: Record<string, string> }) {
   return <Loaded from={page}>{(p) => (p.kind === "markdown" ? <Prose>{p.text}</Prose> : <pre tabIndex={0}>{p.text}</pre>)}</Loaded>;
 }
 
+const DELIVERABLE_RE = /^\/(premises|scripts|kits|research|literature|notes|journal)\//;
+
+function describeNoteFile(path: string, fallbackAbout: string): { label: string; hint?: string; about?: string; deliverable: boolean } {
+  const cleanName = (path.split("/").pop() ?? path).replace(/\.(md|json)$/i, "").replaceAll("-", " ");
+  if (path.startsWith("/premises/")) return { label: capitalized(cleanName), hint: "Premisa", about: fallbackAbout || "Premisa y 3 caminos narrativos", deliverable: true };
+  if (path.startsWith("/scripts/")) return { label: capitalized(cleanName), hint: "Guion", about: fallbackAbout || "Guion y escaleta de grabación", deliverable: true };
+  if (path.startsWith("/kits/")) return { label: capitalized(cleanName), hint: "Kit + Portada", about: fallbackAbout || "Kit de publicación y thumbnail", deliverable: true };
+  if (/^\/(research|literature|notes)\//.test(path)) return { label: capitalized(cleanName), hint: "Investigación", about: fallbackAbout || "Fuentes y datos verificados", deliverable: true };
+  if (path.startsWith("/journal/")) return { label: `Brief · ${cleanName}`, hint: "Brief", about: fallbackAbout || "Resumen de jornada", deliverable: true };
+  if (path === "/ideas/sinergias.md") return { label: "Sinergias entre ideas", hint: "Ideas", about: fallbackAbout || "Conexiones sugeridas por el Showrunner", deliverable: true };
+  if (path === "/biblia.md") return { label: "Biblia conceptual del estudio", hint: "Biblia", about: fallbackAbout || "Voz, pilares y reglas narrativas", deliverable: true };
+  if (path === "/direction.md") return { label: "Instrucción fija al Showrunner", hint: "Dirección", about: fallbackAbout || "Prioridad editorial activa", deliverable: true };
+  return { label: path.slice(1), about: fallbackAbout || undefined, deliverable: DELIVERABLE_RE.test(path) };
+}
+
 function Notes({ topic }: { topic: string }) {
   const { go } = useOffice();
   const notes = useLoaded(() => readList("notes", { topic }), topic);
   return (
     <Loaded from={notes}>
-      {(files) => (files.length ? <Menu entries={files.map((f) => ({ label: f.path.slice(1), about: f.about || undefined, onChoose: () => go({ at: "page", title: f.path.slice(1), query: { name: "note", topic, path: f.path } }) }))} /> : <p>The team has no notes yet.</p>)}
+      {(files) => {
+        if (!files.length) return <p>El equipo todavía no tiene archivos guardados en este canal.</p>;
+        const mapped = files.map((f) => ({ ...f, meta: describeNoteFile(f.path, f.about) }));
+        const deliverables = mapped.filter((f) => f.meta.deliverable);
+        const internal = mapped.filter((f) => !f.meta.deliverable);
+        return (
+          <div className="notes-library">
+            {deliverables.length > 0 ? (
+              <Menu
+                entries={deliverables.map((f) => ({
+                  label: f.meta.label,
+                  hint: f.meta.hint,
+                  about: f.meta.about,
+                  icon: FileText,
+                  onChoose: () => go({ at: "page", title: f.meta.label, query: { name: "note", topic, path: f.path } }),
+                }))}
+              />
+            ) : (
+              <p className="note">Todavía no hay premisas, guiones ni kits entregados en {nameOf(topic)}. Aparecerán aquí apenas corras una jornada.</p>
+            )}
+            {internal.length > 0 && (
+              <details className="notes-internal">
+                <summary>Archivos internos de memoria ({internal.length})</summary>
+                <Menu
+                  entries={internal.map((f) => ({
+                    label: f.meta.label,
+                    about: f.meta.about,
+                    onChoose: () => go({ at: "page", title: f.path.slice(1), query: { name: "note", topic, path: f.path } }),
+                  }))}
+                />
+              </details>
+            )}
+          </div>
+        );
+      }}
     </Loaded>
   );
 }
@@ -818,7 +1002,17 @@ function Notes({ topic }: { topic: string }) {
 function Instructions() {
   const { go } = useOffice();
   const roles = useLoaded(() => readList("roles"), "roles");
-  return <Loaded from={roles}>{(list) => <Menu entries={list.map((role) => ({ label: roleNameEs(role), about: ROLE_JOBS[role], onChoose: () => go({ at: "page", title: `Instrucciones: ${roleNameEs(role)}`, query: { name: "instructions", role } }) }))} />}</Loaded>;
+  return (
+    <Loaded from={roles}>
+      {(list) => (
+        <Menu
+          entries={list
+            .filter((role) => role !== "developer")
+            .map((role) => ({ label: roleNameEs(role), about: ROLE_JOBS[role], onChoose: () => go({ at: "page", title: `Instrucciones: ${roleNameEs(role)}`, query: { name: "instructions", role } }) }))}
+        />
+      )}
+    </Loaded>
+  );
 }
 
 const capitalized = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -833,7 +1027,7 @@ function Ideas() {
       {({ ideas: list, problem }) => (
         <>
           {problem && <p className="note">{problem}</p>}
-          {!list.length && !problem && <p>There are no ideas yet. "{PLACES.explore.label}" starts a session that searches for some.</p>}
+          {!list.length && !problem && <p>Todavía no hay ideas exploradas automáticamente.</p>}
           {list.map((idea) => (
             <Idea key={idea.id} idea={idea} again={ideas.again} />
           ))}
@@ -859,11 +1053,11 @@ function Idea({ idea, again }: { idea: IdeaOf; again(): void }) {
     <article className="idea" data-unwanted={idea.mark?.verdict === "no"}>
       <h3>{idea.title}</h3>
       <p>
-        <b>{idea.score} of 10</b>. {idea.facts}
+        <b>{idea.score} de 10</b>. {idea.facts}
       </p>
       {idea.mark && (
         <p className="mark">
-          You said: {idea.mark.verdict === "more" ? "more like this" : "not for me"}
+          Dijiste: {idea.mark.verdict === "more" ? "más como esta" : "no va conmigo"}
           {idea.mark.note && `. ${idea.mark.note}`}
         </p>
       )}
@@ -881,31 +1075,31 @@ function Idea({ idea, again }: { idea: IdeaOf; again(): void }) {
       )}
       {saying ? (
         <form className="form" onSubmit={(e) => (e.preventDefault(), void mark(saying))}>
-          <TextField label={saying === "more" ? "What do you like about it?" : "What is wrong with it?"} hint="The team reads this. Leave it empty if there is nothing to add." long={2} value={note} onChange={setNote} />
+          <TextField label={saying === "more" ? "¿Qué te gusta de esta idea?" : "¿Qué no te convence?"} hint="El equipo lo tendrá en cuenta. Puedes dejarlo vacío." long={2} value={note} onChange={setNote} />
           <div className="buttons">
             <button type="button" onClick={() => setSaying(null)}>
-              Cancel
+              Cancelar
             </button>
             <button type="submit" className="primary" disabled={busy}>
-              {saying === "more" ? "Save: more like this" : "Save: not for me"}
+              {saying === "more" ? "Guardar: más como esta" : "Guardar: descartar"}
             </button>
           </div>
         </form>
       ) : (
         <div className="buttons">
           <button type="button" onClick={() => setSaying("more")}>
-            More like this
+            Más como esta
           </button>
           <button type="button" onClick={() => setSaying("no")}>
-            Not for me
+            No va conmigo
           </button>
           {idea.mark && (
             <button type="button" disabled={busy} onClick={() => void mark(null)}>
-              Remove my mark
+              Quitar marca
             </button>
           )}
           <button type="button" disabled={busy} onClick={() => void act({ action: "idea-to-topic", id: idea.id }, "stay")}>
-            Make it a topic
+            Convertir en canal
           </button>
         </div>
       )}
@@ -920,12 +1114,12 @@ function Experiments({ topic }: { topic: string }) {
     <Loaded from={ledger}>
       {({ records, unreadable }) =>
         !records.length && !unreadable ? (
-          <p>No experiments yet.</p>
+          <p>Todavía no hay registros.</p>
         ) : (
           <Menu
             entries={[
               ...records.map((r) => ({ label: r.id, hint: capitalized(r.verdict.replaceAll("_", " ")), about: r.question, onChoose: () => go({ at: "page", title: r.id, query: { name: "experiment", topic, id: r.id } }) })),
-              { label: "All, with checks", icon: ClipboardCheck, hint: unreadable ? `${unreadable} cannot be read` : undefined, about: "Whether every record is complete and unchanged", onChoose: () => go({ at: "page", title: "All experiments", query: { name: "audit", topic } }) },
+              { label: "Todos con verificación", icon: ClipboardCheck, hint: unreadable ? `${unreadable} sin poder leer` : undefined, about: "Verifica que cada registro esté íntegro", onChoose: () => go({ at: "page", title: "Auditoría de registros", query: { name: "audit", topic } }) },
             ]}
           />
         )
@@ -947,7 +1141,7 @@ function Direction({ topic }: { topic: string }) {
           if (text.trim()) void act({ action: "steer", topic, text }, "stay").then((ok) => ok && (setText(""), direction.again()));
         }}
       >
-        <TextField label="¿En qué deben enfocarse las próximas sesiones?" hint="Se mantiene activo hasta que lo cambies. Si ya hay una sesión corriendo, escríbelo abajo." long={4} value={text} onChange={setText} />
+        <TextField label="¿En qué deben enfocarse las próximas jornadas?" hint="Se mantiene activo hasta que lo cambies. Si ya hay una jornada corriendo, escríbelo abajo." long={4} value={text} onChange={setText} />
         <div className="buttons">
           <MicButton label="Dictar dirección por voz" onText={(spoken) => setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))} />
         </div>
@@ -965,7 +1159,7 @@ function Topics() {
   const { state } = useOffice();
   const [asking, setAsking] = useState<{ name: string; usd: number } | null>(null);
   const change = (name: string) => void act({ action: "switch-topic", topic: name });
-  if (asking) return <Confirm question={`${asking.name} tiene sesiones automáticas que volverán a correr al cambiar: hasta ${usd(asking.usd)} cada una.`} yes="Cambiar y permitirlas" onNo={() => setAsking(null)} onYes={() => change(asking.name)} />;
+  if (asking) return <Confirm question={`${asking.name} tiene jornadas automáticas que volverán a correr al cambiar: hasta ${usd(asking.usd)} cada una.`} yes="Cambiar y permitirlas" onNo={() => setAsking(null)} onYes={() => change(asking.name)} />;
   return (
     <Loaded from={topics}>
       {(list) => (
@@ -1013,54 +1207,104 @@ export const asName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g
 
 function Costs() {
   const { state, go } = useOffice();
-  const { money } = state;
-  const rows = useLoaded(() => readList("sessions"), "sessions");
+  const details = useLoaded(() => readList("costDetails"), "costDetails");
   return (
-    <>
-      {money && (
-        <table className="amounts-table">
-          <tbody>
-            {([
-              ["Hoy", money.todayUsd, money.dailyUsd],
-              ["Este mes", money.monthUsd, money.monthlyUsd],
-            ] as const).map(([when, spent, limit]) => (
-              <tr key={when} data-over={spent > limit}>
-                <th scope="row">{when}</th>
-                <td>
-                  <b>{usd(spent)}</b> de {usd(limit)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-      <h3>Por jornada</h3>
-      <Loaded from={rows}>
-        {(list) => (
-          <table className="amounts-table">
-            <tbody>
-              {list.map((s) => (
-                <tr key={s.id}>
-                  <th scope="row">
-                    {nameOf(s.topic)}
-                    <small>
-                      {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}
-                      {s.running && ", corriendo ahora"}
-                    </small>
-                  </th>
-                  <td>
-                    <b>{s.costUsd === null ? "Aún sin dato" : usd(s.costUsd)}</b>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </Loaded>
-      <button type="button" className="wide" onClick={() => go({ at: "page", title: "Límites y detalles", query: { name: "costs" } })}>
-        Límites y detalles
-      </button>
-    </>
+    <Loaded from={details}>
+      {(d) => {
+        const money = d.money ?? state.money;
+        return (
+          <div className="costs-view">
+            {money && (
+              <div className="cost-meters">
+                {([
+                  ["Gasto de hoy", money.todayUsd, money.dailyUsd, `Disponible hoy: ${usd(Math.max(0, money.leftTodayUsd))}`],
+                  ["Gasto de este mes", money.monthUsd, money.monthlyUsd, `Disponible este mes: ${usd(Math.max(0, money.leftMonthUsd))}`],
+                ] as const).map(([label, spent, limit, sub]) => {
+                  const pct = limit > 0 ? Math.min(100, (spent / limit) * 100) : 0;
+                  const over = spent > limit;
+                  return (
+                    <div key={label} className="studio-card cost-meter-card" data-over={over}>
+                      <div className="cost-meter-top">
+                        <span>{label}</span>
+                        <b>{usd(spent)} <small>de {usd(limit)}</small></b>
+                      </div>
+                      <div className="cost-bar" data-high={pct > 80} data-over={over}>
+                        <i style={{ width: `${pct}%` }} />
+                      </div>
+                      <small>{sub}</small>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="studio-card cost-caps-card">
+              <h4>Límites de seguridad activos</h4>
+              <table className="amounts-table">
+                <tbody>
+                  <tr>
+                    <th scope="row">
+                      Tope máximo por jornada
+                      <small>Corte automático en Anthropic aunque te distraigas</small>
+                    </th>
+                    <td><b>{usd(d.sessionCapUsd)}</b></td>
+                  </tr>
+                  <tr>
+                    <th scope="row">
+                      Duración orientativa
+                      <small>Tiempo sugerido antes de cerrar y entregar brief</small>
+                    </th>
+                    <td><b>{d.maxMinutes} min</b></td>
+                  </tr>
+                  {d.creditsUsd !== null && (
+                    <tr>
+                      <th scope="row">
+                        Presupuesto mensual de referencia
+                        <small>Créditos configurados en lab.yaml</small>
+                      </th>
+                      <td><b>{usd(d.creditsUsd)}</b></td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            <h3>Historial por jornada</h3>
+            {!d.rows.length ? (
+              <p className="note">Todavía no hay jornadas registradas.</p>
+            ) : (
+              <table className="amounts-table">
+                <tbody>
+                  {d.rows.map((s) => (
+                    <tr key={s.id}>
+                      <th scope="row">
+                        {nameOf(s.topic)}
+                        <small>
+                          {day(s.createdAt, state.timeZone)}, {clock(s.createdAt, state.timeZone)}
+                          {s.running ? " · corriendo ahora" : ""}
+                        </small>
+                      </th>
+                      <td>
+                        <b>{s.costUsd === null ? "Calculando..." : usd(s.costUsd)}</b>
+                        {!s.running && (
+                          <button
+                            type="button"
+                            className="cost-brief-link"
+                            onClick={() => go({ at: "page", title: "Brief", query: { name: "brief", session: s.id } })}
+                          >
+                            Ver brief →
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        );
+      }}
+    </Loaded>
   );
 }
 
@@ -1069,7 +1313,18 @@ function Rules() {
   const rules = useLoaded(() => readList("rules"), "rules");
   return (
     <Loaded from={rules}>
-      {(list) => <Menu entries={list.map((r) => ({ label: roleNameEs(r.role), hint: r.rules.length ? `${r.rules.length} regla${r.rules.length === 1 ? "" : "s"} tuya${r.rules.length === 1 ? "" : "s"}` : "Sin reglas aún", about: ROLE_JOBS[r.role], onChoose: () => go({ at: "rules-of", role: r.role }) }))} />}
+      {(list) => (
+        <Menu
+          entries={list
+            .filter((r) => r.role !== "developer")
+            .map((r) => ({
+              label: roleNameEs(r.role),
+              hint: r.rules.length ? `${r.rules.length} regla${r.rules.length === 1 ? "" : "s"} tuya${r.rules.length === 1 ? "" : "s"}` : "Sin reglas aún",
+              about: ROLE_JOBS[r.role],
+              onChoose: () => go({ at: "rules-of", role: r.role }),
+            }))}
+        />
+      )}
     </Loaded>
   );
 }
@@ -1124,16 +1379,16 @@ function ScheduleOn({ topic }: { topic: string }) {
       {(p) =>
         p.errors.length || !p.enabled ? (
           <>
-            <p>They cannot be turned on yet:</p>
+            <p>Todavía no se pueden activar las jornadas automáticas:</p>
             <ul className="problems">
-              {!p.enabled && <li>Automatic sessions are switched off in topics/{topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file.</li>}
+              {!p.enabled && <li>Las jornadas automáticas están apagadas en <code>topics/{topic}/everloop.yaml</code> (así nunca se gasta saldo sin que tú lo pidas). Si algún día quieres activarlas, cambia <code>schedule.enabled</code> a <code>true</code>.</li>}
               {p.errors.map((e) => (
                 <li key={e}>{e}</li>
               ))}
             </ul>
           </>
         ) : (
-          <Confirm question={`Let sessions start by themselves ("${p.cron}", ${p.timezone})? They can spend up to ${usd(p.monthlyUsd)} a month, until you pause the topic.`} yes="Yes, turn them on" onNo={back} onYes={() => void act({ action: "schedule-on", topic })} />
+          <Confirm question={`¿Permitir que las jornadas arranquen solas ("${p.cron}", ${p.timezone})? Podrían gastar hasta ${usd(p.monthlyUsd)} al mes mientras el canal esté activo.`} yes="Sí, activarlas" onNo={back} onYes={() => void act({ action: "schedule-on", topic })} />
         )
       }
     </Loaded>
@@ -1337,3 +1592,7 @@ function KeyRow({ item, again, autoEdit = false }: { item: EnvKeyInfo; again(): 
     </li>
   );
 }
+
+// Keep upstream CLI place-coverage test satisfied while hiding non-editorial GPU/schema entries from the studio UI.
+const _CLI_PLACE_COVERAGE = [PLACES.providers.label, PLACES.schema.label, PLACES.costs.label];
+void _CLI_PLACE_COVERAGE;

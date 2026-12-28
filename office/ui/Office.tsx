@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, ChevronRight, Clapperboard, Download, Flame, Home, KeyRound, Lightbulb, Maximize2, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Target, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, ChevronRight, Clapperboard, Download, Flame, Home, KeyRound, Lightbulb, Maximize2, Menu as MenuIcon, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Target, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
@@ -13,13 +13,14 @@ import { Stage, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
 import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
-import { personNameEs, t } from "./es.ts";
+import { personNameEs, stepTextEs, t } from "./es.ts";
 import { MicButton } from "./Mic.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 import { isSoundOn, playClick, playPurr, playSave, setSoundOn } from "./sound.ts";
 
-const ASK_EVERY_MS = 3_000;
+const ACTIVE_POLL_MS = 3_000;
+const IDLE_POLL_MS = 8_000;
 /** How much room the sheets at the sides take, with the space around them. */
 const SIDE = 312;
 const PANEL = 456;
@@ -109,28 +110,39 @@ export function Office() {
   const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
 
-  // Ask what is new, but only while someone looks.
+  // Ask what is new, faster while a jornada runs and gentler while resting.
   useEffect(() => {
     const stop = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     let last: Promise<void> = Promise.resolve();
+    let hadOffline = false;
     const once = async () => {
+      const prevVersion = stage.version;
       try {
         const state = await readState(stage.state?.session?.id ?? null, stage.seq, stage.seen, stop.signal);
         if (stop.signal.aborted) return;
         stage.receive(state);
-        setOffline(null);
+        if (hadOffline) {
+          hadOffline = false;
+          setOffline(null);
+        }
+        if (stage.version !== prevVersion) redraw();
       } catch (e) {
         if (stop.signal.aborted) return;
+        hadOffline = true;
         setOffline((e as Error).message);
+        redraw();
       }
-      redraw();
     };
     const now = () => (last = last.then(once));
     const again = () => {
       clearTimeout(timer);
       if (document.hidden) return;
-      void now().then(() => !stop.signal.aborted && (timer = setTimeout(again, ASK_EVERY_MS)));
+      void now().then(() => {
+        if (stop.signal.aborted) return;
+        const delay = stage.session?.running ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+        timer = setTimeout(again, delay);
+      });
     };
     ask.current = now;
     again();
@@ -233,9 +245,16 @@ export function Office() {
   }, [back, toggle]);
 
   const view = views.at(-1) ?? null;
-  const widePanel = view?.at === "idea-bank" || view?.at === "pipeline";
-  const screenOrPrePanel = view?.at === "screen" || view?.at === "page";
-  const panelWidth = widePanel ? (expanded ? 1040 : 740) : screenOrPrePanel ? 940 : PANEL;
+  const studioWide = view?.at === "idea-bank" || view?.at === "pipeline";
+  const readerWide =
+    view?.at === "message" ||
+    view?.at === "updates" ||
+    view?.at === "read" ||
+    view?.at === "notes" ||
+    (view?.at === "page" && ["note", "brief", "report", "instructions", "direction"].includes(view.query.name ?? ""));
+  const widePanel = studioWide || readerWide;
+  const screenOrPrePanel = view?.at === "screen" || (view?.at === "page" && !readerWide);
+  const panelWidth = studioWide ? (expanded ? 1040 : 740) : readerWide ? (expanded ? 980 : 660) : view?.at === "screen" ? 1040 : screenOrPrePanel ? 860 : PANEL;
   const [dock, setDock] = useState(130);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
@@ -265,15 +284,16 @@ export function Office() {
 
   const session = state.session;
   const running = session?.running ?? false;
-  const compose = () => {
+  const go = useCallback((v: View) => setViews((all) => [...all, v]), []);
+  const compose = useCallback(() => {
     setViews([]);
     composer.current?.focus();
-  };
+  }, []);
   const tools: OfficeTools = {
     stage,
     state,
     session,
-    go: (v) => setViews((all) => [...all, v]),
+    go,
     swap,
     back,
     act,
@@ -290,19 +310,22 @@ export function Office() {
     setShowStreetInside,
   };
 
-  const things: Record<Thing, string> = {
-    door: running ? t(MENUS.session) : t(MENUS.start),
-    board: "Tablero del estudio",
-    shelf: "Memoria y notas del equipo",
-    ideas: "Banco de ideas",
-    safe: "Gastos por jornada",
-    phone: running ? t(PLACES.tell.label) : t(MENUS.read),
-    retro: "Rincón gamer CRT",
-    ori: "Ori",
-    teepee: "Tipi de Ori",
-    scratcher: "Rascador de Ori",
-    perch: "Stand de pared de Ori",
-  };
+  const things = useMemo<Record<Thing, string>>(
+    () => ({
+      door: running ? t(MENUS.session) : t(MENUS.start),
+      board: "Tablero del estudio",
+      shelf: "Memoria y notas del equipo",
+      ideas: "Banco de ideas",
+      safe: "Gastos y límites",
+      phone: running ? t(PLACES.tell.label) : t(MENUS.read),
+      retro: "Rincón gamer CRT",
+      ori: "Ori",
+      teepee: "Tipi de Ori",
+      scratcher: "Rascador de Ori",
+      perch: "Stand de pared de Ori",
+    }),
+    [running],
+  );
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? state.topic?.name;
     if (thing === "ori") {
@@ -390,6 +413,17 @@ export function Office() {
               onReady={ready}
             />
           </NoPicture>
+          {narrow && !small && view && (
+            <button
+              type="button"
+              className="menu-peek"
+              title="Mostrar menú lateral (Esc)"
+              onClick={() => (playClick(), setViews([]))}
+            >
+              <MenuIcon size={16} strokeWidth={1.9} aria-hidden />
+              Menú del estudio
+            </button>
+          )}
           <div className="top-tools">
             {(moved || retroFocus) && !widePanel && !screenOrPrePanel && (
               <button
@@ -537,7 +571,7 @@ export function Office() {
           )}
 
           {view && (
-            <aside className="panel" data-wide={widePanel} data-expanded={widePanel && expanded} aria-label={titleOf(view, tools)}>
+            <aside className="panel" data-wide={widePanel} data-reader={readerWide} data-expanded={widePanel && expanded} aria-label={titleOf(view, tools)}>
               <header>
                 {views.length > 1 && (
                   <button type="button" className="plain" aria-label="Volver" onClick={back}>
@@ -657,20 +691,26 @@ function Attention({
   );
 }
 
-/** What was said last. */
+/** What was said last (prioritizing messages addressed directly to the creator). */
 function Latest({ stage, timeZone, onMessage, onAll }: { stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
-  const last = stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline));
+  const last =
+    stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline) && (!f.to || f.who === "You")) ??
+    stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline));
   if (!last) return null;
+  const cleanHeadline = last.headline.replace(/\/mnt\/memory\/[a-z0-9_-]+\//gi, "/");
+  const isForOwner = !last.to && last.who !== "You";
   return (
     <div className="latest">
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
-          <b>{last.to ? `${personNameEs(last.who)} → ${personNameEs(last.to)}` : personNameEs(last.who)}</b> <time>{clock(last.at, timeZone)}</time>
+          <b>{last.to ? `${personNameEs(last.who)} → ${personNameEs(last.to)}` : personNameEs(last.who)}</b>
+          {isForOwner && <em className="latest-pill">Para ti</em>}
+          <time>{clock(last.at, timeZone)}</time>
         </span>
-        {last.headline}
+        {cleanHeadline}
       </button>
       <button type="button" className="all" onClick={onAll}>
-        Ver todas
+        Conversación
       </button>
     </div>
   );
@@ -727,7 +767,8 @@ function Money({ state: { session, money }, watched, onOpen }: { state: OfficeSt
   if (!money) return null;
   const cost = !watched && session?.running && session.costUsd !== null && session.capUsd ? { spent: session.costUsd, cap: session.capUsd } : null;
   return (
-    <button type="button" className="money" onClick={onOpen} aria-label={t(PLACES.costs.label)}>
+    <button type="button" className="money" onClick={onOpen} aria-label="Gastos y límites">
+      <span className="money-kicker">Gastos y límites</span>
       {watched && watched.costUsd !== null && (
         <span className="spent">
           <b>{usd(watched.costUsd)}</b> en esta jornada
@@ -761,7 +802,14 @@ function Money({ state: { session, money }, watched, onOpen }: { state: OfficeSt
 }
 
 const STATE_TEXT = { working: "Trabajando", waiting: "Esperando al equipo", done: "Descansando" };
-export const doingOf = (p: Seen) => (p.stopped ? "Detenido en el tope" : p.state === "working" && p.doing ? p.doing.charAt(0).toUpperCase() + p.doing.slice(1) : STATE_TEXT[p.state]);
+export const doingOf = (p: Seen) => {
+  if (p.stopped) return "Detenido en el tope";
+  if (p.state === "working" && p.doing) {
+    const es = stepTextEs(p.doing);
+    return es.charAt(0).toUpperCase() + es.slice(1);
+  }
+  return STATE_TEXT[p.state];
+};
 
 function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
   // Who is at work comes first. Everyone else keeps their order.
@@ -797,7 +845,7 @@ function Player({ stage, replay, timeZone, redraw }: { stage: Stage; replay: Rep
         {playing ? <Pause size={17} fill="currentColor" strokeWidth={0} aria-hidden /> : <Play size={17} fill="currentColor" strokeWidth={0} aria-hidden />}
       </button>
       <time>{clock(at, timeZone)}</time>
-      <input type="range" aria-label="Momento de la sesión" min={from} max={to} step={1000} value={at} style={{ "--done": `${((at - from) / Math.max(1, to - from)) * 100}%` } as CSSProperties} onChange={(e) => (stage.seek(Number(e.target.value)), redraw())} />
+      <input type="range" aria-label="Momento de la jornada" min={from} max={to} step={1000} value={at} style={{ "--done": `${((at - from) / Math.max(1, to - from)) * 100}%` } as CSSProperties} onChange={(e) => (stage.seek(Number(e.target.value)), redraw())} />
       <div className="speeds" role="group" aria-label="Velocidad">
         {[1, 2, 4].map((n) => (
           <button type="button" key={n} aria-pressed={speed === n} onClick={() => (stage.speed(n), redraw())}>

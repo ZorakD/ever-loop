@@ -30,7 +30,7 @@ type Query = URLSearchParams;
 
 function need(q: Query, key: string): string {
   const value = q.get(key);
-  if (!value) throw new Error(`${key} is missing`);
+  if (!value) throw new Error(`falta el parámetro ${key}`);
   return value;
 }
 
@@ -38,7 +38,7 @@ function need(q: Query, key: string): string {
 const output = (title: string, argv: (o: Office, q: Query) => string[], kind: Page["kind"] = "text") => async (o: Office, q: Query): Promise<Page> => ({ title, kind, text: await o.run(argv(o, q)) });
 
 const project = (o: Office) => {
-  if (!o.project) throw new Error("there is no topic yet; create one first");
+  if (!o.project) throw new Error("todavía no hay ningún canal; crea uno primero");
   return o.project.config.name;
 };
 
@@ -57,11 +57,11 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
     if (text === null) throw new Error(`No se encontró ${path}`);
     return { title: path.slice(1), kind: path.endsWith(".md") ? "markdown" : "text", text: clean(text) };
   },
-  direction: async (o, q) => ({ title: "Direction", kind: "markdown", text: readDirection(loadProject(o.paths, need(q, "topic")).dir) }),
-  report: output("Report", (_o, q) => ["report", need(q, "topic")], "markdown"),
-  experiment: output("Experiment", (_o, q) => ["results", need(q, "topic"), need(q, "id")]),
-  audit: output("All experiments, with checks", (_o, q) => ["experiments", need(q, "topic"), "--audit"]),
-  costs: output("Spending per session", (o) => ["costs", project(o)]),
+  direction: async (o, q) => ({ title: "Dirección editorial", kind: "markdown", text: readDirection(loadProject(o.paths, need(q, "topic")).dir) }),
+  report: output("Reporte del canal", (_o, q) => ["report", need(q, "topic")], "markdown"),
+  experiment: output("Experimento", (_o, q) => ["results", need(q, "topic"), need(q, "id")]),
+  audit: output("Auditoría de registros", (_o, q) => ["experiments", need(q, "topic"), "--audit"]),
+  costs: output("Gastos por jornada", (o) => ["costs", project(o)]),
   doctor: async (o) => {
     const raw = await o.run(["doctor", ...(o.project ? [project(o)] : [])]);
     const text = raw
@@ -73,35 +73,43 @@ const PAGES: Record<string, (o: Office, q: Query) => Promise<Page>> = {
       .replace(/^Topic (.+)$/gm, "Canal $1")
       .replace(/configuration valid/g, "configuración válida")
       .replace(/unrestricted networking gives the sandbox full egress; prefer limited with an allowed_hosts list/g, "red abierta para que el Investigador pueda consultar cualquier fuente web")
-      .replace(/schedule disabled: "([^"]+)" \(([^)]+)\), worst case (\d+) sessions\/day = ([^,]+), (.+)/g, 'sesiones automáticas apagadas ("$1", $2) — solo corre cuando tú lo pides')
-      .replace(/team not created yet \(choose "Team and settings › Set up or update the team"\)/g, 'equipo aún no subido a Anthropic (gratis: ve a "Equipo y ajustes › Crear o actualizar el equipo" o arranca una sesión)')
+      .replace(/schedule disabled: "([^"]+)" \(([^)]+)\), worst case (\d+) sessions\/day = ([^,]+), (.+)/g, 'jornadas automáticas apagadas ("$1", $2) — solo corre cuando tú lo pides')
+      .replace(/team not created yet \(choose "Team and settings › Set up or update the team"\)/g, 'equipo aún no subido a Anthropic (gratis: ve a "Equipo y ajustes › Crear o actualizar el equipo" o inicia una jornada)')
       .replace(/results repository: ([^\s]+) is reachable \(write access is only proven by the first push\)/g, "repositorio de resultados conectado: $1");
     return { title: "Verificar que todo funcione", kind: "text", text };
   },
-  schedule: output("Plan for automatic sessions", (_o, q) => ["schedule", need(q, "topic")]),
-  status: output("Overview of team and sessions", (o) => ["status", project(o)]),
-  "update-plan": output("What an update would change", (o) => ["provision", project(o), "--dry-run"]),
-  instructions: output("Instructions", (o, q) => {
+  schedule: output("Plan de jornadas automáticas", (_o, q) => ["schedule", need(q, "topic")]),
+  status: output("Resumen de equipo y jornadas", (o) => ["status", project(o)]),
+  "update-plan": output("Qué cambiaría una actualización", (o) => ["provision", project(o), "--dry-run"]),
+  instructions: output("Instrucciones", (o, q) => {
     const role = need(q, "role");
-    if (!rolesOf(o.project!.config).includes(role as Role)) throw new Error(`this team has no ${role}`);
+    if (!rolesOf(o.project!.config).includes(role as Role)) throw new Error(`este equipo no tiene el rol ${role}`);
     return ["prompt", project(o), role];
   }, "markdown"),
-  preview: output("Preview, not sent", (o) => ["run", project(o), "--dry-run"]),
-  agents: output("Agents in your account", () => ["agents"]),
-  login: output("Sign-in to Anthropic", () => ["login"]),
-  init: output("Where things are stored", () => ["init"]),
-  providers: output("GPU options and prices", () => ["providers"]),
-  "gpu-try": output("GPU queue, simulated", () => ["providers", "simulate"]),
+  preview: output("Preview sin enviar", (o) => ["run", project(o), "--dry-run"]),
+  agents: output("Agentes en tu cuenta", () => ["agents"]),
+  login: output("Conexión con Anthropic", () => ["login"]),
+  init: output("Dónde se guarda todo", () => ["init"]),
+  providers: output("Opciones y precios de GPU", () => ["providers"]),
+  "gpu-try": output("Cola de GPU simulada", () => ["providers", "simulate"]),
 };
 
 export async function readPage(o: Office, q: Query): Promise<Page> {
   const page = PAGES[need(q, "name")];
-  if (!page) throw new Error("there is no such page");
+  if (!page) throw new Error("esa página no existe");
   return page(o, q);
 }
 
 const LISTS = {
   sessions: async (o: Office) => o.rows(),
+
+  costDetails: async (o: Office) => ({
+    money: o.money(),
+    sessionCapUsd: o.project?.config.budget.session_usd ?? 5,
+    creditsUsd: o.project?.config.budget.anthropic_monthly_credits_usd ?? null,
+    maxMinutes: o.project?.config.limits.max_session_minutes ?? 90,
+    rows: o.rows(),
+  }),
 
   notes: async (o: Office, q: Query) => {
     const { config } = loadProject(o.paths, need(q, "topic"));
@@ -112,7 +120,7 @@ const LISTS = {
       about:
         about.get(f.path) ??
         (f.path.startsWith("/journal/")
-          ? "Resumen (brief) de una sesión"
+          ? "Resumen (brief) de una jornada"
           : f.path.startsWith("/experiments/")
             ? "Registro de experimento"
             : f.path.startsWith("/premises/")
@@ -150,20 +158,20 @@ const LISTS = {
           id: i.id,
           title: i.title,
           score: i.score,
-          facts: `About ${i.estimated_sessions} sessions, ${i.needs_gpu ? "needs a GPU" : "no GPU needed"}, found ${i.proposed_at}`,
+          facts: `Aprox. ${i.estimated_sessions} jornadas, ${i.needs_gpu ? "requiere GPU" : "sin GPU"}, hallada ${i.proposed_at}`,
           sections: [
-            ...(i.builds_on ? [["Builds on", i.builds_on] as [string, string]] : []),
-            ["Goal", i.objective],
-            ["Question", i.research_question],
-            ["Why", i.why],
-            ["First test", i.first_experiment],
-            ["Risks", i.risks],
+            ...(i.builds_on ? [["Basada en", i.builds_on] as [string, string]] : []),
+            ["Objetivo", i.objective],
+            ["Pregunta", i.research_question],
+            ["Por qué", i.why],
+            ["Primera prueba", i.first_experiment],
+            ["Riesgos", i.risks],
           ],
           sources: i.sources,
           mark: mark ? { verdict: mark.verdict, note: mark.note } : null,
         };
       }),
-      problem: problems.length ? `Something here cannot be read: ${problems.join("; ")}.` : null,
+      problem: problems.length ? `Algunos elementos no se pudieron leer: ${problems.join("; ")}.` : null,
     };
   },
 
@@ -175,7 +183,7 @@ const LISTS = {
         try {
           return { name, title: loadProject(o.paths, name).config.title, state: buildState(o, name) };
         } catch (e) {
-          return { name, title: name, state: "its settings have a problem", problem: (e as Error).message };
+          return { name, title: name, state: "sus ajustes tienen un problema", problem: (e as Error).message };
         }
       });
   },
@@ -189,13 +197,13 @@ const LISTS = {
     return {
       name,
       title: config.title,
-      facts: `${buildState(o, name)}${spent ? `, $${spent.toFixed(2)} spent in the last month` : ""}`,
+      facts: `${buildState(o, name)}${spent ? `, $${spent.toFixed(2)} usados en el último mes` : ""}`,
       sections: [
-        ["You asked for", config.objective.trim()],
-        ...(config.build!.must_have ? [["It must", config.build!.must_have.trim()] as [string, string]] : []),
-        ...(config.build!.style ? [["You like", config.build!.style.trim()] as [string, string]] : []),
-        ...(existsSync(filesDir(dir)) ? [["Your files", filesDir(dir)] as [string, string]] : []),
-        ["The code", codePlace(config)],
+        ["Pediste", config.objective.trim()],
+        ...(config.build!.must_have ? [["Debe incluir", config.build!.must_have.trim()] as [string, string]] : []),
+        ...(config.build!.style ? [["Estilo", config.build!.style.trim()] as [string, string]] : []),
+        ...(existsSync(filesDir(dir)) ? [["Tus archivos", filesDir(dir)] as [string, string]] : []),
+        ["Código", codePlace(config)],
       ],
       plan: plan && clean(plan).replace(/^#\s+.*\n+/, ""),
       needsApproval: o.approval(name) === "needed",
@@ -212,7 +220,7 @@ const LISTS = {
   topics: async (o: Office) => {
     const active = activeTopic(o.paths);
     return listTopics(o.paths).map((name) => {
-      let title = "its settings have a problem";
+      let title = "sus ajustes tienen un problema";
       try {
         title = loadProject(o.paths, name).config.title;
       } catch {
@@ -240,13 +248,13 @@ const LISTS = {
   },
   studio: async (o: Office, q: Query) => {
     const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
-    if (process.env.EVERLOOP_GITHUB_TOKEN && Date.now() - lastAutoSync > 120_000) {
+    if (process.env.EVERLOOP_GITHUB_TOKEN && !process.env.NODE_TEST_CONTEXT && Date.now() - lastAutoSync > 120_000) {
       lastAutoSync = Date.now();
-      await syncMobileInbox(o, topic).catch(() => {});
+      void syncMobileInbox(o, topic).catch(() => {});
     }
     if (isGCalReady(o.paths) && !process.env.NODE_TEST_CONTEXT && Date.now() - lastAutoGCalSync > 60_000) {
       lastAutoGCalSync = Date.now();
-      await syncGoogleCalendar(o, topic).catch(() => {});
+      void syncGoogleCalendar(o, topic).catch(() => {});
     }
     const curation = await readCuration(o, topic).catch(() => null);
     return {
@@ -264,7 +272,7 @@ export type Lists = { [K in keyof typeof LISTS]: Awaited<ReturnType<(typeof LIST
 export async function readList(o: Office, q: Query): Promise<unknown> {
   const name = need(q, "name");
   // "build" needs the name of the build too, so that one is called `of`.
-  if (!Object.hasOwn(LISTS, name)) throw new Error("there is no such list");
+  if (!Object.hasOwn(LISTS, name)) throw new Error("esa lista no existe");
   const args = new URLSearchParams(q);
   if (q.has("of")) args.set("name", q.get("of")!);
   return LISTS[name as keyof typeof LISTS](o, args);
@@ -272,9 +280,9 @@ export async function readList(o: Office, q: Query): Promise<unknown> {
 
 function buildState(o: Office, name: string): string {
   const last = o.sessions.find((s) => s.topic === name);
-  if (!last) return "Not started";
+  if (!last) return "Sin iniciar";
   const planning = o.approval(name) === "needed";
-  if (isActive(last)) return planning ? "Planning now" : "Being built now";
-  return planning ? "Waiting for your answer to the plan" : `Last worked on ${new Date(last.createdAt).toLocaleDateString("en-US", { timeZone: o.timeZone, month: "short", day: "numeric" })}`;
+  if (isActive(last)) return planning ? "Planeando ahora" : "En construcción ahora";
+  return planning ? "Esperando tu aprobación del plan" : `Último avance el ${new Date(last.createdAt).toLocaleDateString("es-CO", { timeZone: o.timeZone, month: "short", day: "numeric" })}`;
 }
 

@@ -17,6 +17,7 @@ import { autoCategorize, parseMobileInbox, pushMobileAgenda, readStudio, syncMob
 import { GCAL_SCOPE, parseDesktopKey, saveGCalKey, syncGoogleCalendar } from "../server/gcal.ts";
 import { Office } from "../server/office.ts";
 import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
+import { cleanMemoryPath, extractMemoryDocs, stepTextEs } from "../ui/es.ts";
 import type { Action } from "../server/actions.ts";
 import type { OfficeState } from "../server/types.ts";
 
@@ -184,7 +185,7 @@ test("starting keeps to the limits, and to one session at a time", async (t) => 
   await act({ action: "sync" }); // reads the sessions again
   const second = await act({ action: "start", topic: "video-upscaling", usd: 2 });
   assert.equal(second.status, 400);
-  assert.match(second.body.error, /only one can run at a time/);
+  assert.match(second.body.error, /solo puede correr una jornada a la vez/);
   assert.ok(!f.ops().includes("sessions.create"));
 });
 
@@ -195,7 +196,7 @@ test("going over today's limit needs its own yes", async (t) => {
   const raise = { action: "raise", session: "sesn_1", usd: 9 } as const;
   assert.equal((await act(raise)).status, 400);
   assert.ok(!f.ops().some((op) => op.startsWith("sessions.update")));
-  assert.equal((await act({ ...raise, overDaily: true })).body.said, "The session may now spend up to $15.00.");
+  assert.equal((await act({ ...raise, overDaily: true })).body.said, "Ahora la jornada puede gastar hasta $15.00.");
   assert.equal(f.calls.find((c) => c.op === "sessions.update sesn_1")!.params.budget.max_list_cost.amount, "1500");
 });
 
@@ -203,7 +204,7 @@ test("messages go only to the session that was on the screen", async (t) => {
   const { act, session, state, f } = await office(t);
   session("running");
   await state();
-  assert.match((await act({ action: "tell", session: "sesn_0", text: "Hello", now: false })).body.error, /not running any more/);
+  assert.match((await act({ action: "tell", session: "sesn_0", text: "Hello", now: false })).body.error, /ya no está corriendo/);
   assert.equal((await act({ action: "tell", session: "sesn_1", text: "Test 60 fps too", now: false })).status, 200);
   assert.match(JSON.stringify(f.calls.find((c) => c.op === "events.send sesn_1")!.params), /Test 60 fps too/);
 });
@@ -211,7 +212,7 @@ test("messages go only to the session that was on the screen", async (t) => {
 test("a rule is only removed if it is still the one that was shown", async (t) => {
   const { act, p } = await office(t);
   addRule(p, "tester", "Test on a phone.");
-  assert.match((await act({ action: "remove-rule", role: "tester", index: 0, rule: "Another one." })).body.error, /nothing was removed/);
+  assert.match((await act({ action: "remove-rule", role: "tester", index: 0, rule: "Another one." })).body.error, /no se eliminó nada/);
   assert.deepEqual(listRules(p, "tester"), ["Test on a phone."]);
   await act({ action: "remove-rule", role: "tester", index: 0, rule: "Test on a phone." });
   assert.deepEqual(listRules(p, "tester"), []);
@@ -220,7 +221,7 @@ test("a rule is only removed if it is still the one that was shown", async (t) =
 test("saving a build starts nothing", async (t) => {
   const { act, ask, f } = await office(t);
   const saved = await act({ action: "new-build", name: "bakery-site", goal: "A small website for a bakery.", askFirst: true });
-  assert.equal(saved.body.said, "bakery-site is saved. Nothing has started yet.");
+  assert.equal(saved.body.said, "bakery-site quedó guardado. Todavía no ha arrancado nada.");
   assert.deepEqual(f.ops().filter((op) => /create|update|send/.test(op)), []);
   assert.equal((await ask("/api/list?name=build&of=bakery-site")).body.needsApproval, true);
 });
@@ -774,4 +775,29 @@ test("Google Calendar uses calendar.app.created secondary calendar, sets 5PM/7AM
   const sync3 = await syncGoogleCalendar(o, "video-upscaling", { fetcher: gcalMockFetch });
   assert.equal(sync3.removed, 1);
   assert.equal(remoteEvents.size, 1);
+});
+
+test("Spanish step translator, 1-click memory document detector and costDetails endpoint work end-to-end", async (t) => {
+  assert.equal(cleanMemoryPath("/mnt/memory/everloop-oiga-esto/premises/demo-pieza.md"), "premises/demo-pieza.md");
+  assert.equal(stepTextEs("reads /mnt/memory/everloop-oiga-esto/premises/demo-pieza.md"), "Leyendo premises/demo-pieza.md");
+  assert.equal(stepTextEs("writes /workspace/results/kit-final.md"), "Escribiendo entregas/kit-final.md");
+  assert.equal(stepTextEs('runs: git commit -m "done" && git push'), "Publicando entregas en tu repositorio privado");
+  assert.equal(stepTextEs("searches the web: historia de pantallas CRT"), "Buscando en la web: historia de pantallas CRT");
+
+  const docs = extractMemoryDocs(
+    "Listos los 3 caminos en /mnt/memory/everloop-oiga-esto/premises/demo-pieza.md y el kit en /kits/demo-kit.md (ver también /premises/demo-pieza.md).",
+  );
+  assert.deepEqual(docs, [
+    { path: "/premises/demo-pieza.md", kind: "Premisa", label: "Premisa: demo pieza" },
+    { path: "/kits/demo-kit.md", kind: "Kit", label: "Kit: demo kit" },
+  ]);
+
+  const { ask, session, o } = await office(t);
+  session("idle");
+  await o.reload();
+  const res = await ask("/api/list?name=costDetails");
+  assert.equal(res.status, 200);
+  assert.equal(res.body.sessionCapUsd, 10);
+  assert.equal(res.body.money.todayUsd, 3);
+  assert.equal(res.body.rows.length, 1);
 });

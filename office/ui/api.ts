@@ -7,13 +7,13 @@ async function reach(url: string, init: RequestInit = {}): Promise<Response> {
     return await fetch(url, init);
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new Error("The office on this computer does not answer. Start it again with npm start");
+    throw new Error("La oficina en este computador no responde. Vuelve a iniciarla con launch-office o npm start.");
   }
 }
 
 async function answer<T>(r: Response): Promise<T> {
   const value = (await r.json()) as T & { error?: string };
-  if (!r.ok) throw new Error(value.error ?? "That did not work");
+  if (!r.ok) throw new Error(value.error ?? "No se pudo completar esa acción.");
   return value;
 }
 

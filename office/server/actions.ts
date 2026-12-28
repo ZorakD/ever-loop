@@ -27,7 +27,7 @@ import type { Office } from "./office.ts";
  */
 
 const text = (max: number) => z.string().trim().max(max);
-const name = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/, "use lowercase letters, digits and dashes, starting with a letter");
+const name = z.string().regex(/^[a-z][a-z0-9-]{1,47}$/, "usa minúsculas, números y guiones, empezando por una letra");
 const note = text(20_000).optional();
 const spend = {
   usd: z.number().min(0.5).max(1000),
@@ -48,11 +48,11 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("start"), topic: name, note, ...spend }),
   z.object({ action: z.literal("continue"), session: z.string(), wrapUp: z.boolean(), note, usd: spend.usd, overDaily: spend.overDaily }),
   z.object({ action: z.literal("answer"), build: name, kind: z.enum(["approve", "change", "more"]), note, ...spend }),
-  z.object({ action: z.literal("new-build"), name, goal: text(20_000).min(20, "please say a little more, in a sentence or two"), repository: z.string().optional(), askFirst: z.boolean() }),
+  z.object({ action: z.literal("new-build"), name, goal: text(20_000).min(20, "descríbelo un poco más, en una o dos frases"), repository: z.string().optional(), askFirst: z.boolean() }),
   z.object({ action: z.literal("update-team"), topic: name }),
   z.object({ action: z.literal("mark-idea"), id: z.string(), verdict: z.enum(["more", "no"]).nullable(), note }),
   z.object({ action: z.literal("idea-to-topic"), id: z.string() }),
-  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "please say a little more, in a sentence or two") }),
+  z.object({ action: z.literal("new-topic"), name, goal: text(4000).min(20, "descríbelo un poco más, en una o dos frases") }),
   z.object({ action: z.literal("switch-topic"), topic: name }),
   z.object({ action: z.literal("steer"), topic: name, text: text(20_000).min(1) }),
   z.object({ action: z.literal("add-rule"), role: z.enum(ROLES), text: text(2000).min(1) }),
@@ -66,7 +66,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("pause"), topic: name, paused: z.boolean() }),
   z.object({ action: z.literal("sync") }),
   z.object({ action: z.literal("schema") }),
-  z.object({ action: z.literal("set-env"), name: z.enum(ENV_KEYS), value: z.string().trim().min(1, "enter a value first").max(2000) }),
+  z.object({ action: z.literal("set-env"), name: z.enum(ENV_KEYS), value: z.string().trim().min(1, "escribe un valor primero").max(2000) }),
   z.object({ action: z.literal("clear-env"), name: z.enum(ENV_KEYS) }),
   z.object({ action: z.literal("add-idea"), topic: name, title: text(200).min(2, "escribe un título primero"), note: text(2000).default(""), group: text(80).default(""), channels: z.array(name).max(4).optional(), parentId: z.string().max(64).optional(), toPipeline: z.boolean().default(false) }),
   z.object({
@@ -115,148 +115,153 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
   switch (a.action) {
     case "tell":
       await messageSession(client, running(o, a.session).id, a.text, { now: a.now });
-      return a.now ? "Sent. The team was interrupted to read it." : "Sent. The manager reads it at its next step.";
+      return a.now ? "Enviado. Interrumpimos al equipo para que lo lea ya mismo." : "Enviado. El Showrunner lo leerá en su siguiente paso.";
 
     case "raise": {
       const s = running(o, a.session);
       const r = await raiseCap({ client, paths, project: requireTopic(s.topic!, paths), sessionId: s.id, addUsd: a.usd, note: a.note || undefined, ignoreDaily: a.overDaily });
-      return `The session may now spend up to ${usd(r.capUsd)}.`;
+      return `Ahora la jornada puede gastar hasta ${usd(r.capUsd)}.`;
     }
 
     case "wrap-up": {
       const r = await wrapUpRunning({ client, paths, sessionId: running(o, a.session).id });
-      return `The team was asked to finish. The session's cap is now ${usd(r.capUsd)}.`;
+      return `Le pedimos al equipo que cierre la jornada. El tope quedó en ${usd(r.capUsd)}.`;
     }
 
     case "stop":
       await stopSession(client, running(o, a.session).id);
-      return "The team was told to stop. That can take a moment.";
+      return "Le indicamos al equipo que detenga la jornada. Puede tardar unos segundos.";
 
     case "start": {
       const project = await getReady(o, a.topic, a.withoutPublishing);
       await startSession({ client, paths, project, note: a.note || undefined, resultsToken: resultsToken(project), capUsd: a.usd, ignoreDaily: a.overDaily });
-      return "Started. It runs in Anthropic's cloud, so you can close this page at any time.";
+      return "¡Jornada iniciada! Corre en la nube de Anthropic, así que puedes cerrar esta pestaña cuando quieras.";
     }
 
     case "continue": {
       const s = o.sessions.find((x) => x.id === a.session);
-      if (!s?.topic) throw new Error("that session is not one of EverLoop's recent sessions");
+      if (!s?.topic) throw new Error("esa jornada no está entre las jornadas recientes de EverLoop");
       if (!o.isBeside(s.topic) && s.topic !== activeTopic(paths)) await o.run(["topic", "switch", s.topic, "--yes"]);
       else await wake(o, s.topic);
       const addUsd = a.wrapUp ? WRAP_UP_USD : a.usd;
       await continueSession({ client, paths, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
-      return `The session is running again, with up to ${usd(addUsd)} more.`;
+      return `La jornada volvió a arrancar con hasta ${usd(addUsd)} adicionales.`;
     }
 
     case "answer": {
       const project = await getReady(o, a.build, a.withoutPublishing);
-      if (a.kind === "change" && !a.note) throw new Error("say what should change");
+      if (a.kind === "change" && !a.note) throw new Error("indica primero qué quieres cambiar");
       await answerBuild({ client, paths, project, kind: a.kind, note: a.note || undefined, usd: a.usd, resultsToken: resultsToken(project), ignoreDaily: a.overDaily });
-      return `The team is at work, for up to ${usd(a.usd)}. You can close this page at any time.`;
+      return `El equipo está trabajando con tope de ${usd(a.usd)}. Puedes cerrar esta pestaña cuando quieras.`;
     }
 
     case "new-build": {
       const problem = nameProblem(paths, a.name) ?? (a.repository ? await repositoryProblem(a.repository) : null);
       if (problem) throw new Error(problem);
       createBuild(paths, { name: a.name, goal: a.goal, repository: a.repository || undefined, askFirst: a.askFirst });
-      return `${a.name} is saved. Nothing has started yet.`;
+      return `${a.name} quedó guardado. Todavía no ha arrancado nada.`;
     }
 
     case "update-team":
       await o.run(["provision", a.topic]);
-      if (o.teamNeeds(requireTopic(a.topic, paths))) throw new Error("the team is still not up to date");
+      if (o.teamNeeds(requireTopic(a.topic, paths))) throw new Error("el equipo todavía no quedó actualizado");
       scheduleVaultBackup(paths);
-      return "The team is up to date.";
+      return "El equipo quedó actualizado en Anthropic (gratis, $0).";
 
     case "mark-idea": {
       const mark = await markIdea(o.memory(EXPLORATION_TOPIC), await idea(o, a.id), a.verdict, a.note);
-      return mark ? "Saved. The next exploring session reads it first." : "Your mark is removed.";
+      return mark ? "Guardado. La próxima jornada de exploración lo leerá primero." : "Marca eliminada.";
     }
 
     case "idea-to-topic": {
       const { slug } = await idea(o, a.id);
       await o.run(["topic", "new", "--from", a.id]);
-      return `The topic ${slug} is created. Switch to it when you want the team to work on it.`;
+      return `El canal ${slug} quedó creado. Cámbiate a él cuando quieras trabajarlo.`;
     }
 
     case "new-topic":
       await o.run(["topic", "new", a.name, "--goal", a.goal]);
       scheduleVaultBackup(paths);
-      return `The topic ${a.name} is created. Switch to it when you want the team to work on it.`;
+      return `El canal ${a.name} quedó creado. Cámbiate a él cuando quieras trabajarlo.`;
 
     case "switch-topic": {
       const before = activeTopic(paths);
       await o.run(["topic", "switch", a.topic, "--yes"]);
       scheduleVaultBackup(paths);
-      return `The topic is now ${a.topic}.${before && before !== a.topic ? ` ${before} is paused and keeps everything it learned.` : ""}`;
+      return `Canal activo: ${a.topic}.${before && before !== a.topic ? ` ${before} conserva toda su memoria y entregas.` : ""}`;
     }
 
     case "steer": {
       const direction = addDirection(requireTopic(a.topic, paths).dir, a.text);
       if (readState(paths, a.topic).memory_store_id) await o.memory(a.topic).write(DIRECTION_PATH, direction);
       scheduleVaultBackup(paths);
-      return "Saved. It applies from the next session on, until you change it.";
+      return "Instrucción fija guardada. El Showrunner la seguirá desde la próxima jornada hasta que la cambies.";
     }
 
     case "add-rule":
       addRule(paths, a.role, a.text);
       scheduleVaultBackup(paths);
-      return "Added. Every team gets it before its next session.";
+      return "Regla agregada. El equipo la recibirá antes de su próxima jornada.";
 
     case "remove-rule": {
       // The file may have been edited since the list was shown.
-      if (listRules(paths, a.role)[a.index] !== a.rule) throw new Error("the rules changed meanwhile, so nothing was removed. Look at the list again");
+      if (listRules(paths, a.role)[a.index] !== a.rule) throw new Error("las reglas cambiaron mientras tanto, así que no se eliminó nada. Revisa la lista de nuevo");
       const removed = removeRule(paths, a.role, a.index);
       scheduleVaultBackup(paths);
-      return `Removed: ${removed}`;
+      return `Regla eliminada: ${removed}`;
     }
 
     case "open-rules": {
       const file = ensureRules(paths, a.role);
       o.open(file);
-      return `Opened ${file}`;
+      return `Abierto: ${file}`;
     }
 
     case "open-build-files": {
       const folder = filesDir(requireTopic(a.build, paths).dir);
       mkdirSync(folder, { recursive: true });
       o.open(folder);
-      return `Put them into ${folder}. The team gets them in a new session.`;
+      return `Guárdalos en ${folder}. El equipo los recibirá en la próxima jornada.`;
     }
 
     case "preview":
       await o.makePreview(a.build);
-      return "Vercel is building the preview. That takes a minute or two.";
+      return "Vercel está construyendo el preview. Tarda uno o dos minutos.";
 
     case "open-preview":
       await o.openPreview(a.build);
-      return "Anyone who has the link can open it now.";
+      return "Ahora cualquiera con el link puede abrirlo.";
 
     case "open-results":
       for (const s of o.sessions.filter((x) => x.topic === a.topic)) {
         if (!(await downloadOutputs(client, paths, a.topic, s.id)).length) continue;
         const folder = join(projectStateDir(paths, a.topic), "sessions", s.id, "outputs");
         o.open(folder);
-        return `Opened ${folder}`;
+        return `Abierto: ${folder}`;
       }
-      return "The team has not made any pictures or files yet.";
+      return "El equipo todavía no ha generado archivos descargables en este PC.";
 
     case "schedule-on":
       if (!requireTopic(a.topic, paths).config.schedule.enabled) {
-        throw new Error(`automatic sessions are switched off in topics/${a.topic}/everloop.yaml. To allow them, set enabled to true under schedule in that file`);
+        throw new Error(`las jornadas automáticas están apagadas en topics/${a.topic}/everloop.yaml. Para permitirlas, cambia enabled a true en schedule`);
       }
-      return o.run(["schedule", a.topic, "--apply", "--yes"]);
+      await o.run(["schedule", a.topic, "--apply", "--yes"]);
+      return "Jornadas automáticas activadas.";
 
     case "pause":
       await o.run([a.paused ? "pause" : "resume", a.topic]);
-      return a.paused ? `${a.topic} is paused: no new sessions until you resume it. A session that is running goes on.` : `${a.topic} can start sessions again.`;
+      return a.paused
+        ? `${a.topic} quedó en pausa: no iniciarán jornadas nuevas hasta que lo reanudes (si hay una corriendo, termina normal).`
+        : `${a.topic} ya puede iniciar jornadas de nuevo.`;
 
     case "sync":
-      if (!o.project) throw new Error("there is no topic yet; create one first");
-      return o.run(["sync", o.project.config.name]);
+      if (!o.project) throw new Error("todavía no hay ningún canal; crea uno primero");
+      await o.run(["sync", o.project.config.name]);
+      return "Memoria sincronizada a este computador.";
 
     case "schema":
-      return o.run(["schema"]);
+      await o.run(["schema"]);
+      return "Esquema generado.";
 
     case "set-env": {
       const { shellOverride } = writeEnvKey(paths.root, a.name, a.value);
@@ -265,19 +270,19 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       if (v && a.name === v.tokenEnv && v.needsRestore && !process.env.NODE_TEST_CONTEXT) {
         const r = await restorePrivateVault(paths);
         await o.reload();
-        return `Token guardado y estudio restaurado automáticamente desde ${r.repoSlug} (${r.restored} archivos recuperados: ${r.topics.join(", ") || "configuración lista"}).`;
+        return `Llave guardada y estudio restaurado automáticamente desde ${r.repoSlug} (${r.restored} archivos recuperados: ${r.topics.join(", ") || "configuración lista"}).`;
       }
       return shellOverride
-        ? `Saved ${a.name} to .env. Note: your shell already sets ${a.name}, which takes precedence until you unset it.`
-        : `Saved ${a.name} to .env. It is active now.`;
+        ? `${a.name} guardada en .env. Ojo: tu sistema ya define ${a.name} en variables de entorno y esa tiene prioridad.`
+        : `${a.name} guardada localmente y activa ahora mismo.`;
     }
 
     case "clear-env": {
       const { shellOverride } = writeEnvKey(paths.root, a.name, null);
       if (a.name === "ANTHROPIC_API_KEY") o.refreshClient();
       return shellOverride
-        ? `Removed ${a.name} from .env. Note: your shell still sets ${a.name}.`
-        : `Removed ${a.name} from .env.`;
+        ? `${a.name} eliminada de .env (tu sistema todavía la define en variables de entorno).`
+        : `${a.name} eliminada de este computador.`;
     }
 
     case "add-idea": {
@@ -390,7 +395,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       requireTopic(a.topic, paths);
       updateTeamMember(paths, a.topic, a.role, { model: a.model, effort: a.effort, skills: a.skills });
       scheduleVaultBackup(paths);
-      return `Ajustes de ${a.role} guardados en ${a.topic}. Dale a "Configurar o actualizar el equipo" (gratis) antes de la próxima sesión.`;
+      return `Ajustes de ${a.role} guardados en ${a.topic}. Dale a "Crear o actualizar el equipo" (gratis, $0) antes de la próxima jornada.`;
     }
 
     case "backup-vault": {
@@ -433,12 +438,12 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
 /** The page may show a session that has ended meanwhile, or another one. */
 function running(o: Office, id: string) {
   const s = o.running();
-  if (!s || s.id !== id) throw new Error("that session is not running any more");
+  if (!s || s.id !== id) throw new Error("esa jornada ya no está corriendo");
   return s;
 }
 
 async function getReady(o: Office, topic: string, withoutPublishing: boolean): Promise<LoadedProject> {
-  if (o.running()) throw new Error("a session is running, and only one can run at a time. Wrap it up or stop it first; you can continue it later");
+  if (o.running()) throw new Error("ya hay una jornada en curso y solo puede correr una jornada a la vez. Ciérrala o párala primero; luego podrás retomarla");
   const project = requireTopic(topic, o.paths);
   const { publishing } = o.ready(topic);
   if (publishing && !withoutPublishing) throw new Error(publishing);
@@ -455,12 +460,12 @@ async function wake(o: Office, topic: string): Promise<void> {
 async function idea(o: Office, id: string) {
   const text = await o.memory(EXPLORATION_TOPIC).read(IDEAS_PATH);
   const found = text === null ? undefined : parseIdeas(text).ideas.find((i) => i.id === id);
-  if (!found) throw new Error(`${id} is not on the list any more`);
+  if (!found) throw new Error(`${id} ya no está en la lista`);
   return found;
 }
 
 async function repositoryProblem(url: string): Promise<string | null> {
-  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url)) return "the address should look like https://github.com/you/bakery-site";
+  if (!/^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/.test(url)) return "la dirección debe verse así: https://github.com/tu-usuario/mi-proyecto";
   const problem = (await checkResultsRepository(url, "main", process.env.EVERLOOP_GITHUB_TOKEN, "EVERLOOP_GITHUB_TOKEN")).find((f) => f.ok === false);
   return problem ? problem.message.replace(/^results repository: /, "") : null;
 }

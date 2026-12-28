@@ -1,5 +1,5 @@
 import { BookOpen, Check, ChevronRight, Coffee, Copy, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
 import type { Role } from "../server/types.ts";
@@ -117,32 +117,32 @@ function CopyablePre({ children }: { children?: ReactNode }) {
   );
 }
 
+const REMARK_PLUGINS = [gfm];
+const MD_COMPONENTS = {
+  img: ({ alt }: { alt?: string }) => <em>Imagen: {alt || "sin descripción"}</em>,
+  a: ({ href, children: text }: { href?: string; children?: ReactNode }) => (
+    <a href={href} target="_blank" rel="noreferrer noopener">
+      {text}
+    </a>
+  ),
+  pre: ({ children: block }: { children?: ReactNode }) => <CopyablePre>{block}</CopyablePre>,
+  table: ({ children: rows }: { children?: ReactNode }) => (
+    <div className="prose-table-wrap">
+      <table>{rows}</table>
+    </div>
+  ),
+};
+
 /** Texts come from agents: pictures in them are not loaded, and links open outside. */
-export function Prose({ children }: { children: string }) {
+export const Prose = memo(function Prose({ children }: { children: string }) {
   return (
     <div className="prose">
-      <Markdown
-        remarkPlugins={[gfm]}
-        components={{
-          img: ({ alt }) => <em>Picture: {alt || "without a description"}</em>,
-          a: ({ href, children: text }) => (
-            <a href={href} target="_blank" rel="noreferrer noopener">
-              {text}
-            </a>
-          ),
-          pre: ({ children: block }) => <CopyablePre>{block}</CopyablePre>,
-          table: ({ children: rows }) => (
-            <div className="wide">
-              <table>{rows}</table>
-            </div>
-          ),
-        }}
-      >
+      <Markdown remarkPlugins={REMARK_PLUGINS} components={MD_COMPONENTS}>
         {children}
       </Markdown>
     </div>
   );
-}
+});
 
 export function Sections({ sections }: { sections: ReadonlyArray<readonly [string, string]> }) {
   return (

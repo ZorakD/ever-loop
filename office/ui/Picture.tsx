@@ -68,7 +68,7 @@ export function Viewer({ src, alt, nth, onKnown, onTake }: { src: string; alt: s
             <button
               type="button"
               key={i}
-              aria-label={`Open picture ${i + 1} of ${parts.length}`}
+              aria-label={`Abrir imagen ${i + 1} de ${parts.length}`}
               style={{ left: `${p.left * 100}%`, top: `${p.top * 100}%`, width: `${p.wide * 100}%`, height: `${p.high * 100}%` }}
               onClick={(e) => onTake?.({ size: { w: parts[i]!.w, h: parts[i]!.h }, nth: i }, e.currentTarget)}
             >

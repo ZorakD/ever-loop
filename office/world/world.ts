@@ -426,7 +426,8 @@ export class World {
           a.path = [];
           a.goal = null;
         }
-        t.left = Math.min(9, Math.max(3.5, t.text.length * 0.075));
+        const isInternal = Boolean(from && to);
+        t.left = isInternal ? Math.min(4.4, Math.max(2.6, t.text.length * 0.045)) : Math.min(8, Math.max(3.5, t.text.length * 0.07));
         const speaker = from ?? to;
         if (speaker) speaker.bubble = { id: t.id, text: t.text, owner: !from };
         if (from && !to) this.board = t.text;

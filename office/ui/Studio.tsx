@@ -94,7 +94,7 @@ function nextActionPrompt(item: StudioItem): string {
 }
 
 const STAGE_GUIDE: Record<ContentStage, string> = {
-  idea: "Etapa 1 · Semilla: responde las preguntas de arriba o lanza Fase 1 (3 caminos narrativos · costo típico ~$0.20–$0.50).",
+  idea: "Etapa 1 · Semilla: responde las preguntas de abajo o lanza Fase 1 (3 caminos narrativos · costo típico ~$0.20–$0.50).",
   premise: "Etapa 2 · Premisa: elige tu camino favorito en Guiones y archivos y pasa a Fase 2 (Guion + 3 ganchos + ideas de foto de portada · ~$0.35–$0.80).",
   script: "Etapa 3 · Guion: revisa el borrador con el Guionista y genera la Fase 3 (Escaleta técnica A/V + B-roll · ~$0.20–$0.45).",
   rundown: "Etapa 4 · Escaleta lista: hora de grabar (recuerda tomar la foto fija para el Thumbnail). También puedes ir generando el Kit de publicación.",
@@ -107,7 +107,7 @@ function nextActionLabel(stage: ContentStage): string {
   if (stage === "premise") return "Pasar a Fase 2 (Guion)";
   if (stage === "script") return "Armar Fase 3 (Escaleta)";
   if (stage === "rundown" || stage === "edit") return "Generar Kit de publicación + Portada";
-  return "Trabajar en sesión";
+  return "Trabajar en jornada";
 }
 
 // ---------------------------------------------------------------------------
@@ -145,7 +145,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
   };
 
   const profileBank = () => {
-    const prompt = `Sesión de Perfilado del Banco y Sinergias (corta y barata, sin escribir guiones completos): lee todo /ideas/banco.md, convierte las ideas semilla (nuevas del celular, PC y crudas) en mini-premisas cortas (enfoque, punto de entrada, desarrollo de fondo y material clave) sin borrar la semilla original, sugiere cuáles de los 7 Pilares aplican ("yes" vs "skip" a propósito), agrega 1-3 preguntas en "questions" cuando una idea sea ambigua, propón "branches" si una semilla da para varios videos distintos o conectados, y 3-5 "synergies" + Top 5-10 priorizado según las reglas de mis canales. Guarda el resultado en /ideas/curaduria.json (usando los (#id) exactos) y en /ideas/sinergias.md para aplicarlo en 1 clic.`;
+    const prompt = `Jornada de Perfilado del Banco y Sinergias (corta y barata, sin escribir guiones completos): lee todo /ideas/banco.md, convierte las ideas semilla (nuevas del celular, PC y crudas) en mini-premisas cortas (enfoque, punto de entrada, desarrollo de fondo y material clave) sin borrar la semilla original, sugiere cuáles de los 7 Pilares aplican ("yes" vs "skip" a propósito), agrega 1-3 preguntas en "questions" cuando una idea sea ambigua, propón "branches" si una semilla da para varios videos distintos o conectados, y 3-5 "synergies" + Top 5-10 priorizado según las reglas de mis canales. Guarda el resultado en /ideas/curaduria.json (usando los (#id) exactos) y en /ideas/sinergias.md para aplicarlo en 1 clic.`;
     go({ at: "start-on", topic, initialNote: prompt });
   };
 
@@ -259,7 +259,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
               <div className="studio-toolbar">
                 <div className="search-box">
                   <Search size={15} aria-hidden />
-                  <input type="text" placeholder={data.shared ? "Buscar en todo el banco compartido..." : `Buscar en ${nameOf(topic)}...`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Buscar ideas" />
+                  <input type="text" placeholder="Buscar ideas..." value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Buscar ideas" />
                   {query && (
                     <button type="button" className="plain" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
                       <X size={14} aria-hidden />
@@ -675,7 +675,98 @@ function IdeaDetail({
         <p className="phase-guide">{STAGE_GUIDE[item.stage]}</p>
       </div>
 
-      {/* Sección desplegable primero en cualquier ficha: abierta en semillas nuevas, plegada cuando ya está aterrizada */}
+      {editing ? (
+        <form
+          className="form studio-card"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void patch({ title: title.trim(), note: note.trim(), group: group.trim() }).then(() => setEditing(false));
+          }}
+        >
+          <TextField label="Título" value={title} onChange={setTitle} />
+          <div className="field">
+            <label htmlFor="detail-cat">Categoría (deja vacío para autocategorizar o escribe una nueva)</label>
+            <input id="detail-cat" list="studio-categories" placeholder="Automática" value={group} onChange={(e) => setGroup(e.target.value)} />
+            <datalist id="studio-categories">
+              {groups.map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
+          </div>
+          <TextField label="Notas / Enfoque y desarrollo" long={5} value={note} onChange={setNote} />
+          <div className="buttons">
+            <button type="button" onClick={() => setEditing(false)}>
+              Cancelar
+            </button>
+            <button type="submit" className="primary" disabled={busy || title.trim().length < 2}>
+              Guardar cambios
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="studio-card detail-hero">
+          <small className="detail-group">
+            {item.group} · {STATUS_LABEL[item.status]}
+          </small>
+          <h3>{item.title}</h3>
+          <p>{item.note || "Todavía no tiene nota. Dale a Editar para anotar el enfoque o responde las preguntas de abajo."}</p>
+          {availableChannels && (
+            <div className="channel-assign">
+              <span>Canal:</span>
+              {availableChannels.map((ch) => {
+                const on = (item.channels ?? []).includes(ch.id);
+                return (
+                  <button type="button" key={ch.id} data-channel={ch.id} aria-pressed={on} disabled={busy} onClick={() => toggleChannel(ch.id)}>
+                    {ch.label}
+                  </button>
+                );
+              })}
+              {!(item.channels ?? []).length && <small>Por definir (el Showrunner te puede sugerir)</small>}
+            </div>
+          )}
+          {item.discardReason && <p className="note">Motivo de descarte: {item.discardReason}</p>}
+          <div className="buttons">
+            {item.status !== "discarded" && item.status !== "published" && (
+              <button type="button" className="primary" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: nextActionPrompt(item) })}>
+                <Play size={14} aria-hidden />
+                {nextActionLabel(item.stage)}
+              </button>
+            )}
+            {item.status !== "discarded" && item.status !== "published" && item.stage === "script" && (
+              <button type="button" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: publishKitPrompt(item) })} title="Saltar directo al Kit de publicación y recomendaciones de Thumbnail/Portada">
+                <Sparkles size={14} aria-hidden />
+                Kit de publicación + Portada
+              </button>
+            )}
+            {item.status === "seed" && (
+              <button type="button" disabled={busy} onClick={() => void patch({ status: "pipeline" })}>
+                Pasar a En foco (Pipeline)
+              </button>
+            )}
+            <button type="button" disabled={busy} onClick={() => setEditing(true)}>
+              Editar
+            </button>
+            <button type="button" disabled={busy} onClick={() => setBranching((v) => !v)} title="Duplica esta semilla para hacer otro video con ángulo distinto o formato largo en ZorakD">
+              <GitBranch size={14} aria-hidden />
+              Sacar derivado
+            </button>
+            {item.status === "discarded" ? (
+              <button type="button" disabled={busy} onClick={() => void patch({ status: "seed", discardReason: "" })}>
+                Recuperar idea
+              </button>
+            ) : (
+              <button type="button" disabled={busy} onClick={() => setDiscarding(true)}>
+                Descartar
+              </button>
+            )}
+            <button type="button" disabled={busy} aria-label="Borrar" title="Borrar definitivamente" onClick={() => setDeleting(true)}>
+              <Trash2 size={14} aria-hidden />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Sección desplegable para aterrizar semillas justo debajo de la tarjeta principal */}
       {!editing && !deleting && !discarding && item.status !== "discarded" && item.status !== "published" && (
         <div className="studio-card questions-card" data-open={questionsOpen}>
           <button
@@ -687,15 +778,15 @@ function IdeaDetail({
             <h4>
               {questionsOpen ? <ChevronDown size={15} aria-hidden /> : <ChevronRight size={15} aria-hidden />}
               <HelpCircle size={15} aria-hidden />
-              {hasAgentQuestions ? `Preguntas del equipo: ${item.title}` : `Preguntas para aterrizar "${item.title}"`}
+              {hasAgentQuestions ? "Preguntas del equipo para aterrizarla" : "Preguntas guía para aterrizar esta semilla"}
             </h4>
             <span className="questions-state" data-done={!needsLanding}>
-              {needsLanding ? "Pendiente" : "Aterrizada ✓"}
+              {needsLanding ? "Opcional · Pendiente" : "Aterrizada ✓"}
             </span>
           </button>
           {questionsOpen && (
             <>
-              <p className="pillars-tip">Responde las que quieras (escribiendo o dictando) para convertir esta semilla en una premisa clara.</p>
+              <p className="pillars-tip">Responde solo las que quieras (escribiendo o dictando) para convertir esta semilla en una premisa clara.</p>
               <form
                 className="form"
                 onSubmit={(e) => {
@@ -736,97 +827,6 @@ function IdeaDetail({
               </form>
             </>
           )}
-        </div>
-      )}
-
-      {editing ? (
-        <form
-          className="form studio-card"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void patch({ title: title.trim(), note: note.trim(), group: group.trim() }).then(() => setEditing(false));
-          }}
-        >
-          <TextField label="Título" value={title} onChange={setTitle} />
-          <div className="field">
-            <label htmlFor="detail-cat">Categoría (deja vacío para autocategorizar o escribe una nueva)</label>
-            <input id="detail-cat" list="studio-categories" placeholder="Automática" value={group} onChange={(e) => setGroup(e.target.value)} />
-            <datalist id="studio-categories">
-              {groups.map((g) => (
-                <option key={g} value={g} />
-              ))}
-            </datalist>
-          </div>
-          <TextField label="Notas / Enfoque y desarrollo" long={5} value={note} onChange={setNote} />
-          <div className="buttons">
-            <button type="button" onClick={() => setEditing(false)}>
-              Cancelar
-            </button>
-            <button type="submit" className="primary" disabled={busy || title.trim().length < 2}>
-              Guardar cambios
-            </button>
-          </div>
-        </form>
-      ) : (
-        <div className="studio-card detail-hero">
-          <small className="detail-group">
-            {item.group} · {STATUS_LABEL[item.status]}
-          </small>
-          <h3>{item.title}</h3>
-          <p>{item.note || "Todavía no tiene nota. Dale a Editar para anotar el enfoque o los detalles clave."}</p>
-          {availableChannels && (
-            <div className="channel-assign">
-              <span>Canal:</span>
-              {availableChannels.map((ch) => {
-                const on = (item.channels ?? []).includes(ch.id);
-                return (
-                  <button type="button" key={ch.id} data-channel={ch.id} aria-pressed={on} disabled={busy} onClick={() => toggleChannel(ch.id)}>
-                    {ch.label}
-                  </button>
-                );
-              })}
-              {!(item.channels ?? []).length && <small>Por definir (el Showrunner te puede sugerir)</small>}
-            </div>
-          )}
-          {item.discardReason && <p className="note">Motivo de descarte: {item.discardReason}</p>}
-          <div className="buttons">
-            {item.status !== "discarded" && item.status !== "published" && (
-              <button type="button" className="primary" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: nextActionPrompt(item) })}>
-                <Play size={14} aria-hidden />
-                {nextActionLabel(item.stage)}
-              </button>
-            )}
-            {item.status !== "discarded" && item.status !== "published" && item.stage === "script" && (
-              <button type="button" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: publishKitPrompt(item) })} title="Saltar directo al Kit de publicación y recomendaciones de Thumbnail/Portada">
-                <Sparkles size={14} aria-hidden />
-                Kit de publicación + Portada
-              </button>
-            )}
-            {item.status === "seed" && (
-              <button type="button" disabled={busy} onClick={() => void patch({ status: "pipeline" })}>
-                Pasar a En foco (Pipeline)
-              </button>
-            )}
-            <button type="button" disabled={busy} onClick={() => setEditing(true)}>
-              Editar
-            </button>
-            <button type="button" disabled={busy} onClick={() => setBranching((v) => !v)} title="Crear otro video distinto o conectado a partir de esta misma semilla">
-              <GitBranch size={14} aria-hidden />
-              Ramificar video
-            </button>
-            {item.status === "discarded" ? (
-              <button type="button" disabled={busy} onClick={() => void patch({ status: "seed", discardReason: "" })}>
-                Recuperar idea
-              </button>
-            ) : (
-              <button type="button" disabled={busy} onClick={() => setDiscarding(true)}>
-                Descartar
-              </button>
-            )}
-            <button type="button" disabled={busy} aria-label="Borrar" onClick={() => setDeleting(true)}>
-              <Trash2 size={14} aria-hidden />
-            </button>
-          </div>
         </div>
       )}
 
@@ -922,19 +922,10 @@ function IdeaDetail({
         </div>
       )}
 
-      {/* Fase y 4 fechas directo desde la ficha */}
+      {/* 4 fechas objetivo directo desde la ficha (la etapa ya se cambia arriba en el mapa de 6 pasos) */}
       {!deleting && !discarding && (
         <div className="studio-card detail-schedule">
-          <h4>Fase en el pipeline</h4>
-          <div className="stage-picker" role="group" aria-label="Fase actual">
-            {STAGES.map((s) => (
-              <button type="button" key={s.id} aria-pressed={item.stage === s.id} disabled={busy} onClick={() => void patch({ stage: s.id })}>
-                {s.short}
-              </button>
-            ))}
-          </div>
-
-          <h4>Fechas objetivo</h4>
+          <h4>Fechas objetivo (se sincronizan con tu calendario)</h4>
           <form
             className="form"
             onSubmit={(e) => {
@@ -1152,6 +1143,7 @@ function PipelineCard({ topic, item, open, onToggle, onChanged }: { topic: strin
   const [dates, setDates] = useState<ContentDates>(item.dates);
   const [nextStep, setNextStep] = useState(item.nextStep ?? "");
   const today = todayIso();
+  const hasAnyDate = MILESTONES.some((m) => Boolean(item.dates[m.key]));
 
   const savePatch = async (patch: Partial<StudioItem>) => {
     if (await act({ action: "update-idea", topic, id: item.id, ...patch }, "stay")) onChanged();
@@ -1165,17 +1157,26 @@ function PipelineCard({ topic, item, open, onToggle, onChanged }: { topic: strin
           <small>{item.nextStep || item.note || "Sin siguiente paso anotado"}</small>
         </span>
       </button>
-      <div className="date-chips">
-        {MILESTONES.map((m) => {
-          const d = item.dates[m.key];
-          const late = Boolean(d && d < today && item.stage !== "published");
-          return (
-            <span key={m.key} className="date-chip" data-kind={m.color} data-set={Boolean(d)} data-late={late}>
-              <i>{m.label}:</i> {d ? shortDate(d) : "—"}
-            </span>
-          );
-        })}
-      </div>
+      {hasAnyDate ? (
+        <div className="date-chips">
+          {MILESTONES.map((m) => {
+            const d = item.dates[m.key];
+            const late = Boolean(d && d < today && item.stage !== "published");
+            return (
+              <span key={m.key} className="date-chip" data-kind={m.color} data-set={Boolean(d)} data-late={late}>
+                <i>{m.label}:</i> {d ? shortDate(d) : "—"}
+              </span>
+            );
+          })}
+        </div>
+      ) : (
+        !open && (
+          <button type="button" className="date-empty-hint" onClick={onToggle}>
+            <CalendarDays size={13} aria-hidden />
+            Sin fechas asignadas · clic para programar
+          </button>
+        )
+      )}
 
       {open && (
         <div className="studio-detail">

@@ -52,7 +52,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
   };
 
   return (req, res) => {
-    if (!isOwnHost(req.headers.host, port())) return void res.writeHead(403).end("Open the office at its own address");
+    if (!isOwnHost(req.headers.host, port())) return void res.writeHead(403).end("Abre la oficina desde su propia dirección local (localhost)");
     res.setHeader("Content-Security-Policy", policy);
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
@@ -69,7 +69,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
   async function answer(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
     const q = url.searchParams;
     if (req.method === "POST" && url.pathname === "/api/do") {
-      if (!isOwnPage(req)) return send(res, 403, { error: "Only the office itself may do that" });
+      if (!isOwnPage(req)) return send(res, 403, { error: "Solo la propia oficina puede ejecutar esta acción" });
       const parsed = actionSchema.safeParse(JSON.parse(await body(req)));
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
@@ -86,7 +86,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       });
       return send(res, 200, { said });
     }
-    if (req.method !== "GET") return send(res, 405, { error: "Not possible" });
+    if (req.method !== "GET") return send(res, 405, { error: "Método no permitido" });
     switch (url.pathname) {
       case "/api/state":
         return send(res, 200, await office.state({ session: q.get("session"), seq: Number(q.get("seq")) || 0, screens: Number(q.get("screens")) || 0 }));
@@ -94,7 +94,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, await office.story(q.get("session") ?? ""));
       case "/api/picture": {
         const picture = (await office.screens(q.get("session") ?? "")).picture(q.get("id") ?? "");
-        if (!picture) return send(res, 404, { error: "This picture is not there any more" });
+        if (!picture) return send(res, 404, { error: "Esta imagen ya no está disponible" });
         return void res.writeHead(200, { "Content-Type": picture.type, "Content-Length": picture.data.length, "Cache-Control": "private, max-age=86400, immutable" }).end(picture.data);
       }
       case "/api/page":
@@ -103,11 +103,11 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, await readList(office, q));
       case "/api/google":
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") {
-          return send(res, 403, { error: "Only the office itself may do that" });
+          return send(res, 403, { error: "Solo la propia oficina puede iniciar esta conexión" });
         }
         return void res.writeHead(302, { Location: await startGCalSignIn(office), "Cache-Control": "no-store" }).end();
       default:
-        return send(res, 404, { error: "There is nothing here" });
+        return send(res, 404, { error: "Ruta no encontrada" });
     }
   }
 }
@@ -121,7 +121,7 @@ async function body(req: IncomingMessage): Promise<string> {
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
     size += chunk.length;
-    if (size > MAX_BODY) throw new Error("that is too long");
+    if (size > MAX_BODY) throw new Error("el contenido enviado es demasiado largo");
     chunks.push(chunk);
   }
   return Buffer.concat(chunks).toString("utf8");

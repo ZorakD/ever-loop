@@ -22,16 +22,22 @@ await app.prepare();
 
 const page = app.getRequestHandler();
 const office = new Office({ client: createClient(), createClient, paths: p, openPath });
-server.on("request", handler({ office, port: () => port, page: (req, res) => void page(req, res), dev }));
+let lastBrowserSeenAt = Date.now();
+const apiHandler = handler({ office, port: () => port, page: (req, res) => void page(req, res), dev });
+server.on("request", (req, res) => {
+  if (req.url?.startsWith("/api/")) lastBrowserSeenAt = Date.now();
+  apiHandler(req, res);
+});
 server.on("error", (e: NodeJS.ErrnoException) => {
-  console.error(e.code === "EADDRINUSE" ? `Port ${port} is taken. Is the office open already? If not, choose another one: PORT=4311 npm start` : e.message);
+  console.error(e.code === "EADDRINUSE" ? `El puerto ${port} ya está en uso. ¿Ya está abierta la oficina? Si no, usa otro puerto: PORT=4311 npm start` : e.message);
   process.exit(1);
 });
 // Only this computer can reach it.
 server.listen(port, "127.0.0.1", () => {
   console.log(`The office is open at http://localhost:${port}\nCtrl-C closes it. A running session goes on.`);
-  // Sincroniza automáticamente al prender EverLoop Office (y cada 90 s) las ideas, fechas e instrucciones enviadas desde el celular.
+  // Sincroniza automáticamente al prender EverLoop Office (y cada 90 s mientras haya navegador activo) con el celular.
   const syncPhone = () => {
+    if (Date.now() - lastBrowserSeenAt > 3 * 60_000) return;
     const topic = activeTopic(p);
     if (!topic) return;
     void syncAllMobile(office, topic).catch(() => {});

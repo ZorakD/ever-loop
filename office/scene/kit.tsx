@@ -1,7 +1,7 @@
 import type { ThreeElements } from "@react-three/fiber";
 import { useLayoutEffect, useRef } from "react";
 import {
-  BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, LatheGeometry, Matrix4, MeshPhysicalMaterial, RepeatWrapping, Shape, SphereGeometry, SplineCurve, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
+  BoxGeometry, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, DoubleSide, ExtrudeGeometry, LatheGeometry, Matrix4, MeshPhysicalMaterial, RepeatWrapping, Shape, SphereGeometry, SplineCurve, SRGBColorSpace, TubeGeometry, Vector2, Vector3,
   type InstancedMesh, type Texture,
 } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
@@ -30,7 +30,7 @@ export function drawn(width: number, height: number, draw: (c: CanvasRenderingCo
   draw(canvas.getContext("2d")!);
   const t = new CanvasTexture(canvas);
   if (color) t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 16;
+  t.anisotropy = 8;
   return t;
 }
 
@@ -111,19 +111,27 @@ interface Common extends Rest {
   glow?: number;
 }
 
-export function Box({ at = [0, 0, 0], size, color, finish, glow, round = 0.012, ...rest }: Common & { size: Vec; round?: number }) {
+export function Box({ at = [0, 0, 0], size, color, finish, glow, round = 0.012, castShadow, ...rest }: Common & { size: Vec; round?: number }) {
   const [w, h, d] = size;
   const r = Math.min(round, w / 2, h / 2, d / 2);
-  return <mesh castShadow receiveShadow {...rest} position={[at[0], at[1] + h / 2, at[2]]} geometry={once(`box ${size} ${r}`, () => new RoundedBoxGeometry(w, h, d, r > 0.03 ? 6 : 3, r))} material={paint(color, finish, glow)} />;
+  const casts = castShadow ?? Math.max(w, h, d) >= 0.055;
+  const geometry =
+    r < 0.008
+      ? once(`box-plain ${w} ${h} ${d}`, () => new BoxGeometry(w, h, d))
+      : once(`box ${w} ${h} ${d} ${r}`, () => new RoundedBoxGeometry(w, h, d, r > 0.03 ? 4 : 2, r));
+  return <mesh castShadow={casts} receiveShadow {...rest} position={[at[0], at[1] + h / 2, at[2]]} geometry={geometry} material={paint(color, finish, glow)} />;
 }
 
-export function Rod({ at = [0, 0, 0], r, top = r, h, color, finish, glow, sides = 28, ...rest }: Common & { r: number; top?: number; h: number; sides?: number }) {
-  return <mesh castShadow receiveShadow {...rest} position={[at[0], at[1] + h / 2, at[2]]} geometry={once(`rod ${r} ${top} ${h} ${sides}`, () => new CylinderGeometry(top, r, h, sides))} material={paint(color, finish, glow)} />;
+export function Rod({ at = [0, 0, 0], r, top = r, h, color, finish, glow, sides = 24, castShadow, ...rest }: Common & { r: number; top?: number; h: number; sides?: number }) {
+  const casts = castShadow ?? Math.max(r * 2, top * 2, h) >= 0.055;
+  return <mesh castShadow={casts} receiveShadow {...rest} position={[at[0], at[1] + h / 2, at[2]]} geometry={once(`rod ${r} ${top} ${h} ${sides}`, () => new CylinderGeometry(top, r, h, sides))} material={paint(color, finish, glow)} />;
 }
 
 /** Its position is its middle. */
-export function Ball({ at = [0, 0, 0], r, color, finish, glow, ...rest }: Common & { r: number }) {
-  return <mesh castShadow receiveShadow {...rest} position={at} geometry={once(`ball ${r}`, () => new SphereGeometry(r, 32, 22))} material={paint(color, finish, glow)} />;
+export function Ball({ at = [0, 0, 0], r, color, finish, glow, castShadow, ...rest }: Common & { r: number }) {
+  const casts = castShadow ?? r >= 0.025;
+  const geometry = once(`ball ${r}`, () => (r < 0.025 ? new SphereGeometry(r, 10, 8) : new SphereGeometry(r, 24, 16)));
+  return <mesh castShadow={casts} receiveShadow {...rest} position={at} geometry={geometry} material={paint(color, finish, glow)} />;
 }
 
 export const turned = (line: ReadonlyArray<readonly [number, number]>, sides = 36): BufferGeometry =>

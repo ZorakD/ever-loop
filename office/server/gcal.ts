@@ -61,6 +61,7 @@ interface CachedAccess {
 }
 
 const accessCache = new Map<string, CachedAccess>();
+const verifiedCalendars = new Map<string, { summary: string; verifiedAtMs: number }>();
 let activeSignIn: { url: string; cancel(): void } | null = null;
 
 function gcalFile(paths: Paths): string {
@@ -145,6 +146,7 @@ export function saveGCalKey(paths: Paths, jsonText: string): DesktopGoogleKey {
 export async function disconnectGCal(paths: Paths, net: GCalNet = {}): Promise<void> {
   activeSignIn?.cancel();
   activeSignIn = null;
+  verifiedCalendars.clear();
   const cur = readGCalFile(paths);
   if (cur.refresh) {
     accessCache.delete(cur.refresh);
@@ -346,6 +348,10 @@ async function gcalRequest<T>(
 export async function ensureSecondaryCalendar(o: Office, net: GCalNet = {}): Promise<{ calendarId: string; summary: string }> {
   const state = readGCalFile(o.paths);
   if (state.calendarId) {
+    const cached = verifiedCalendars.get(state.calendarId);
+    if (cached && Date.now() - cached.verifiedAtMs < 5 * 60_000 && !net.fetcher) {
+      return { calendarId: state.calendarId, summary: cached.summary };
+    }
     const check = await gcalRequest<{ id?: string; summary?: string }>(
       o.paths,
       `/calendars/${encodeURIComponent(state.calendarId)}`,
@@ -353,8 +359,11 @@ export async function ensureSecondaryCalendar(o: Office, net: GCalNet = {}): Pro
       net,
     );
     if (check.status === 200 && check.data?.id) {
-      return { calendarId: check.data.id, summary: check.data.summary ?? state.calendarSummary ?? "EverLoop · Contenidos" };
+      const summary = check.data.summary ?? state.calendarSummary ?? "EverLoop · Contenidos";
+      verifiedCalendars.set(check.data.id, { summary, verifiedAtMs: Date.now() });
+      return { calendarId: check.data.id, summary };
     }
+    verifiedCalendars.delete(state.calendarId);
   }
 
   const summary = "EverLoop · Contenidos";

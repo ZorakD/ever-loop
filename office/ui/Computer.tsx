@@ -179,7 +179,7 @@ function Desktop({ id, name }: { id: string; name: string }) {
 
         {!items.length && !windows.length && (
           <p className="empty">
-            Todavía no hay archivos en la estación de {ownerEs}. Sus guiones, comandos y capturas aparecerán aquí cuando corra una sesión — haz clic en cualquier acceso del escritorio o en la barra de tareas abajo para abrir ventanas.
+            Todavía no hay archivos en la estación de {ownerEs}. Sus guiones, comandos y capturas aparecerán aquí cuando corra una jornada — haz clic en cualquier acceso del escritorio o en la barra de tareas abajo para abrir ventanas.
           </p>
         )}
 

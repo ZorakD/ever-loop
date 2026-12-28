@@ -25,19 +25,21 @@ export function TeamConfig() {
   const { state, act, busy } = useOffice();
   const topic = state.topic?.name ?? "oiga-esto";
   const cfg = useLoaded(() => readList("team", { topic }), `team ${topic}`);
-  const [openRole, setOpenRole] = useState<Role | null>("designer");
+  const [openRole, setOpenRole] = useState<Role | null>(null);
 
   return (
     <div className="team-config">
       <p className="note">
-        Ajusta el <b>modelo</b> (con su precio real), el <b>esfuerzo</b> y los <b>skills</b> de cada agente en <b>{nameOf(topic)}</b>. Usa <b>Haiku 5.5</b> en tareas ligeras para estirar tus $50.
+        Ajusta el <b>modelo</b> (con su precio real), el <b>esfuerzo</b> y los <b>skills</b> de cada agente en <b>{nameOf(topic)}</b>. Haz clic en cualquier rol para desplegarlo.
       </p>
 
       <Loaded from={cfg}>
         {(data) => (
           <>
             <div className="member-cards">
-              {data.members.map((m) => (
+              {data.members
+                .filter((m) => m.role !== "developer")
+                .map((m) => (
                 <MemberCard
                   key={m.role}
                   topic={topic}

@@ -1,13 +1,13 @@
 "use client";
 
 import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Group, Mesh, PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { FloorInfo } from "../server/types.ts";
 import { pictureAt } from "../ui/api.ts";
 import { StepIcon } from "../ui/bits.tsx";
-import { personNameEs } from "../ui/es.ts";
+import { personNameEs, stepTextEs } from "../ui/es.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import { isDark, type Light } from "../world/light.ts";
 import { ROLE_COLORS } from "../world/look.ts";
@@ -61,7 +61,15 @@ const FURTHEST = 420;
 const FAR = FURTHEST + 70;
 const FONT = '"Mona Sans Variable", sans-serif';
 
-export function Scene(props: SceneProps) {
+function shortBubbleText(text: string, max: number): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+
+export const Scene = memo(function Scene(props: SceneProps) {
   const { stage, chosen, things, onChoose, onMessage } = props;
   const [, redraw] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
@@ -77,11 +85,20 @@ export function Scene(props: SceneProps) {
   const fullExterior = stage.outside || stage.lid < 1;
   const showExterior = fullExterior || props.showStreetInside;
   const people = inside ? [...world.actors.values()] : [];
-  const computers = new Map(
-    [...stage.computers()].map(([id, name]) => {
-      const picture = stage.pictures.get(name);
-      return [id, { name, picture: picture ? pictureAt(stage.session!.id, picture.id) : null }];
-    }),
+  const busyKey = [...world.actors.values()]
+    .flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : []))
+    .sort()
+    .join(",");
+  const busySet = useMemo(() => new Set(busyKey ? busyKey.split(",") : []), [busyKey]);
+  const computers = useMemo(
+    () =>
+      new Map(
+        [...stage.computers()].map(([id, name]) => {
+          const picture = stage.pictures.get(name);
+          return [id, { name, picture: picture ? pictureAt(stage.session!.id, picture.id) : null }];
+        }),
+      ),
+    [stage, stage.version, world.version],
   );
 
   useEffect(() => {
@@ -123,7 +140,7 @@ export function Scene(props: SceneProps) {
         <Inside stage={stage}>
           <Room
             world={world}
-            busy={new Set([...world.actors.values()].flatMap((a) => (a.desk && a.state === "working" ? [a.desk.id] : [])))}
+            busy={busySet}
             boardLook={props.boardLook}
             news={stage.news}
             floorId={props.floorId}
@@ -172,30 +189,43 @@ export function Scene(props: SceneProps) {
               </button>
             </div>
           ))}
-        {people.map((a) => (
-          <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
-            {a.bubble ? (
-              <button type="button" className="bubble" data-owner={a.bubble.owner} onClick={() => onMessage(a.bubble!.id)}>
-                <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>{a.bubble.owner ? "Tú" : personNameEs(a.name)}</strong>
-                {a.bubble.text}
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="tag"
-                tabIndex={-1}
-                style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}
-                onClick={() => onChoose(a.name)}
-                onPointerEnter={() => setHovered(a.name)}
-                onPointerLeave={() => setHovered(null)}
-              >
-                {personNameEs(a.name)}
-                <StepIcon doing={a.doing} state={a.state} />
-                {hovered === a.name && a.doing && <em>{a.doing}</em>}
-              </button>
-            )}
-          </div>
-        ))}
+        {people.map((a) => {
+          const msg = a.bubble ? stage.history.find((f) => f.id === a.bubble!.id) : undefined;
+          const internal = Boolean(a.bubble && !a.bubble.owner && msg?.to);
+          return (
+            <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
+              {a.bubble ? (
+                <button
+                  type="button"
+                  className="bubble"
+                  data-owner={a.bubble.owner}
+                  data-internal={internal}
+                  onClick={() => onMessage(a.bubble!.id)}
+                >
+                  <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>
+                    {a.bubble.owner ? "Tú" : internal && msg?.to ? `${personNameEs(a.name)} → ${personNameEs(msg.to)}` : personNameEs(a.name)}
+                  </strong>
+                  <span>{shortBubbleText(a.bubble.text, internal ? 58 : 96)}</span>
+                  {!internal && !a.bubble.owner && <i>Leer →</i>}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="tag"
+                  tabIndex={-1}
+                  style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}
+                  onClick={() => onChoose(a.name)}
+                  onPointerEnter={() => setHovered(a.name)}
+                  onPointerLeave={() => setHovered(null)}
+                >
+                  {personNameEs(a.name)}
+                  <StepIcon doing={a.doing} state={a.state} />
+                  {hovered === a.name && a.doing && <em>{stepTextEs(a.doing)}</em>}
+                </button>
+              )}
+            </div>
+          );
+        })}
         {inside && thing && (
           <div key={thing} ref={label(`thing ${thing}`)} className="label" data-front>
             <span className="tag" data-thing>
@@ -213,7 +243,7 @@ export function Scene(props: SceneProps) {
       </div>
     </div>
   );
-}
+});
 
 function Inside({ stage, children }: { stage: Stage; children: ReactNode }) {
   const all = useRef<Group>(null!);
@@ -510,6 +540,9 @@ function Rig({
       c.target.lerp(target, ease);
       from.setLength(from.length() + (distance - from.length()) * ease);
       camera.position.copy(c.target).add(from);
+      if (!a && c.target.distanceToSquared(target) < 1e-4 && Math.abs(from.length() - distance) < 0.01 && from.clone().normalize().distanceToSquared(desiredFrom) < 1e-4) {
+        goal.current = null;
+      }
     } else if (lift.current !== 0) {
       const step = still || Math.abs(lift.current) < 0.002 ? lift.current : lift.current * (1 - Math.exp(-delta * 6.5));
       camera.position.y -= step;

@@ -25,10 +25,10 @@ export const Pictures = memo(function Pictures({ items, shown, onChoose, onTake,
   const { state } = useOffice();
   return (
     <div className="split">
-      <ol className="strip" aria-label="All pictures, latest first">
+      <ol className="strip" aria-label="Todas las imágenes, más recientes primero">
         {items.map((i) => (
           <li key={i.id}>
-            <button type="button" aria-pressed={i === shown} title={`${i.title}\nDouble-click for a window of its own`} ref={i === shown ? intoView : undefined} onClick={() => onChoose(i)} onDoubleClick={(e) => onTake(i, { size: sizeIn(e.currentTarget) }, e.currentTarget)}>
+            <button type="button" aria-pressed={i === shown} title={`${i.title}\nDoble clic para abrir en ventana aparte`} ref={i === shown ? intoView : undefined} onClick={() => onChoose(i)} onDoubleClick={(e) => onTake(i, { size: sizeIn(e.currentTarget) }, e.currentTarget)}>
               <Thumb item={i} />
               <span>
                 <b>{fileName(i.title)}</b>
@@ -59,7 +59,7 @@ export const Shown = memo(function Shown({ item, nth, onTake, onKnown }: { item:
   const { stage } = useOffice();
   if (item.kind !== "picture") return <Written key={item.id} item={item} />;
   const src = pictureAt(stage.session!.id, item.id);
-  return <Viewer key={src} src={src} nth={nth} alt={`${fileName(item.title)}, as ${item.who} saw it`} onTake={(taken, from) => onTake?.(item, taken, from)} onKnown={(size, many) => onKnown?.(item, size, many)} />;
+  return <Viewer key={src} src={src} nth={nth} alt={`${fileName(item.title)}, como lo vio ${item.who}`} onTake={(taken, from) => onTake?.(item, taken, from)} onKnown={(size, many) => onKnown?.(item, size, many)} />;
 });
 
 /** Only its list moves, and not everything around it. */
@@ -78,13 +78,13 @@ export const Files = memo(function Files({ items, shown, onChoose, onTake }: Lis
   const folder = commonFolder(files.map(([last]) => last!.title));
   return (
     <div className="split">
-      <ol className="listing" aria-label="All files, latest first">
+      <ol className="listing" aria-label="Todos los archivos, más recientes primero">
         {files.map(([last]) => {
           const name = fileName(last!.title);
           const open = last!.title === shown.title;
           return (
             <li key={last!.title}>
-              <button type="button" aria-pressed={open} title={`${last!.title}\nDouble-click for a window of its own`} ref={open ? intoView : undefined} onClick={() => onChoose(last!)} onDoubleClick={(e) => onTake(last!, {}, e.currentTarget)}>
+              <button type="button" aria-pressed={open} title={`${last!.title}\nDoble clic para abrir en ventana aparte`} ref={open ? intoView : undefined} onClick={() => onChoose(last!)} onDoubleClick={(e) => onTake(last!, {}, e.currentTarget)}>
                 <b>{name}</b>
                 <small>{last!.title.slice(folder.length, -name.length - 1)}</small>
                 <time>{clock(last!.at, state.timeZone)}</time>
@@ -165,7 +165,7 @@ function Printed({ item, onLoad }: { item: ScreenItem; onLoad?(): void }) {
     <Loaded from={loaded}>
       {({ text, output, failed }) => {
         let said: ReactNode = output;
-        if (output === undefined) said = loaded.waits ? "Ejecutándose..." : "La sesión terminó antes de finalizar";
+        if (output === undefined) said = loaded.waits ? "Ejecutándose..." : "La jornada terminó antes de finalizar";
         else if (!output) said = failed ? "El comando falló" : "Listo (sin salida en consola)";
         return (
           <>
@@ -213,7 +213,7 @@ function File({ text: { text, change } }: { text: ScreenText }) {
 export const History = memo(function History({ items }: { items: ScreenItem[] }) {
   const { state } = useOffice();
   return (
-    <ol className="history" aria-label="Latest first">
+    <ol className="history" aria-label="Más recientes primero">
       {items.map((i) => {
         const page = /^https?:\/\//.test(i.title);
         const line = (

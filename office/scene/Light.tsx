@@ -12,15 +12,20 @@ import { LAND } from "./building/shapes.tsx";
 import { drawn } from "./kit.tsx";
 import { Picture } from "./picture.ts";
 
-const LAMPS = 6;
+/**
+ * Compact 4-light pooled pointLight rig (instead of 11 permanent pointLights):
+ * Three.js evaluates every mounted pointLight on every MeshPhysicalMaterial
+ * fragment even at intensity 0, so keeping a fixed pool of 4 pointLights cuts
+ * fragment shader cost dramatically with zero shader recompilations.
+ */
+const POOL_LIGHTS = 4;
 const WARM = "#ffcb97";
 const OUTSIDE = "#ffc98a";
-const HOUSE_LIGHTS: ReadonlyArray<{ at: [number, number, number]; strength: number }> = [
-  { at: [-4.75, 1.75, 2.3], strength: 8 },
-  { at: [-7.9, 1.7, -0.1], strength: 4 },
-  { at: [4.4, 1.6, -5.1], strength: 4.6 },
-  { at: [-7.65, 1.38, 3.22], strength: 2.2 },
-  { at: [7.35, 1.36, -2.25], strength: 2.4 },
+const HOUSE_SPOTS: ReadonlyArray<{ at: [number, number, number]; strength: number; reach: number }> = [
+  { at: [-4.75, 1.75, 2.3], strength: 8.5, reach: 7.5 },
+  { at: [4.4, 1.6, -5.1], strength: 5.2, reach: 7.2 },
+  { at: [-7.8, 1.65, 1.4], strength: 4.8, reach: 6.8 },
+  { at: [7.35, 1.38, -2.25], strength: 3.2, reach: 6.5 },
 ];
 
 const lampOf = (desk: { x: number; z: number; face: number }) => new Vector3(desk.x + Math.sin(desk.face) * 0.2, 1.72, desk.z + Math.cos(desk.face) * 0.2);
@@ -48,15 +53,17 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const key = useRef<DirectionalLight>(null!);
   const fill = useRef<HemisphereLight>(null!);
-  const lamps = useRef<Array<PointLight | null>>([]);
+  const pool = useRef<Array<PointLight | null>>([]);
   const stands = useRef<object[]>([]);
-  const house = useRef<Array<PointLight | null>>([]);
   const goal = useMemo(() => [inside, outside] as const, [inside, outside]);
   const change = useRef({ from: goal, to: goal, done: 1, now: goal });
   const pictures = useRef(0);
+  const lastDrawMs = useRef(0);
+  const lastActiveMs = useRef(0);
   const ground = useRef<Mesh>(null!);
   const whole = useRef(-1);
   const picture = useMemo(() => new Picture(), []);
+  const houseVecs = useMemo(() => HOUSE_SPOTS.map((h) => ({ ref: h, vec: new Vector3(...h.at) })), []);
   const backdrop = useMemo(
     () =>
       new ShaderMaterial({
@@ -69,6 +76,23 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
       }),
     [],
   );
+
+  useEffect(() => {
+    const wake = () => {
+      lastActiveMs.current = performance.now();
+    };
+    wake();
+    window.addEventListener("pointermove", wake, { passive: true });
+    window.addEventListener("pointerdown", wake, { passive: true });
+    window.addEventListener("wheel", wake, { passive: true });
+    window.addEventListener("keydown", wake, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", wake);
+      window.removeEventListener("pointerdown", wake);
+      window.removeEventListener("wheel", wake);
+      window.removeEventListener("keydown", wake);
+    };
+  }, []);
 
   useEffect(() => {
     gl.toneMapping = NeutralToneMapping;
@@ -85,8 +109,24 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
   }, [gl, scene, picture]);
 
   useFrame((_, delta) => {
+    const nowMs = performance.now();
+    let anyoneMoving = world.ori.walking || world.ori.jumping || stage.lid > 0 && stage.lid < 1;
+    if (!anyoneMoving) {
+      for (const a of world.actors.values()) {
+        if (a.path.length > 0 || a.bubble !== null || a.state === "working") {
+          anyoneMoving = true;
+          break;
+        }
+      }
+    }
     const c = change.current;
     if (c.to !== goal) Object.assign(c, { from: c.now, to: goal, done: 0 });
+    const quiet = !anyoneMoving && c.done >= 1 && nowMs - lastActiveMs.current > 8_000;
+    // Cap at ~60 FPS when active (avoids 120/144Hz GPU burn) and ~30 FPS when quiet/idle.
+    const minIntervalMs = quiet ? 31 : 15;
+    if (nowMs - lastDrawMs.current < minIntervalMs) return;
+    lastDrawMs.current = nowMs;
+
     if (c.done < 1) {
       c.done = Math.min(1, c.done + delta / 1.8);
       const t = c.done * c.done * (3 - 2 * c.done);
@@ -96,6 +136,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     const k = (whole.current = whole.current < 0 || Math.abs(to - whole.current) < 0.002 ? to : whole.current + (to - whole.current) * Math.min(1, delta * 5));
     const l = k === 0 ? c.now[0] : k === 1 ? c.now[1] : mix(c.now[0], c.now[1], k);
     const dark = Math.min(1, l.night * 1.25);
+    // Pause street pedestrian simulation if exterior isn't visible at all.
     if (showExterior) {
       setMood(dark, l.sky);
       if (!still) mood.time.value += Math.min(delta, 0.1);
@@ -124,34 +165,52 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     backdrop.uniforms.far!.value.set(l.far);
     backdrop.uniforms.view!.value = camera.aspect;
 
-    const busy = DESKS.filter((d) => [...world.actors.values()].some((p) => p.desk === d && p.state === "working"));
-    const spots: Spot[] =
-      stage.lid > 0.5
-        ? busy.map((d) => ({ of: d, at: lampOf(d), strength: 6 * l.lamps * (stage.lid * 2 - 1), reach: 6.5, color: WARM }))
-        : lampsOf(stage, design).map((o) => ({
-            of: o,
-            at: new Vector3(o.at[0], low + o.at[1] + (o.up ? Math.max(1, stage.storeys.length) * LEVEL : 0), o.at[2]),
-            strength: o.strength * dark * (1 - stage.lid * 2),
-            reach: o.reach,
-            color: o.color ?? OUTSIDE,
-          }));
-    lamps.current.forEach((lamp, i) => {
+    let spots: Spot[];
+    if (stage.lid > 0.5) {
+      const fade = stage.lid * 2 - 1;
+      const busySpots: Spot[] = [];
+      for (const d of DESKS) {
+        for (const actor of world.actors.values()) {
+          if (actor.desk === d && actor.state === "working") {
+            busySpots.push({ of: d, at: lampOf(d), strength: 6 * l.lamps * fade, reach: 6.5, color: WARM });
+            break;
+          }
+        }
+      }
+      const ambientSpots: Spot[] = houseVecs.map(({ ref, vec }) => ({
+        of: ref,
+        at: vec,
+        strength: ref.strength * l.lamps * stage.lid,
+        reach: ref.reach,
+        color: WARM,
+      }));
+      spots = [...busySpots, ...ambientSpots].slice(0, POOL_LIGHTS);
+    } else {
+      spots = lampsOf(stage, design)
+        .slice(0, POOL_LIGHTS)
+        .map((o) => ({
+          of: o,
+          at: new Vector3(o.at[0], low + o.at[1] + (o.up ? Math.max(1, stage.storeys.length) * LEVEL : 0), o.at[2]),
+          strength: o.strength * dark * (1 - stage.lid * 2),
+          reach: o.reach,
+          color: o.color ?? OUTSIDE,
+        }));
+    }
+
+    pool.current.forEach((lamp, i) => {
       if (!lamp) return;
       const spot = spots[i];
       const there = spot !== undefined && stands.current[i] === spot.of;
-      lamp.intensity += ((there ? spot.strength : 0) - lamp.intensity) * Math.min(1, delta * 6);
-      if (!spot || (!there && lamp.intensity >= 0.05)) return;
+      lamp.intensity += ((there ? spot.strength : 0) - lamp.intensity) * Math.min(1, delta * 7);
+      if (!spot || (!there && lamp.intensity >= 0.08)) return;
       stands.current[i] = spot.of;
       lamp.position.copy(spot.at);
       lamp.distance = spot.reach;
       lamp.color.set(spot.color);
     });
-    house.current.forEach((lamp, i) => {
-      if (!lamp) return;
-      const spec = HOUSE_LIGHTS[i]!;
-      lamp.intensity = spec.strength * l.lamps * stage.lid;
-    });
-    gl.shadowMap.needsUpdate = pictures.current++ % 3 === 0;
+
+    const shadowStride = anyoneMoving || c.done < 1 || k > 0 && k < 1 ? 6 : 24;
+    gl.shadowMap.needsUpdate = pictures.current++ % shadowStride === 0;
     picture.take(gl, scene, camera, (0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k);
   }, 1);
 
@@ -172,11 +231,8 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
         shadow-camera-near={4}
         shadow-camera-far={48}
       />
-      {Array.from({ length: LAMPS }, (_, i) => (
-        <pointLight key={i} ref={(el) => void (lamps.current[i] = el)} color={WARM} intensity={0} distance={6.5} decay={1.5} position={[0, 1.3, 0]} />
-      ))}
-      {HOUSE_LIGHTS.map(({ at }, i) => (
-        <pointLight key={i} ref={(el) => void (house.current[i] = el)} color={WARM} intensity={0} distance={7} decay={1.7} position={at} />
+      {Array.from({ length: POOL_LIGHTS }, (_, i) => (
+        <pointLight key={i} ref={(el) => void (pool.current[i] = el)} color={WARM} intensity={0} distance={7} decay={1.6} position={[0, 1.5, 0]} />
       ))}
       <mesh geometry={useMemo(() => new SphereGeometry(1, 16, 12), [])} material={backdrop} renderOrder={-10} frustumCulled={false} />
       <Ground at={ground} wide={showExterior} />

@@ -18,13 +18,14 @@ export function GoogleCalendarPanel() {
   const [over, setOver] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
 
-  // Poll quietly while waiting for browser sign-in or Google Calendar API activation so the step advances automatically.
+  // Poll quietly ONLY while waiting for browser sign-in or Google Calendar API activation; stop polling once ready.
   useEffect(() => {
+    if (gcal.value?.connected && gcal.value.step === "ready") return;
     const t = setInterval(() => {
       if (!document.hidden) gcal.again();
     }, 3_000);
     return () => clearInterval(t);
-  }, []);
+  }, [gcal.value?.connected, gcal.value?.step]);
 
   const uploadKeyFile = async (file: File | undefined) => {
     if (!file) return;
@@ -58,8 +59,7 @@ export function GoogleCalendarPanel() {
           <h3>100% separado de tus otros calendarios</h3>
         </div>
         <p>
-          EverLoop pide únicamente el permiso restringido <code>calendar.app.created</code> de Google: crea un calendario secundario propio llamado{" "}
-          <b>EverLoop · Contenidos</b> y <b>jamás puede leer, tocar ni modificar</b> tu calendario personal ni tus calendarios de trabajo. En tu Pixel o en el navegador puedes ocultarlo o mostrarlo con 1 toque.
+          EverLoop crea un calendario secundario propio llamado <b>EverLoop · Contenidos</b> y <b>jamás puede leer, tocar ni modificar</b> tu calendario personal ni tus calendarios de trabajo. En tu celular o en el navegador puedes ocultarlo o mostrarlo con 1 toque.
         </p>
       </section>
 
@@ -80,11 +80,11 @@ export function GoogleCalendarPanel() {
                       <Check size={14} strokeWidth={2.5} aria-hidden />
                       Conectado
                     </span>
-                    {info.project && <small>Proyecto: {info.project}</small>}
+                    <small>Calendario independiente</small>
                   </div>
                   <h3>{info.calendarSummary ?? "EverLoop · Contenidos"}</h3>
                   <p>
-                    Sincronización bidireccional activa: cada fecha de <b>Guion</b>, <b>Grabación</b>, <b>Edición</b> y <b>Publicación</b> sube al instante con recordatorios a las <b>5:00 PM del día anterior</b> y <b>7:00 AM del mismo día</b>. Si arrastras un evento a otro día en Google Calendar, también se actualiza aquí.
+                    Sincronización bidireccional activa: cada fecha de <b>Guion</b>, <b>Grabación</b>, <b>Edición</b> y <b>Publicación</b> sube al instante con recordatorios a las <b>5:00 p. m. del día anterior</b> y <b>7:00 a. m. del mismo día</b>. Si arrastras un evento a otro día en Google Calendar, también se actualiza aquí.
                   </p>
                   <p className="facts">
                     {info.syncedCount} hito{info.syncedCount === 1 ? "" : "s"} sincronizado{info.syncedCount === 1 ? "" : "s"}

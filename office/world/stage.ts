@@ -67,6 +67,9 @@ export class Stage {
   shut = false;
   #told = new Set<string>();
   #next = 0;
+  #cachedStoreys: { version: number; value: FloorInfo[] } | null = null;
+  #cachedLevel: { version: number; value: number } | null = null;
+  #cachedNews: { version: number; replayAt: number; value: News } | null = null;
 
   constructor(world = new World()) {
     this.world = world;
@@ -79,25 +82,33 @@ export class Stage {
 
   /** All floors of the building (each channel is a floor: Piso 1 = Oiga esto, Piso 2 = ZorakD). */
   get storeys(): FloorInfo[] {
+    if (this.#cachedStoreys?.version === this.version) return this.#cachedStoreys.value;
     const chs = this.state?.channels;
     const runningTopic = this.state?.session?.running ? this.state.session.topic : null;
     const workingNames = this.people.filter((p) => p.state === "working").map((p) => p.name);
+    let value: FloorInfo[];
     if (chs && chs.length > 0) {
-      return chs.map((c) => ({
+      value = chs.map((c) => ({
         id: c.id,
         name: c.label,
         atWork: runningTopic === c.id ? (workingNames.length ? workingNames : ["Showrunner"]) : [],
       }));
+    } else {
+      const id = this.state?.topic?.name ?? "oiga-esto";
+      const name = this.state?.topic?.title ?? "Oiga esto";
+      value = [{ id, name, atWork: runningTopic === id ? ["Showrunner"] : [] }];
     }
-    const id = this.state?.topic?.name ?? "oiga-esto";
-    const name = this.state?.topic?.title ?? "Oiga esto";
-    return [{ id, name, atWork: runningTopic === id ? ["Showrunner"] : [] }];
+    this.#cachedStoreys = { version: this.version, value };
+    return value;
   }
 
   /** Index (0-based from ground up) of the active channel floor. */
   get level(): number {
+    if (this.#cachedLevel?.version === this.version) return this.#cachedLevel.value;
     const active = this.state?.topic?.name;
-    return Math.max(0, this.storeys.findIndex((f) => f.id === active));
+    const value = Math.max(0, this.storeys.findIndex((f) => f.id === active));
+    this.#cachedLevel = { version: this.version, value };
+    return value;
   }
 
   /** Step outside to view the whole building and street, or step inside the active floor. */
@@ -130,6 +141,10 @@ export class Stage {
 
   /** Announcements and status for the wall board. */
   get news(): News {
+    const replayAt = this.replay ? Math.floor(this.replay.at / 500) : -1;
+    if (this.#cachedNews && this.#cachedNews.version === this.version && this.#cachedNews.replayAt === replayAt) {
+      return this.#cachedNews.value;
+    }
     const s = this.session;
     const told = this.history
       .filter((f) => f.headline && f.who === "Manager" && !f.to)
@@ -143,7 +158,7 @@ export class Stage {
         ? (told.at(-1)?.at ?? Date.parse(s.createdAt) + s.workedMs)
         : null;
     const picture = [...this.pictures.values()].sort((a, b) => b.at.localeCompare(a.at))[0]?.id ?? null;
-    return {
+    const value: News = {
       session: s?.id ?? null,
       topic: s?.topic ?? this.state?.topic?.name ?? null,
       told,
@@ -151,6 +166,8 @@ export class Stage {
       ended,
       picture,
     };
+    this.#cachedNews = { version: this.version, replayAt, value };
+    return value;
   }
 
   /** How much of `screens` is known already. */

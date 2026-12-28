@@ -32,7 +32,12 @@ export function fuse(root: Object3D, forGood = false): () => void {
       }
       if (child instanceof Mesh && child.visible && !("isInstancedMesh" in child) && !child.children.length) {
         const key = `${(child.material as Material).uuid} ${child.castShadow} ${child.receiveShadow}`;
-        alike.set(key, [...(alike.get(key) ?? []), child]);
+        let list = alike.get(key);
+        if (!list) {
+          list = [];
+          alike.set(key, list);
+        }
+        list.push(child);
       }
       look(child);
     }

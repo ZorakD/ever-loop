@@ -23,7 +23,7 @@ varying vec2 at;
 uniform vec2 pixel;
 uniform float zoom;
 ${DEPTH}
-const int TAPS = 11;
+const int TAPS = 7;
 float shade(vec3 p, vec3 n, float reach, float spin) {
   float r2 = reach * reach;
   float onScreen = min(reach * zoom / -p.z, .12);
@@ -139,6 +139,9 @@ export class Picture {
   readonly #table = new Scene().add(this.#sheet);
   readonly #eye = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   readonly #size = new Vector2();
+  readonly #lastCam = new Matrix4();
+  #frame = 0;
+  #hasShade = false;
 
   constructor() {
     this.#sheet.frustumCulled = false;
@@ -155,11 +158,16 @@ export class Picture {
     gl.render(scene, camera);
 
     this.#unproject.value.copy(camera.projectionMatrixInverse);
-    const [shades, other] = this.#shades;
-    this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
-    this.#shade.uniforms.zoom!.value = camera.projectionMatrix.elements[5]! / 2;
-    this.#run(gl, this.#shade, shades);
-    this.#twice(gl, this.#soften, shades, other, 1);
+    const camMoved = !this.#lastCam.equals(camera.matrixWorld);
+    if (camMoved) this.#lastCam.copy(camera.matrixWorld);
+    if (!this.#hasShade || camMoved || this.#frame++ % 4 === 0) {
+      const [shades, other] = this.#shades;
+      this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
+      this.#shade.uniforms.zoom!.value = camera.projectionMatrix.elements[5]! / 2;
+      this.#run(gl, this.#shade, shades);
+      this.#twice(gl, this.#soften, shades, other, 1);
+      this.#hasShade = true;
+    }
 
     if (glow > 0.01) {
       const [small] = this.#glow;
@@ -197,9 +205,10 @@ export class Picture {
 
   #resize(w: number, h: number, dense: number): void {
     this.#taken.setSize(w, h);
+    this.#hasShade = false;
     const to = (targets: readonly WebGLRenderTarget[], by: number) => targets.forEach((t) => t.setSize(Math.max(1, Math.round(w / by)), Math.max(1, Math.round(h / by))));
-    to(this.#shades, dense);
-    to(this.#glow, dense * 3);
+    to(this.#shades, dense * 2);
+    to(this.#glow, dense * 3.5);
     to(this.#wide, dense * 9);
   }
 

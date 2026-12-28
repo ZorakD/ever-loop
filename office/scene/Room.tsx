@@ -433,7 +433,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
     <>
       <Chair desk={desk} world={world} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
-      <group position={[desk.x, 0, desk.z]} rotation-y={desk.face}>
+      <group position={[desk.x, 0, desk.z]} rotation-y={desk.face} {...deskEvents}>
         {/* Hitbox completo del escritorio para que cualquier parte active el circulito y abra la pantalla */}
         {boss ? (
           <>
@@ -706,8 +706,8 @@ function Lounge({ world }: { world: World }) {
   });
   return (
     <>
-      <Rod at={[-4.7, 0, 2.45]} r={2.25} h={0.02} color="#d8d1c4" finish="cloth" sides={96} castShadow={false} />
-      <Rod at={[-4.7, 0.004, 2.45]} r={1.98} h={0.02} color="#c4bbab" finish="cloth" sides={96} castShadow={false} />
+      <Rod at={[-4.7, 0, 2.45]} r={2.25} h={0.02} color="#d8d1c4" finish="cloth" sides={48} castShadow={false} />
+      <Rod at={[-4.7, 0.004, 2.45]} r={1.98} h={0.02} color="#c4bbab" finish="cloth" sides={48} castShadow={false} />
       <group position={[F.sofa.x, 0, F.sofa.z]}>
         {[-1.25, 1.25].flatMap((x) => [-0.26, 0.32].map((z) => <Rod key={`${x} ${z}`} at={[x, 0, z]} r={0.014} h={0.12} color={INK} finish="satin" sides={12} />))}
         <Box at={[0, 0.11, 0.03]} size={[2.84, 0.13, 0.8]} color={PETROL} finish="cloth" round={0.04} />
@@ -1521,7 +1521,7 @@ export interface RoomProps {
   onDesk(desk: string | null): void;
 }
 
-export function Room({ world, busy, computers, boardLook, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+export const Room = memo(function Room({ world, busy, computers, boardLook, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -1562,7 +1562,7 @@ export function Room({ world, busy, computers, boardLook, news, floorId, floorTi
       <StudioFloorLamps />
     </group>
   );
-}
+});
 
 /** Where the name of a thing is shown. */
 export const THING_AT: Record<Thing, Vec> = {
