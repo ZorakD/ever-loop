@@ -981,14 +981,16 @@ button.tag {
   max-width: max(260px, calc(100vw - 332px - var(--panel-w, 458px)));
 }
 
-/* Cuando se abre un panel expandido o una estación de trabajo completa (y no hay jornada activa que requiera el chat), ocultar el dock inferior para que no se aplaste ni tape el estudio */
-.office:has(.panel[data-expanded="true"], .panel:has(.computer)) .console:not(:has(.composer, .player)) {
+/* Cuando se abre un panel expandido o una estación de trabajo completa (y no hay jornada activa que requiera el chat), ocultar el dock inferior para que no se aplaste ni asome detrás del panel */
+.office:has(.panel[data-expanded="true"]) .console:not([data-live="true"]),
+.office:has(.computer) .console:not([data-live="true"]) {
   opacity: 0;
   pointer-events: none;
 }
 
 @media (max-width: 1460px) {
-  .office:has(.panel[data-wide="true"], .panel:has(.body > pre)) .console:not(:has(.composer, .player)) {
+  .office:has(.panel[data-wide="true"]) .console:not([data-live="true"]),
+  .office:has(.panel .body > pre) .console:not([data-live="true"]) {
     opacity: 0;
     pointer-events: none;
   }
@@ -1318,6 +1320,7 @@ input[type="radio"]:checked::before {
 
 .panel {
   inset: var(--gap) var(--gap) var(--gap) auto;
+  z-index: 4;
   display: flex;
   flex-direction: column;
   width: 430px;

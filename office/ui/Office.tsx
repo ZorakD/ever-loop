@@ -539,7 +539,7 @@ export function Office() {
             <Money state={state} watched={stage.replay?.session ?? null} onOpen={() => toggle({ at: "costs" })} />
           </aside>
 
-          <section className="console" ref={measure} aria-label="Hablar con el equipo">
+          <section className="console" data-live={running || stage.replay !== null} ref={measure} aria-label="Hablar con el equipo">
             <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
             {stage.replay ? (
               <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />

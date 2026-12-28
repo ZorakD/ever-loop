@@ -129,7 +129,7 @@ export interface LinkedDoc {
 export function extractMemoryDocs(text: string): LinkedDoc[] {
   const seen = new Set<string>();
   const out: LinkedDoc[] = [];
-  const regex = /(?:\/mnt\/memory\/[a-z0-9_-]+)?(\/(?:premises|scripts|kits|research|ideas|journal|state)\/[a-z0-9._-]+\.(?:md|json)|\/(?:biblia|strategy|published|decisions|direction)\.md)/gi;
+  const regex = /(?:\/mnt\/memory\/[a-z0-9_-]+|\/?workspace\/results(?:\/channels\/[a-z0-9_-]+)?|channels\/[a-z0-9_-]+)?(\/(?:premises|scripts|kits|research|ideas|journal|state)\/[a-z0-9._-]+\.(?:md|json)|\/(?:biblia|strategy|published|decisions|direction)\.md)/gi;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(text)) !== null) {
     const memPath = match[1]!;
