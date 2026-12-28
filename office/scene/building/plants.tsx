@@ -62,28 +62,28 @@ export function Tree({ at, h, r, seed, colors = OLIVE, trunk = "#5d4f42", stems 
   return (
     <group position={at}>
       <Fixed>{branches.map((b, i) => <Wire key={i} through={b} r={i < stems ? (0.05 + r * 0.032) / Math.sqrt(stems) : 0.022 + r * 0.006} color={trunk} />)}</Fixed>
-      <Many geometry={LEAF()} things={leaves} finish="satin" sides />
+      <Many geometry={LEAF()} things={leaves} finish="satin" sides receiveShadow={false} />
     </group>
   );
 }
 
-/** Tall grass in a field of the given size. y is the ground. */
-export function Grass({ fields, seed, colors = ["#8d8a5c", "#a09a6b", "#767c4c", "#b0a778"], h = 0.7 }: { fields: Array<{ at: Vec; w: number; d: number; dense?: number; h?: number }>; seed: number; colors?: string[]; h?: number }) {
+/** Tall grass in a field of the given size. y is the ground. Soft wider blades without self-shadowing so scrolling sideways never shimmers. */
+export function Grass({ fields, seed, colors = ["#8d8a5c", "#a09a6b", "#767c4c", "#b0a778"], h = 0.62 }: { fields: Array<{ at: Vec; w: number; d: number; dense?: number; h?: number }>; seed: number; colors?: string[]; h?: number }) {
   const blades = useMemo(() => {
     const random = dice(seed * 67 + 3);
     for (let i = 0; i < 6; i++) random();
     return fields.flatMap((f) =>
-      Array.from({ length: Math.round(f.w * f.d * (f.dense ?? 8)) }, () => ({ x: f.at[0] + (random() - 0.5) * f.w, z: f.at[2] + (random() - 0.5) * f.d, s: 0.7 + random() * 0.6 })).flatMap((t) =>
-        Array.from({ length: 16 }, () => {
+      Array.from({ length: Math.round(f.w * f.d * (f.dense ?? 7)) }, () => ({ x: f.at[0] + (random() - 0.5) * f.w, z: f.at[2] + (random() - 0.5) * f.d, s: 0.72 + random() * 0.52 })).flatMap((t) =>
+        Array.from({ length: 9 }, () => {
           const a = random() * 6.283;
-          const q = new Quaternion().setFromAxisAngle(UP, a).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.1 + random() * 0.6));
-          const long = (f.h ?? h) * t.s * (0.6 + random() * 0.55);
-          return { m: new Matrix4().compose(new Vector3(t.x + Math.sin(a) * 0.04, f.at[1], t.z + Math.cos(a) * 0.04), q, new Vector3(0.028, long, long * 0.9)), color: colors[Math.floor(random() * colors.length)]! };
+          const q = new Quaternion().setFromAxisAngle(UP, a).multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), 0.14 + random() * 0.46));
+          const long = (f.h ?? h) * t.s * (0.62 + random() * 0.48);
+          return { m: new Matrix4().compose(new Vector3(t.x + Math.sin(a) * 0.04, f.at[1], t.z + Math.cos(a) * 0.04), q, new Vector3(0.052, long, long * 0.85)), color: colors[Math.floor(random() * colors.length)]! };
         }),
       ),
     );
   }, []);
-  return <Many geometry={BLADE()} things={blades} sides />;
+  return <Many geometry={BLADE()} things={blades} sides shadow={false} />;
 }
 
 /** A clipped hedge. */

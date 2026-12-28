@@ -76,9 +76,9 @@ export function Building({ stage, design, style, hovered }: BuildingProps) {
       trees.current.visible = warm || grown > 0;
       trees.current.scale.y = warm ? 1 : Math.max(grown, 0.001);
     }
-    // Rooftop walkers only appear in building view; street sidewalk walkers stay active via OnRoof=false.
-    const seen = stage.outside && k < 0.6 ? 1 : 0;
-    mood.people.value += Math.max(-delta / LEAVE, Math.min(delta / LEAVE, seen - mood.people.value));
+    // Rooftop walkers only appear in building view (prewarmed at 1% behind startup curtain so their transparent shader compiles upfront).
+    const seen = warm ? 0.01 : stage.outside && k < 0.6 ? 1 : 0;
+    mood.people.value = warm ? 0.01 : mood.people.value + Math.max(-delta / LEAVE, Math.min(delta / LEAVE, seen - mood.people.value));
     const ease = Math.min(1, delta * 9);
     for (const [id, g] of drawers.current) {
       g.position.z += ((id === hovered && stage.outside ? 0.7 : 0) - g.position.z) * ease;

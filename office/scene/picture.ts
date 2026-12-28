@@ -23,7 +23,7 @@ varying vec2 at;
 uniform vec2 pixel;
 uniform float zoom;
 ${DEPTH}
-const int TAPS = 7;
+const int TAPS = 11;
 float shade(vec3 p, vec3 n, float reach, float spin) {
   float r2 = reach * reach;
   float onScreen = min(reach * zoom / -p.z, .12);
@@ -124,7 +124,7 @@ const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown 
 const target = (smooth = true) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: smooth ? LinearFilter : NearestFilter, magFilter: smooth ? LinearFilter : NearestFilter });
 
 export class Picture {
-  readonly #taken = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 2, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
+  readonly #taken = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
   readonly #shades = [target(), target()] as const;
   readonly #glow = [target(), target()] as const;
   readonly #wide = [target(), target()] as const;
@@ -139,7 +139,8 @@ export class Picture {
   readonly #table = new Scene().add(this.#sheet);
   readonly #eye = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   readonly #size = new Vector2();
-  readonly #lastCam = new Matrix4();
+  readonly #lastWorld = new Matrix4();
+  readonly #lastProj = new Matrix4();
   #frame = 0;
   #hasShade = false;
 
@@ -158,8 +159,12 @@ export class Picture {
     gl.render(scene, camera);
 
     this.#unproject.value.copy(camera.projectionMatrixInverse);
-    const camMoved = !this.#lastCam.equals(camera.matrixWorld);
-    if (camMoved) this.#lastCam.copy(camera.matrixWorld);
+    // Detect BOTH orbit/pan movement (matrixWorld) AND panel viewOffset shifts (projectionMatrix) so SSAO never smears behind moving objects.
+    const camMoved = !this.#lastWorld.equals(camera.matrixWorld) || !this.#lastProj.equals(camera.projectionMatrix);
+    if (camMoved) {
+      this.#lastWorld.copy(camera.matrixWorld);
+      this.#lastProj.copy(camera.projectionMatrix);
+    }
     if (!this.#hasShade || camMoved || this.#frame++ % 4 === 0) {
       const [shades, other] = this.#shades;
       this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
@@ -207,8 +212,8 @@ export class Picture {
     this.#taken.setSize(w, h);
     this.#hasShade = false;
     const to = (targets: readonly WebGLRenderTarget[], by: number) => targets.forEach((t) => t.setSize(Math.max(1, Math.round(w / by)), Math.max(1, Math.round(h / by))));
-    to(this.#shades, dense * 2);
-    to(this.#glow, dense * 3.5);
+    to(this.#shades, dense);
+    to(this.#glow, dense * 3);
     to(this.#wide, dense * 9);
   }
 

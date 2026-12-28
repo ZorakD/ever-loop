@@ -128,7 +128,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
         shadows={{ type: PCFShadowMap }}
         events={pointing}
         gl={{ antialias: false, powerPreference: "high-performance" }}
-        dpr={[1, 1.35]}
+        dpr={[1, 1.5]}
         camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}
       >
         <Rig {...props} dragging={dragging} />

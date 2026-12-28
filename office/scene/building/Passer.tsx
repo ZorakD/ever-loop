@@ -30,8 +30,13 @@ export const OnRoof = createContext(false);
 
 const METERS_A_SECOND = 1.15;
 
-/** They fade away while a floor is open, so they cannot share the paint of the team. */
-const worn = (paint: MeshPhysicalMaterial): MeshPhysicalMaterial => once(`worn ${paint.uuid}`, () => paint.clone());
+/** They fade away while a floor is open, so they cannot share the paint of the team. Keep transparent=true permanently to avoid mid-transition shader recompilations. */
+const worn = (paint: MeshPhysicalMaterial): MeshPhysicalMaterial =>
+  once(`worn ${paint.uuid}`, () => {
+    const m = paint.clone();
+    m.transparent = true;
+    return m;
+  });
 
 /** Someone around the building. They are not on the team, so they wear no color of a role. */
 export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) {
@@ -64,13 +69,8 @@ export function Passer({ name, path, start = 0, y = 0, turn = 0 }: PasserProps) 
     f.root.visible = seen > 0;
     if (!seen) return;
     if (onRoof && seen !== lastSeen.current) {
-      const fade = seen < 1;
       for (const p of parts) {
         p.material.opacity = seen;
-        if (p.material.transparent !== fade) {
-          p.material.transparent = fade;
-          p.material.needsUpdate = true;
-        }
       }
       lastSeen.current = seen;
     }

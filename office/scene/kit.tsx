@@ -163,7 +163,7 @@ export function Shell({ at = [0, 0, 0], r, thick, h, reach = 2.6, color, finish,
 }
 
 /** Many equal things at once, such as books or leaves. */
-export function Many({ geometry, color = "#ffffff", finish = "matte", things, sides = false, shadow = true }: { geometry: BufferGeometry; color?: string; finish?: Finish; things: ReadonlyArray<{ m: Matrix4; color?: string }>; sides?: boolean; shadow?: boolean }) {
+export function Many({ geometry, color = "#ffffff", finish = "matte", things, sides = false, shadow = true, receiveShadow }: { geometry: BufferGeometry; color?: string; finish?: Finish; things: ReadonlyArray<{ m: Matrix4; color?: string }>; sides?: boolean; shadow?: boolean; receiveShadow?: boolean }) {
   const ref = useRef<InstancedMesh>(null!);
   useLayoutEffect(() => {
     const c = new Color();
@@ -180,5 +180,5 @@ export function Many({ geometry, color = "#ffffff", finish = "matte", things, si
     if (sides) m.side = DoubleSide;
     return m;
   });
-  return <instancedMesh key={things.length} ref={ref} args={[geometry, material, things.length]} castShadow={shadow} receiveShadow={shadow} />;
+  return <instancedMesh key={things.length} ref={ref} args={[geometry, material, things.length]} castShadow={shadow} receiveShadow={receiveShadow ?? shadow} />;
 }

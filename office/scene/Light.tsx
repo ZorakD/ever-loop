@@ -57,9 +57,6 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
   const stands = useRef<object[]>([]);
   const goal = useMemo(() => [inside, outside] as const, [inside, outside]);
   const change = useRef({ from: goal, to: goal, done: 1, now: goal });
-  const pictures = useRef(0);
-  const lastDrawMs = useRef(0);
-  const lastActiveMs = useRef(0);
   const ground = useRef<Mesh>(null!);
   const whole = useRef(-1);
   const picture = useMemo(() => new Picture(), []);
@@ -78,23 +75,6 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
   );
 
   useEffect(() => {
-    const wake = () => {
-      lastActiveMs.current = performance.now();
-    };
-    wake();
-    window.addEventListener("pointermove", wake, { passive: true });
-    window.addEventListener("pointerdown", wake, { passive: true });
-    window.addEventListener("wheel", wake, { passive: true });
-    window.addEventListener("keydown", wake, { passive: true });
-    return () => {
-      window.removeEventListener("pointermove", wake);
-      window.removeEventListener("pointerdown", wake);
-      window.removeEventListener("wheel", wake);
-      window.removeEventListener("keydown", wake);
-    };
-  }, []);
-
-  useEffect(() => {
     gl.toneMapping = NeutralToneMapping;
     gl.shadowMap.autoUpdate = false;
     const maker = new PMREMGenerator(gl);
@@ -108,25 +88,10 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     };
   }, [gl, scene, picture]);
 
-  useFrame((_, delta) => {
-    const nowMs = performance.now();
-    let anyoneMoving = world.ori.walking || world.ori.jumping || stage.lid > 0 && stage.lid < 1;
-    if (!anyoneMoving) {
-      for (const a of world.actors.values()) {
-        if (a.path.length > 0 || a.bubble !== null || a.state === "working") {
-          anyoneMoving = true;
-          break;
-        }
-      }
-    }
+  useFrame((_, rawDelta) => {
+    const delta = Math.min(rawDelta, 0.05);
     const c = change.current;
     if (c.to !== goal) Object.assign(c, { from: c.now, to: goal, done: 0 });
-    const quiet = !anyoneMoving && c.done >= 1 && nowMs - lastActiveMs.current > 8_000;
-    // Cap at ~60 FPS when active (avoids 120/144Hz GPU burn) and ~30 FPS when quiet/idle.
-    const minIntervalMs = quiet ? 31 : 15;
-    if (nowMs - lastDrawMs.current < minIntervalMs) return;
-    lastDrawMs.current = nowMs;
-
     if (c.done < 1) {
       c.done = Math.min(1, c.done + delta / 1.8);
       const t = c.done * c.done * (3 - 2 * c.done);
@@ -136,10 +101,10 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     const k = (whole.current = whole.current < 0 || Math.abs(to - whole.current) < 0.002 ? to : whole.current + (to - whole.current) * Math.min(1, delta * 5));
     const l = k === 0 ? c.now[0] : k === 1 ? c.now[1] : mix(c.now[0], c.now[1], k);
     const dark = Math.min(1, l.night * 1.25);
-    // Pause street pedestrian simulation if exterior isn't visible at all.
+    // Advance outdoor pedestrians at true real-time wall-clock speed whenever exterior is visible.
     if (showExterior) {
       setMood(dark, l.sky);
-      if (!still) mood.time.value += Math.min(delta, 0.1);
+      if (!still) mood.time.value += delta;
     }
     const [a, h] = [(l.around * Math.PI) / 180, (l.height * Math.PI) / 180];
     key.current.position.set(Math.cos(a) * Math.cos(h), Math.sin(h), -Math.sin(a) * Math.cos(h)).multiplyScalar(26 + 14 * k);
@@ -150,9 +115,11 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     key.current.target.position.y = middle;
     key.current.target.updateMatrixWorld();
     const eye = key.current.shadow.camera;
-    const [across, up] = [13 + 6 * k, 11 + (2 + high / 2) * k];
-    if (Math.abs(eye.top - up) > 0.01) {
-      Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 48 + (32 + high) * k });
+    const baseAcross = showExterior ? 16 : 13;
+    const baseUp = showExterior ? 13.5 : 11;
+    const [across, up] = [baseAcross + 4.5 * k, baseUp + (1.5 + high / 2) * k];
+    if (Math.abs(eye.top - up) > 0.002 || Math.abs(eye.right - across) > 0.002) {
+      Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 54 + (28 + high) * k });
       eye.updateProjectionMatrix();
     }
     key.current.color.set(l.key);
@@ -209,8 +176,8 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
       lamp.color.set(spot.color);
     });
 
-    const shadowStride = anyoneMoving || c.done < 1 || k > 0 && k < 1 ? 6 : 24;
-    gl.shadowMap.needsUpdate = pictures.current++ % shadowStride === 0;
+    // Update the single directional shadow map every frame so character/Ori shadows match 60+ FPS motion and building transitions never pop.
+    gl.shadowMap.needsUpdate = true;
     picture.take(gl, scene, camera, (0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k);
   }, 1);
 
