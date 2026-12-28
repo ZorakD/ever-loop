@@ -11,7 +11,8 @@ import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId }
 import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, type Replay, type Seen } from "../world/stage.ts";
 import { readState, readStory, send } from "./api.ts";
-import { clock, day, minutes, Portrait, usd, usdShort } from "./bits.tsx";
+import { clock, day, minutes, Portrait, RoleIcon, usd, usdShort } from "./bits.tsx";
+import { ROLE_COLORS } from "../world/look.ts";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { personNameEs, stepTextEs, t } from "./es.ts";
 import { BoardHud } from "./BoardHud.tsx";
@@ -977,11 +978,20 @@ function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | n
     <ul className="team" aria-label="El equipo">
       {sorted.map((p) => (
         <li key={p.name}>
-          <button type="button" aria-pressed={p.name === chosen} data-state={p.state} onClick={() => onChoose(p.name)}>
-            <Portrait name={p.name} role={p.role} state={p.state} />
-            <span>
+          <button
+            type="button"
+            aria-pressed={p.name === chosen}
+            data-state={p.state}
+            style={{ "--role": ROLE_COLORS[p.role] } as CSSProperties}
+            onClick={() => onChoose(p.name)}
+          >
+            <Portrait name={p.name} role={p.role} state={p.state} size={38} />
+            <span className="team-copy">
               <b>{personNameEs(p.name)}</b>
               <small>{doingOf(p)}</small>
+            </span>
+            <span className="team-role-icon" aria-hidden>
+              <RoleIcon role={p.role} size={15} />
             </span>
           </button>
         </li>

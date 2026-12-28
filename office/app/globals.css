@@ -777,6 +777,9 @@ button.tag {
   flex: 1;
   min-height: 60px;
   margin: 16px 0 0;
+  display: grid;
+  align-content: start;
+  gap: 6px;
   padding-bottom: 18px;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -786,22 +789,46 @@ button.tag {
 .team button {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 11px;
   width: 100%;
-  padding: 7px 8px;
-  border-radius: 12px;
+  padding: 7px 9px 7px 8px;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--fill) 52%, transparent);
+  box-shadow: inset 2.5px 0 0 color-mix(in srgb, var(--role) 75%, transparent);
+  transition: background 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
 }
 
 .team button:hover {
   background: var(--fill);
+  box-shadow: inset 3px 0 0 var(--role);
 }
 
 .team button[aria-pressed="true"] {
-  background: var(--fill-more);
+  background: color-mix(in srgb, var(--role) 16%, var(--fill-more));
+  box-shadow: inset 3px 0 0 var(--role), inset 0 0 0 1px color-mix(in srgb, var(--role) 42%, transparent);
 }
 
-.team button > span:last-child {
+.team .team-copy {
+  flex: 1;
   min-width: 0;
+}
+
+.team .team-role-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--role) 20%, var(--field));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--role) 38%, transparent);
+  color: color-mix(in srgb, var(--role) 72%, var(--ink));
+}
+
+.team button:hover .team-role-icon,
+.team button[aria-pressed="true"] .team-role-icon {
+  background: var(--role);
+  color: #ffffff;
 }
 
 .team b {
@@ -836,6 +863,31 @@ button.tag {
   width: 100%;
   height: 100%;
   border-radius: 50%;
+}
+
+.portrait-role-badge {
+  position: absolute;
+  right: -3px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--role);
+  color: #ffffff;
+  box-shadow: 0 0 0 2px var(--solid);
+}
+
+.tag-role-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-left: -3px;
+  border-radius: 50%;
+  background: var(--role);
+  color: #ffffff;
 }
 
 .portrait[data-state="working"] {

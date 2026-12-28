@@ -6,7 +6,7 @@ import { Group, Mesh, PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { FloorInfo } from "../server/types.ts";
 import { pictureAt } from "../ui/api.ts";
-import { StepIcon } from "../ui/bits.tsx";
+import { RoleIcon, StepIcon } from "../ui/bits.tsx";
 import { personNameEs, stepTextEs } from "../ui/es.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import { isDark, type Light } from "../world/light.ts";
@@ -224,6 +224,9 @@ export const Scene = memo(function Scene(props: SceneProps) {
                   onPointerEnter={() => setHovered(a.name)}
                   onPointerLeave={() => setHovered(null)}
                 >
+                  <span className="tag-role-dot" aria-hidden>
+                    <RoleIcon role={a.role} size={11} />
+                  </span>
                   {personNameEs(a.name)}
                   <StepIcon doing={a.doing} state={a.state} />
                   {hovered === a.name && a.doing && <em>{stepTextEs(a.doing)}</em>}

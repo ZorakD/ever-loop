@@ -1,4 +1,4 @@
-import { BookOpen, Check, ChevronRight, Coffee, Copy, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
+import { BookOpen, Check, ChevronRight, Clapperboard, Coffee, Copy, Eye, Globe, Hourglass, PenLine, Search, SquareTerminal, type LucideIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import gfm from "remark-gfm";
@@ -37,8 +37,35 @@ export function StepIcon({ doing, state }: { doing: string; state: string }) {
   return <Icon size={12} strokeWidth={2.2} aria-hidden />;
 }
 
+export const ROLE_ICONS: Record<Role, LucideIcon> = {
+  manager: Clapperboard,
+  researcher: Search,
+  designer: BookOpen,
+  developer: SquareTerminal,
+  tester: Eye,
+};
+
+export function RoleIcon({ role, size = 13 }: { role: Role; size?: number }) {
+  const Icon = ROLE_ICONS[role];
+  return <Icon size={size} strokeWidth={2.2} aria-hidden />;
+}
+
 /** The person in the room, up close. */
-export function Portrait({ name, role, state, size = 36, style: propStyle }: { name: string; role: Role; state?: string; size?: number; style?: StyleId }) {
+export function Portrait({
+  name,
+  role,
+  state,
+  size = 36,
+  style: propStyle,
+  badge = false,
+}: {
+  name: string;
+  role: Role;
+  state?: string;
+  size?: number;
+  style?: StyleId;
+  badge?: boolean;
+}) {
   const office = useOptionalOffice();
   const style: StyleId = propStyle ?? office?.style ?? "film";
   const doing = state === "working" ? "works" : "rests";
@@ -52,6 +79,11 @@ export function Portrait({ name, role, state, size = 36, style: propStyle }: { n
   return (
     <span className="portrait" data-state={state} style={{ "--role": ROLE_COLORS[role], width: size, height: size } as CSSProperties} aria-hidden>
       <canvas key={`${style} ${role} ${name} ${doing}`} width={160} height={160} ref={show} />
+      {badge && (
+        <i className="portrait-role-badge">
+          <RoleIcon role={role} size={Math.max(10, Math.round(size * 0.3))} />
+        </i>
+      )}
     </span>
   );
 }

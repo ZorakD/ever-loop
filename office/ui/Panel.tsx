@@ -339,7 +339,7 @@ function PersonView({ name }: { name: string }) {
   return (
     <>
       <div className="person">
-        <Portrait name={p.name} role={p.role} state={p.state} size={84} />
+        <Portrait name={p.name} role={p.role} state={p.state} size={84} badge />
         <p>{ROLE_JOBS[p.role]}</p>
       </div>
       <p className="now" data-state={p.state}>
