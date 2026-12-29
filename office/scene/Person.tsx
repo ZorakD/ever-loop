@@ -1,11 +1,12 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { useEffect, useMemo, useRef } from "react";
-import type { Mesh } from "three";
+import { Mesh } from "three";
 import { lookOf } from "../world/look.ts";
 import { CRT_SCREEN, GAME, LOUNGE, SIT, type Seat } from "../world/plan.ts";
 import { chairOf } from "../world/race.ts";
 import { sideOf, waiting, type Place } from "../world/rally.ts";
 import { beanbagPropOf, loungePropOf, type Actor, type World } from "../world/world.ts";
+import { NO_RAYCAST } from "./fuse.ts";
 import { atTable, grasp, onKnee, reach, stand, TURN, type Arm, type Pair } from "./limbs.ts";
 import { BOOK, CONSOLE, GAMEPAD, KINDLE, SMARTPHONE } from "./people/parts.ts";
 import type { Figure, Style } from "./people/style.ts";
@@ -60,6 +61,9 @@ export function Person({
   const figure = useMemo(() => style.build(lookOf(name, role), { role, color }), [style, name, role, color]);
   const [usual, spread] = useMemo(() => [figure.arms[1].rotation.z, style.hits[2] ?? figure.arms[1].rotation.z], [figure, style]);
   useEffect(() => {
+    figure.root.traverse((o) => {
+      if (o instanceof Mesh) o.raycast = NO_RAYCAST;
+    });
     hold(figure, style, spread);
     steady.current = 0;
     return figure.letGo;

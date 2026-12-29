@@ -15,6 +15,14 @@ export interface ElementHelp {
   tip?: string;
 }
 
+export type InspectedKind = "ui" | "3d-thing" | "canvas-bg";
+
+export interface InspectedTarget {
+  el: Element;
+  help: ElementHelp;
+  kind: InspectedKind;
+}
+
 export interface HelpLensProps {
   active: boolean;
   onToggle(): void;
@@ -25,6 +33,13 @@ export interface HelpLensProps {
   outside: boolean;
   state: OfficeState;
   onOpenGuide(): void;
+}
+
+/** Convierte cualquier EventTarget (incluyendo SVGElement como íconos Lucide o nodos de texto) en Element real. */
+function asElement(raw: EventTarget | null): Element | null {
+  if (raw instanceof Element) return raw;
+  if (raw instanceof Node) return raw.parentElement;
+  return null;
 }
 
 /** Explica en 2 frases sencillas en qué pantalla estás y qué estás haciendo en este instante. */
@@ -40,7 +55,6 @@ export function describeCurrentContext(opts: {
   const channel = nameOf(state.topic?.name ?? "oiga-esto");
   const running = Boolean(state.session?.running);
 
-  // Si hay un post-it individual abierto encima del corcho
   if (typeof document !== "undefined" && document.querySelector(".postit-modal")) {
     return {
       where: "Ficha rápida de un Post-it",
@@ -197,16 +211,99 @@ function norm(s: string | null | undefined): string {
 }
 
 /** Busca el elemento interactivo más cercano bajo el puntero y devuelve su explicación clara en español + costo. */
-export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElement; help: ElementHelp } | null {
-  if (!(rawTarget instanceof HTMLElement)) return null;
-  if (rawTarget.closest("[data-help-lens-ui]")) return null;
+export function inspectTargetAt(rawTarget: EventTarget | null): InspectedTarget | null {
+  const target = asElement(rawTarget);
+  if (!target) return null;
+  if (target.closest("[data-help-lens-ui]")) return null;
 
-  const el =
-    rawTarget.closest<HTMLElement>(
-      "button, a, select, textarea, input, summary, [role='tab'], .postit-card, .suggestion-card, .poe-item, .preset-brief-card, .money, canvas",
-    ) ?? rawTarget;
+  // 0A. En una tarjeta Post-it: distingue sus botones rápidos superiores vs. el cuerpo entero de la tarjeta (sin saltar entre sub-bloques)
+  const postitQuickBtn = target.closest(".postit-quick-btns button");
+  if (postitQuickBtn) {
+    const tAttr = norm(postitQuickBtn.getAttribute("title"));
+    return {
+      el: postitQuickBtn,
+      kind: "ui",
+      help: {
+        title: tAttr || "Acción rápida del Post-it",
+        costLabel: "Gratis · $0",
+        costKind: "free",
+        summary:
+          /subir|bajar/i.test(tAttr)
+            ? "Cambia la posición de este post-it dentro de su misma columna sin cambiar su prioridad."
+            : /secundaria|principal/i.test(tAttr)
+              ? "Mueve este post-it entre Misiones Principales (doradas ◆) y Misiones Secundarias (azules ◇)."
+              : /posponer/i.test(tAttr)
+                ? "Saca esta idea de tus misiones activas y la deja descansando en tu columna de Semillas sin perder ninguna nota."
+                : "Envía este post-it a ideas descartadas para limpiar tu tablero.",
+      },
+    };
+  }
+  const postitCard = target.closest(".postit-card");
+  if (postitCard) {
+    return {
+      el: postitCard,
+      kind: "ui",
+      help: {
+        title: "Tarjeta Post-it",
+        costLabel: "Mover o abrir: Gratis · $0",
+        costKind: "free",
+        summary:
+          "Haz clic para abrir su ficha limpia (dar contexto por voz o pedir caminos), o arrástrala con el mouse arriba/abajo para cambiar su orden o moverla entre Principales (doradas), Secundarias (azules) y Semillas.",
+      },
+    };
+  }
 
-  if (el.closest("[data-help-lens-ui]")) return null;
+  // 0B. En el Rastreador de Misiones (PoE Tracker): mantiene fija toda la fila salvo que apuntes a un botón interno del cajón abierto o al rombo ◆/◇
+  const poeGlyph = target.closest(".poe-glyph-btn");
+  if (poeGlyph) {
+    return {
+      el: poeGlyph,
+      kind: "ui",
+      help: {
+        title: "Cambiar prioridad (Principal ◆ vs. Secundaria ◇)",
+        costLabel: "Gratis · $0",
+        costKind: "free",
+        summary:
+          "Alterna el color fijo de esta misión entre Principal (dorada ◆, puedes tener varias a la vez) y Secundaria (azul ◇, para después), sin desordenar tu lista.",
+      },
+    };
+  }
+  const inPoeDrawerControl = target.closest(".poe-drawer button, .poe-drawer textarea");
+  if (!inPoeDrawerControl) {
+    const poeItem = target.closest(".poe-item");
+    if (poeItem) {
+      const tier = (poeItem as HTMLElement).dataset?.tier;
+      return {
+        el: poeItem,
+        kind: "ui",
+        help:
+          tier === "tertiary"
+            ? {
+                title: "Misión Terciaria del estudio (verde •)",
+                costLabel: "Gratis · $0",
+                costKind: "free",
+                summary:
+                  "Recordatorio suave de organización general (como agendar fechas en tu calendario o nutrir semillas en ratos libres). Haz clic para desplegar su acceso directo.",
+              }
+            : {
+                title: tier === "main" ? "Misión Principal (dorada ◆)" : "Misión Secundaria (azul ◇)",
+                costLabel: "Desplegar o arrastrar: Gratis · $0",
+                costKind: "free",
+                summary:
+                  tier === "main"
+                    ? "Es una de tus Misiones Principales elegidas por ti. Siempre conserva su color dorado. Haz clic para ver en qué paso de los 5 va o arrástrala para reordenar."
+                    : "Es una Misión Secundaria para trabajar después. Si le haces cambios sube primera en la lista para tenerla a mano, conservando siempre su color azul.",
+              },
+      };
+    }
+  }
+
+  const el = target.closest(
+    "button, a, select, textarea, input, summary, [role='tab'], .suggestion-card, .preset-brief-card, .money, canvas",
+  );
+
+  // Si el puntero está sobre un hueco vacío o contenedor de diseño (entre dos misiones o entre dos post-its), devuelve null para no parpadear
+  if (!el || el.closest("[data-help-lens-ui]")) return null;
 
   // Caso especial: pasando por el lienzo 3D de la oficina
   if (el.tagName.toLowerCase() === "canvas") {
@@ -215,17 +312,33 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (tagText) {
       return {
         el: active3dTag ?? el,
+        kind: "3d-thing",
         help: explain3dTag(tagText),
+      };
+    }
+    const activePersonTag = document.querySelector<HTMLElement>(".labels .label[data-front='true'] button.tag");
+    const personText = norm(activePersonTag?.textContent);
+    if (personText) {
+      return {
+        el: activePersonTag ?? el,
+        kind: "3d-thing",
+        help: {
+          title: `Agente en el estudio · ${personText}`,
+          costLabel: "Gratis · $0",
+          costKind: "free",
+          summary: "Haz clic sobre el personaje (o sobre su escritorio) para abrir su ficha, revisar su pantalla virtual o ajustar sus reglas sin costo.",
+        },
       };
     }
     return {
       el,
+      kind: "canvas-bg",
       help: {
         title: "Escena 3D de tu estudio",
         costLabel: "Gratis · $0",
         costKind: "free",
         summary:
-          "Arrastra con clic izquierdo para rotar la cámara 360°, usa la rueda del mouse para acercar/alejar, o haz clic sobre escritorios, el Muro de Post-its, el Tablero del fondo, la estantería u Ori. Si tienes un panel abierto, un clic simple en el piso o fondo lo cierra.",
+          "Apunta a cualquier escritorio, el Muro de Post-its, el Tablero del fondo, la estantería u Ori para inspeccionarlos. Si das clic en un espacio vacío del piso, sales del modo Ayuda.",
       },
     };
   }
@@ -233,13 +346,14 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   const label = norm(el.getAttribute("aria-label")) || norm(el.textContent) || norm(el.getAttribute("placeholder")) || norm(el.getAttribute("title"));
   const low = label.toLowerCase();
   const titleAttr = norm(el.getAttribute("title"));
-  const cls = typeof el.className === "string" ? el.className : "";
+  const cls = el.getAttribute("class") ?? "";
 
   // 1. Micrófonos de dictado por voz en cualquier parte
   if (cls.includes("mic-") || /dictar|hablar|micr[oó]fono|responder por voz|dar contexto/i.test(`${low} ${titleAttr}`)) {
     if (/dar contexto|responder por voz/i.test(low) && cls.includes("poe-cta")) {
       return {
         el,
+        kind: "ui",
         help: {
           title: label || "Dar contexto por voz",
           costLabel: "Gratis · $0",
@@ -252,6 +366,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (cls.includes("mic-") || /^hablar$/i.test(low) || /dictar/i.test(titleAttr)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: "Dictado por voz con oído fonético",
           costLabel: "Gratis · $0",
@@ -268,6 +383,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/preparar preguntas|modo psic[oó]logo/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: label || "Correr Modo Psicólogo",
           costLabel: "Corre el modelo · ~$0.08–$0.20",
@@ -281,6 +397,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/perfilar mi banco/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: label,
           costLabel: "Corre el modelo · ~$0.15–$0.35",
@@ -293,6 +410,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/kit de publicaci[oó]n|portada/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: label,
           costLabel: "Corre el modelo · ~$0.15–$0.35",
@@ -305,6 +423,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/iniciar jornada|escribir guion|retomar|continuar|subir tope/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: label,
           costLabel: "Corre los agentes · ~$0.25–$0.80",
@@ -321,6 +440,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/proponer los 3 caminos/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Modo normal: Proponer los 3 caminos (Fase 1)",
         costLabel: "Al iniciar abajo: ~$0.30–$0.80",
@@ -333,6 +453,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/hazme preguntas primero|modo psic[oó]logo.*semilla/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Modo psicólogo individual (destrabar idea)",
         costLabel: "Al iniciar abajo: ~$0.05–$0.15",
@@ -347,6 +468,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/^\$\d+(\.\d+)?$/.test(low) || (low === "otro" && el.closest(".spend, .panel"))) {
     return {
       el,
+      kind: "ui",
       help: {
         title: `Tope máximo de seguridad (${label})`,
         costLabel: "Freno de seguridad · $0 elegirlo",
@@ -361,6 +483,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/sugerir \d+ ideas/i.test(low) || cls.includes("sug-generate-btn")) {
     return {
       el,
+      kind: "ui",
       help: {
         title: label || "Sugerir ideas nuevas",
         costLabel: "Micro-consulta IA · ~$0.01",
@@ -374,6 +497,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     const isPending = el.getAttribute("data-pending") === "true";
     return {
       el,
+      kind: "ui",
       help: isPending
         ? {
             title: "Cola de Dar empujón (Semillas pendientes)",
@@ -395,6 +519,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/dar empuj[oó]n|empujar semillas|empuj[oó]n r[aá]pido/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: label || "Dar empujón rápido",
         costLabel: "Micro-paso Haiku · ~$0.0003 por idea",
@@ -407,6 +532,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/auto-empuj[oó]n/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Interruptor de Auto-empujón",
         costLabel: "Cambiar switch: $0 (cada idea nueva ~$0.0003)",
@@ -421,6 +547,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/modo psic[oó]logo/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Preparar Modo Psicólogo",
         costLabel: "Abrir panel: $0 · Correrlo: ~$0.08–$0.20",
@@ -433,6 +560,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/perfilar banco/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Perfilar banco de ideas",
         costLabel: "Abrir panel: $0 · Correrlo: ~$0.15–$0.35",
@@ -447,6 +575,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/pedir 3 caminos/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Fase 1: Pedir los 3 caminos narrativos",
         costLabel: "Abrir panel: $0 · Fase 1: ~$0.30–$0.80",
@@ -459,6 +588,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/pasar a guion/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Fase 2: Elegir camino y escribir Guion",
         costLabel: "Abrir panel: $0 · Fase 2: ~$0.35–$0.80",
@@ -471,6 +601,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/armar escaleta/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Fase 3: Armar Escaleta técnica A/V",
         costLabel: "Abrir panel: $0 · Fase 3: ~$0.20–$0.45",
@@ -483,6 +614,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/ya grab[eé]|edici[oó]n final/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Marcar como grabada y pasar a Edición",
         costLabel: "Gratis · $0",
@@ -495,6 +627,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/generar kit/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Fase 4: Generar Kit de publicación + Portada",
         costLabel: "Abrir panel: $0 · Kit: ~$0.15–$0.35",
@@ -509,6 +642,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/^iniciar jornada$/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Iniciar jornada",
         costLabel: "Abrir panel: $0 (tú eliges el tope adentro)",
@@ -521,6 +655,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/retomar jornada/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Retomar jornada anterior",
         costLabel: "Abrir panel: $0 · Continuar: ~$0.15–$0.50",
@@ -533,6 +668,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/^conversaci[oó]n$/i.test(low) || cls.includes("latest")) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Conversación del equipo",
         costLabel: "Gratis · $0",
@@ -544,10 +680,11 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   }
 
   // 9. Selector de canal Oiga esto / ZorakD
-  if (el.closest(".channel-switch") || /^oiga esto$/i.test(low) || /^zorakd$/i.test(low)) {
+  if (el.closest(".channel-switch, .channel-switcher") || /^oiga esto$/i.test(low) || /^zorakd$/i.test(low)) {
     if (el.closest(".postit-modal-channels, .sug-channel-toggles, .channel-pills, .pinboard-channel-pills")) {
       return {
         el,
+        kind: "ui",
         help: {
           title: `Etiqueta o filtro de canal (${label})`,
           costLabel: "Gratis · $0",
@@ -559,6 +696,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     }
     return {
       el,
+      kind: "ui",
       help: {
         title: `Cambiar piso del estudio a ${label}`,
         costLabel: "Gratis · $0",
@@ -574,6 +712,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/showrunner/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: "🎬 Showrunner (Director editorial)",
           costLabel: "Ver ficha: Gratis · $0",
@@ -586,6 +725,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/investigador/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: "🔍 Investigador",
           costLabel: "Ver ficha: Gratis · $0",
@@ -598,6 +738,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/guionista/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: "📖 Guionista",
           costLabel: "Ver ficha: Gratis · $0",
@@ -610,6 +751,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     if (/director creativo/i.test(low)) {
       return {
         el,
+        kind: "ui",
         help: {
           title: "👁️ Director Creativo",
           costLabel: "Ver ficha: Gratis · $0",
@@ -625,6 +767,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/muro de ideas/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Muro de ideas (Atajo: tecla 1)",
         costLabel: "Gratis · $0",
@@ -637,6 +780,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/pipeline y calendario/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Pipeline y calendario (Atajo: tecla 2)",
         costLabel: "Gratis · $0",
@@ -649,6 +793,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/guiones y archivos/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Guiones y archivos (Atajo: tecla 3)",
         costLabel: "Gratis · $0",
@@ -661,6 +806,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/^canales$/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Canales (Atajo: tecla 4)",
         costLabel: "Gratis · $0",
@@ -673,6 +819,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/equipo y ajustes/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Equipo y ajustes (Atajo: tecla 5)",
         costLabel: "Gratis · $0",
@@ -685,6 +832,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (el.closest(".money") || /gastos y l[ií]mites/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Monitor de gastos y límites",
         costLabel: "Gratis · $0",
@@ -695,10 +843,11 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
     };
   }
 
-  // 12. Rastreador de misiones a la derecha (PoE Tracker)
-  if (cls.includes("poe-glyph-btn") || /hacer secundaria|hacer principal/i.test(low)) {
+  // 12. Controles internos del cajón abierto del Rastreador de Misiones
+  if (/hacer secundaria|hacer principal/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Cambiar prioridad (Principal ◆ vs. Secundaria ◇)",
         costLabel: "Gratis · $0",
@@ -711,39 +860,12 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/subir 1\.ª/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Subir al primer puesto de la lista",
         costLabel: "Gratis · $0",
         costKind: "free",
-        summary:
-          "Pone esta misión arriba del todo en tu rastreador sin cambiarle su color dorado o azul.",
-      },
-    };
-  }
-  if (el.closest(".poe-item")) {
-    const tier = el.closest<HTMLElement>(".poe-item")?.dataset.tier;
-    if (tier === "tertiary") {
-      return {
-        el,
-        help: {
-          title: "Misión Terciaria del estudio (verde •)",
-          costLabel: "Gratis · $0",
-          costKind: "free",
-          summary:
-            "Recordatorio suave de mantenimiento general (como poner fechas en tu calendario o nutrir semillas crudas en ratos libres). Haz clic para desplegar su acceso directo.",
-        },
-      };
-    }
-    return {
-      el,
-      help: {
-        title: tier === "main" ? "Misión Principal (dorada ◆)" : "Misión Secundaria (azul ◇)",
-        costLabel: "Desplegar guía: Gratis · $0",
-        costKind: "free",
-        summary:
-          tier === "main"
-            ? "Es una de tus Misiones Principales elegidas por ti. Siempre conserva su color dorado. Haz clic para ver en qué paso de los 5 va, dictarle contexto gratis o lanzar su siguiente fase."
-            : "Es una Misión Secundaria para trabajar después. Si le haces cambios, sube automáticamente de primera en la lista para que la tengas a mano, pero conserva su color azul.",
+        summary: "Pone esta misión arriba del todo en tu rastreador sin cambiarle su color dorado o azul.",
       },
     };
   }
@@ -752,6 +874,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/sugerencias del equipo/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Casilla separada: Sugerencias del equipo",
         costLabel: "Abrir casilla: Gratis · $0",
@@ -764,18 +887,19 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/mis post-its|mi banco de ideas/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Tus ideas y post-its reales",
         costLabel: "Gratis · $0",
         costKind: "free",
-        summary:
-          "Vuelve a tu tablero propio con tus Misiones Principales, Secundarias y Semillas.",
+        summary: "Vuelve a tu tablero propio con tus Misiones Principales, Secundarias y Semillas.",
       },
     };
   }
   if (/sync celular|sincronizar celular/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Sincronizar con la app de tu celular",
         costLabel: "Gratis · $0",
@@ -788,6 +912,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/guardar en semillas/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Guardar sugerencia en tus Semillas",
         costLabel: "Gratis · $0",
@@ -800,24 +925,12 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/pasar a en foco/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Pasar sugerencia a misión activa",
         costLabel: "Gratis · $0",
         costKind: "free",
-        summary:
-          "Convierte esta sugerencia directamente en una misión activa en tu tablero para trabajarla pronto.",
-      },
-    };
-  }
-  if (cls.includes("postit-card")) {
-    return {
-      el,
-      help: {
-        title: "Tarjeta Post-it",
-        costLabel: "Mover o abrir: Gratis · $0",
-        costKind: "free",
-        summary:
-          "Haz clic para abrir su ficha limpia (dar contexto por voz o pedir caminos), o arrástrala con el mouse arriba/abajo para cambiar su orden o moverla entre Principales (doradas), Secundarias (azules) y Semillas.",
+        summary: "Convierte esta sugerencia directamente en una misión activa en tu tablero para trabajarla pronto.",
       },
     };
   }
@@ -826,6 +939,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/edificio y calle|entrar al estudio/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Alternar vista exterior e interior",
         costLabel: "Gratis · $0",
@@ -838,6 +952,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/est[eé]tica/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Apariencia y estética del estudio",
         costLabel: "Gratis · $0",
@@ -850,21 +965,22 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
   if (/alejar|mostrar toda la oficina|centrar edificio/i.test(low)) {
     return {
       el,
+      kind: "ui",
       help: {
         title: "Volver a la cámara completa (Atajo: Espacio)",
         costLabel: "Gratis · $0",
         costKind: "free",
-        summary:
-          "Aleja suavemente la cámara para volver a ver toda tu oficina 3D completa.",
+        summary: "Aleja suavemente la cámara para volver a ver toda tu oficina 3D completa.",
       },
     };
   }
 
-  // 15. Fallback inteligente para cualquier otro botón, campo o control
+  // 15. Fallback inteligente para cualquier otro botón, campo o control real
   const tag = el.tagName.toLowerCase();
   if (tag === "textarea" || (tag === "input" && (el as HTMLInputElement).type === "text")) {
     return {
       el,
+      kind: "ui",
       help: {
         title: label ? `Campo de texto: ${label.slice(0, 52)}` : "Campo de escritura o dictado",
         costLabel: "Escribir es Gratis · $0",
@@ -877,6 +993,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
 
   return {
     el,
+    kind: "ui",
     help: {
       title: (label || titleAttr || "Control de interfaz").slice(0, 68),
       costLabel: "Acción local · Gratis ($0)",
@@ -959,11 +1076,27 @@ function explain3dTag(tagText: string): ElementHelp {
   };
 }
 
+interface ActiveInspection {
+  el: Element;
+  help: ElementHelp;
+  kind: InspectedKind;
+  rect: DOMRect;
+}
+
 export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, outside, state, onOpenGuide }: HelpLensProps) {
   const { act, busy } = useOffice();
-  const [hovered, setHovered] = useState<{ el: HTMLElement; help: ElementHelp; rect: DOMRect } | null>(null);
-  const [pinned, setPinned] = useState<{ el: HTMLElement; help: ElementHelp; rect: DOMRect } | null>(null);
+  const [hovered, setHovered] = useState<ActiveInspection | null>(null);
+  const [pinned, setPinned] = useState<ActiveInspection | null>(null);
   const [nudging, setNudging] = useState(false);
+  const [cardSize, setCardSize] = useState<{ w: number; h: number }>({ w: 368, h: 236 });
+  const cardRef = useRef<HTMLElement | null>(null);
+  const leaveGraceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hoveredRef = useRef<ActiveInspection | null>(null);
+  hoveredRef.current = hovered;
+  const pinnedRef = useRef<ActiveInspection | null>(null);
+  pinnedRef.current = pinned;
+  const onToggleRef = useRef(onToggle);
+  onToggleRef.current = onToggle;
   const bypassClick = useRef(false);
   const topic = state.topic?.name ?? "oiga-esto";
   const pendingNudges = state.questStats?.pendingNudges ?? 0;
@@ -984,35 +1117,88 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
 
   useEffect(() => {
     if (!active) {
+      if (leaveGraceTimer.current) {
+        clearTimeout(leaveGraceTimer.current);
+        leaveGraceTimer.current = null;
+      }
       setHovered(null);
       setPinned(null);
       return;
     }
 
-    const updateFromPoint = (target: EventTarget | null): { el: HTMLElement; help: ElementHelp; rect: DOMRect } | null => {
-      const found = inspectTargetAt(target);
+    const clearGrace = () => {
+      if (leaveGraceTimer.current) {
+        clearTimeout(leaveGraceTimer.current);
+        leaveGraceTimer.current = null;
+      }
+    };
+
+    const resolveAtTarget = (raw: EventTarget | null): ActiveInspection | null => {
+      const found = inspectTargetAt(raw);
       if (!found) return null;
       return { ...found, rect: found.el.getBoundingClientRect() };
     };
 
     const onMove = (e: PointerEvent) => {
-      if (pinned) return;
-      const next = updateFromPoint(e.target);
-      setHovered(next);
+      if (pinnedRef.current) return;
+      const targetEl = asElement(e.target);
+      // Si el usuario mueve el mouse hacia la propia tarjeta de Ayuda (ej. para presionar la X) o el botón Salir de ayuda, mantenemos quieta la tarjeta
+      if (targetEl?.closest("[data-help-lens-ui]")) {
+        clearGrace();
+        return;
+      }
+
+      const next = resolveAtTarget(e.target);
+
+      // Si apuntamos a un botón real de interfaz o a un objeto 3D activo, actualizamos al instante (0 ms) sin parpadeo
+      if (next && (next.kind === "ui" || next.kind === "3d-thing")) {
+        clearGrace();
+        const prev = hoveredRef.current;
+        if (!prev || prev.el !== next.el || prev.help.title !== next.help.title) {
+          setHovered(next);
+        }
+        return;
+      }
+
+      // Si estamos pasando por un hueco entre dos misiones/botones o rozando el fondo 3D vacío, mantenemos estable la selección ~320ms
+      // para que nunca parpadee al bajar de una misión a la siguiente; si te quedas fuera, vuelve suavemente al resumen general de Ayuda.
+      if (hoveredRef.current && !leaveGraceTimer.current) {
+        leaveGraceTimer.current = setTimeout(() => {
+          leaveGraceTimer.current = null;
+          setHovered(null);
+        }, 320);
+      }
     };
 
     const onBlockPointer = (e: MouseEvent | PointerEvent) => {
       if (bypassClick.current) return;
-      const t = e.target;
-      if (t instanceof HTMLElement && t.closest("[data-help-lens-ui]")) return;
-      // Bloquea cualquier acción real mientras el inspector de Ayuda está encendido (0 riesgo de gastar saldo o cerrar cosas)
+      const t = asElement(e.target);
+      if (t?.closest("[data-help-lens-ui]")) return;
+
+      // Bloquea cualquier acción real mientras el modo Ayuda está encendido (0 riesgo de gastar saldo)
       e.preventDefault();
       e.stopPropagation();
+
       if (e.type === "click") {
+        clearGrace();
+        const picked = resolveAtTarget(e.target);
+
+        // Clic afuera en un espacio vacío (piso/fondo 3D sin objeto interactivo o margen vacío): sale del modo Ayuda por completo
+        if (!picked || picked.kind === "canvas-bg") {
+          playClick();
+          onToggleRef.current();
+          return;
+        }
+
         playClick();
-        const picked = updateFromPoint(t);
-        setPinned(picked);
-        setHovered(picked);
+        // Si ya estaba fijado ese mismo botón y vuelves a darle clic, lo suelta para seguir explorando
+        if (pinnedRef.current && pinnedRef.current.el === picked.el) {
+          setPinned(null);
+          setHovered(picked);
+        } else {
+          setPinned(picked);
+          setHovered(picked);
+        }
       }
     };
 
@@ -1021,16 +1207,27 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     window.addEventListener("mousedown", onBlockPointer, true);
     window.addEventListener("click", onBlockPointer, true);
     return () => {
+      clearGrace();
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerdown", onBlockPointer, true);
       window.removeEventListener("mousedown", onBlockPointer, true);
       window.removeEventListener("click", onBlockPointer, true);
     };
-  }, [active, pinned]);
+  }, [active]);
 
-  // Refresca el rectángulo resaltado si el usuario hace scroll mientras inspecciona
   const current = pinned ?? hovered;
   const [, bump] = useState(0);
+
+  // Mide el alto real de la tarjeta de ayuda para que jamás se monte encima del botón inspeccionado ni del puntero
+  useLayoutEffect(() => {
+    if (!active || !cardRef.current) return;
+    const w = cardRef.current.offsetWidth || 368;
+    const h = cardRef.current.offsetHeight || 236;
+    if (Math.abs(w - cardSize.w) > 2 || Math.abs(h - cardSize.h) > 2) {
+      setCardSize({ w, h });
+    }
+  });
+
   useLayoutEffect(() => {
     if (!active || !current) return;
     const onScrollOrResize = () => bump((n) => n + 1);
@@ -1049,7 +1246,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     setTimeout(() => {
       bypassClick.current = true;
       try {
-        targetEl.click();
+        if (targetEl instanceof HTMLElement) targetEl.click();
       } finally {
         bypassClick.current = false;
       }
@@ -1057,25 +1254,70 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
   };
 
   const ctx = describeCurrentContext({ view, atIdeas, atBoard, atRetro, outside, state });
-  const liveRect = current && current.el.isConnected && current.el.tagName.toLowerCase() !== "canvas" ? current.el.getBoundingClientRect() : null;
+  const isCornerNudge = Boolean(current?.el.closest(".help-corner-stack"));
+  const showRing = Boolean(current && current.el.isConnected && current.el.tagName.toLowerCase() !== "canvas");
+  const liveRect = showRing && current ? current.el.getBoundingClientRect() : null;
+  const shouldFloat = Boolean(liveRect && !isCornerNudge);
 
-  // Posiciona la tarjeta explicativa cerca del botón inspeccionado sin salirse jamás de la pantalla
+  // Posiciona la tarjeta explicativa sin tapar jamás la lista que recorres ni pisar el botón bajo el mouse
   const cardStyle = (): CSSProperties | undefined => {
-    if (!liveRect || typeof window === "undefined") return undefined;
-    const cardW = 368;
-    const cardH = pinned ? 236 : 196;
+    if (!shouldFloat || !liveRect || typeof window === "undefined" || !current) return undefined;
+    const cardW = cardSize.w || 368;
+    const cardH = cardSize.h || 236;
     const margin = 14;
+    const bottomSafe = window.innerHeight - 104;
+
+    // 1) Si recorres el Rastreador de Misiones a la derecha, coloca la tarjeta a su izquierda para no tapar las siguientes misiones
+    const tracker = current.el.closest(".poe-tracker");
+    if (tracker) {
+      const tr = tracker.getBoundingClientRect();
+      const leftSide = tr.left - cardW - 14;
+      if (leftSide >= margin) {
+        const top = Math.max(margin, Math.min(bottomSafe - cardH, liveRect.top - 6));
+        return { left: `${Math.round(leftSide)}px`, top: `${Math.round(top)}px`, right: "auto", bottom: "auto" };
+      }
+    }
+
+    // 2) Si recorres la barra lateral izquierda, coloca la tarjeta a su derecha para no tapar el menú ni los agentes debajo
+    const side = current.el.closest(".side");
+    if (side) {
+      const sr = side.getBoundingClientRect();
+      const rightSide = sr.right + 14;
+      if (rightSide + cardW <= window.innerWidth - margin) {
+        const top = Math.max(margin, Math.min(bottomSafe - cardH, liveRect.top - 6));
+        return { left: `${Math.round(rightSide)}px`, top: `${Math.round(top)}px`, right: "auto", bottom: "auto" };
+      }
+    }
+
+    // 3) Para cualquier otro botón o post-it: coloca abajo o arriba garantizando 0 px de superposición con liveRect
     let left = liveRect.left + liveRect.width / 2 - cardW / 2;
     left = Math.max(margin, Math.min(window.innerWidth - cardW - margin, left));
-    let top = liveRect.bottom + 12;
-    if (top + cardH > window.innerHeight - 66) {
-      top = Math.max(margin, liveRect.top - cardH - 12);
+
+    const belowTop = liveRect.bottom + 14;
+    const aboveTop = liveRect.top - cardH - 14;
+
+    if (belowTop + cardH <= bottomSafe) {
+      return { left: `${Math.round(left)}px`, top: `${Math.round(belowTop)}px`, right: "auto", bottom: "auto" };
     }
-    return { left: `${Math.round(left)}px`, top: `${Math.round(top)}px`, right: "auto", bottom: "auto" };
+    if (aboveTop >= margin) {
+      return { left: `${Math.round(left)}px`, top: `${Math.round(aboveTop)}px`, right: "auto", bottom: "auto" };
+    }
+
+    // Si el elemento es muy alto y ni arriba ni abajo cabe limpio, ponlo al costado con más espacio libre
+    const spaceLeft = liveRect.left - margin;
+    const spaceRight = window.innerWidth - liveRect.right - margin;
+    const sideLeft =
+      spaceLeft >= spaceRight
+        ? Math.max(margin, liveRect.left - cardW - 14)
+        : Math.min(window.innerWidth - cardW - margin, liveRect.right + 14);
+    const clampedTop = Math.max(margin, Math.min(bottomSafe - cardH, liveRect.top));
+    return { left: `${Math.round(sideLeft)}px`, top: `${Math.round(clampedTop)}px`, right: "auto", bottom: "auto" };
   };
 
   return (
     <>
+      {active && <div className="help-mode-frame" aria-hidden />}
+
       {active && liveRect && liveRect.width > 0 && liveRect.height > 0 && (
         <div
           className="help-lens-ring"
@@ -1092,9 +1334,10 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
 
       {active && (
         <aside
+          ref={cardRef}
           className="help-lens-card"
           data-help-lens-ui="true"
-          data-floating={Boolean(liveRect)}
+          data-floating={shouldFloat}
           style={cardStyle()}
           role="dialog"
           aria-label="Inspector de ayuda del estudio"
@@ -1102,16 +1345,20 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
           <header className="help-lens-head">
             <span className="help-lens-kicker">
               <Search size={13} aria-hidden />
-              {current ? (pinned ? "Botón seleccionado en Ayuda" : "Ayuda · Inspector de botones") : "Ayuda activa (0 riesgo de clic)"}
+              {current ? (pinned ? "Botón fijado en Ayuda" : "Modo Ayuda · Inspector activo") : "Modo Ayuda activo (0 riesgo de clic)"}
             </span>
             <button
               type="button"
-              className="plain"
-              aria-label="Cerrar ayuda"
-              title="Cerrar ayuda (Esc)"
-              onClick={() => (playClick(), onToggle())}
+              className="plain help-close-btn"
+              aria-label="Salir de ayuda"
+              title="Salir de ayuda (Esc o clic afuera)"
+              onClick={(e) => {
+                e.stopPropagation();
+                playClick();
+                onToggle();
+              }}
             >
-              <X size={15} aria-hidden />
+              <X size={16} aria-hidden />
             </button>
           </header>
 
@@ -1128,7 +1375,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
 
               {pinned ? (
                 <div className="help-lens-actions">
-                  {pinned.el.tagName.toLowerCase() !== "canvas" && (
+                  {pinned.kind === "ui" && pinned.el instanceof HTMLElement && (
                     <button type="button" className="run-real" onClick={executePinnedButton}>
                       <Play size={12} aria-hidden />
                       Usar este botón ahora
@@ -1143,7 +1390,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
                   </button>
                 </div>
               ) : (
-                <small className="help-lens-hint">Haz clic sobre el botón si quieres dejar fija esta explicación.</small>
+                <small className="help-lens-hint">Clic en un botón para fijarlo · Clic en un espacio vacío o en ✕ para salir de Ayuda.</small>
               )}
             </div>
           ) : (
@@ -1163,7 +1410,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
               <p className="help-lens-prompt">
                 <Sparkles size={13} aria-hidden />
                 <span>
-                  <b>Apunta o haz clic</b> sobre cualquier botón de la pantalla para ver qué hace y cuánto cuesta sin activarlo por error.
+                  <b>Apunta</b> a cualquier botón u objeto 3D para ver qué hace y cuánto cuesta. Da <b>clic afuera</b> o en <b>✕</b> para salir.
                 </span>
               </p>
               <div className="help-lens-actions">
@@ -1217,7 +1464,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
             aria-pressed={active}
             title={
               active
-                ? "Salir de Ayuda (Esc)"
+                ? "Salir de Ayuda (Esc o clic afuera)"
                 : "Ayuda del estudio: te muestra qué estás haciendo, qué paso sigue y explica cualquier botón al apuntarlo (F1)"
             }
             onClick={() => (playClick(), onToggle())}

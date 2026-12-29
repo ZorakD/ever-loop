@@ -8,6 +8,7 @@ import { ROOM, WALL } from "../world/plan.ts";
 import { arrange } from "../world/sheet.ts";
 import type { News } from "../world/stage.ts";
 import { partsIn } from "./desktop.ts";
+import { COLLIDER } from "./fuse.ts";
 import { Box, dice, drawn } from "./kit.tsx";
 
 /** What hangs on the back wall and announces the Showrunner's latest broadcast. */
@@ -29,8 +30,8 @@ export function Board({ look, ...props }: BoardProps & { look: BoardId }) {
   const Look = { screen: WallScreen, flaps: FlapBoard }[look];
   return (
     <group position={[WALL, 0, ROOM.back]}>
-      <mesh position={[0, 1.52, 0.07]} userData={{ live: true }}>
-        <boxGeometry args={[3.16, 1.58, 0.24]} />
+      <mesh position={[0, 1.52, 0.08]} userData={COLLIDER}>
+        <boxGeometry args={[3.22, 1.64, 0.28]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <Look {...props} />

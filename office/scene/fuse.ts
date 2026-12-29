@@ -7,6 +7,8 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
  * changes on its own is marked with LIVE, and is only fused within itself.
  */
 export const LIVE = { live: true };
+export const COLLIDER = { live: true, collider: true };
+export const NO_RAYCAST = () => {};
 
 function placed(geometry: BufferGeometry, at: Matrix4): BufferGeometry {
   const g = new BufferGeometry();

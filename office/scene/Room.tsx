@@ -1,6 +1,6 @@
 import { useFrame, type ThreeEvent } from "@react-three/fiber";
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3 } from "three";
+import { BoxGeometry, BufferGeometry, Color, CylinderGeometry, Euler, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, PlaneGeometry, Quaternion, Vector3, type Object3D } from "three";
 import type { Role } from "../server/types.ts";
 import type { BoardId } from "../world/designs.ts";
 import { ROLE_COLORS } from "../world/look.ts";
@@ -10,7 +10,7 @@ import { beanbagPropOf, loungePropOf, type World } from "../world/world.ts";
 import { BoardGame } from "./BoardGame.tsx";
 import { Board } from "./boards.tsx";
 import { background, drawDesktop, painted, partsIn } from "./desktop.ts";
-import { fuse, LIVE } from "./fuse.ts";
+import { COLLIDER, fuse, LIVE, NO_RAYCAST } from "./fuse.ts";
 import { Ball, Box, dice, drawn, Many, once, paint, Rod, Shell, Turned, Wire, type Vec } from "./kit.tsx";
 import { StudioFloorLamps } from "./Lamps.tsx";
 import { OriScratcher, OriTeepee, OriWallPerch } from "./Ori.tsx";
@@ -187,8 +187,8 @@ function Door({ world }: { world: World }) {
   });
   return (
     <>
-      <mesh position={[ROOM.left + 0.02, 1.12, DOOR.z]} userData={LIVE}>
-        <boxGeometry args={[0.28, 2.26, 1.16]} />
+      <mesh position={[ROOM.left + 0.02, 1.12, DOOR.z]} userData={COLLIDER}>
+        <boxGeometry args={[0.34, 2.3, 1.22]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <group position={[ROOM.left - 0.06, 0, DOOR.z - 0.54]} ref={leaf} userData={LIVE}>
@@ -291,7 +291,7 @@ export interface Computer {
 }
 
 /** For the screens of one desk. */
-const OnDesk = createContext<{ picture: string | null; click?(): void; point?(at: boolean): void }>({ picture: null });
+const OnDesk = createContext<{ picture: string | null; click?(): void; point?(at: boolean, obj?: Object3D): void }>({ picture: null });
 
 /** A picture of any shape as it looks on a monitor: its upper part, as in a browser. */
 function usePicture(src: string | null, shape: number): MeshBasicMaterial | null {
@@ -319,22 +319,17 @@ function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: num
   const real = usePicture(second ? null : picture, (w - 0.028) / (h - 0.028));
   return (
     <group position={at} rotation-y={turn} userData={LIVE}>
-      {/* Transparent hitbox kept visible to Raycaster (and excluded from fuse via LIVE). */}
-      <mesh position={[0, 0.1 + h / 2, 0]} userData={LIVE}>
-        <boxGeometry args={[w + 0.18, h + 0.28, 0.24]} />
-        <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
-      </mesh>
       {/* Matte dark PC monitor stand (angular base + sturdy dark column, no silver iMac aluminum) */}
       <Box at={[0, 0, 0.045]} size={[0.24, 0.011, 0.17]} color="#1d222b" finish="satin" round={0.003} />
       <Box at={[0, 0.011, 0.085]} size={[0.056, 0.22, 0.024]} color="#181c24" finish="satin" round={0.004} />
       <group position={[0, 0.12, 0]} rotation-x={LOOKS_UP}>
         <Box size={[w, h, 0.022]} color="#181c24" finish="satin" round={0.004} />
         <Box at={[0, h * 0.26, 0.011]} size={[w * 0.56, h * 0.44, 0.012]} color="#13171e" finish="satin" round={0.003} />
-        <mesh position={[0, h / 2, -0.0114]} rotation-y={Math.PI} material={paint("#0a0d12", "gloss")}>
+        <mesh position={[0, h / 2, -0.0114]} rotation-y={Math.PI} material={paint("#0a0d12", "gloss")} raycast={NO_RAYCAST}>
           <planeGeometry args={[w - 0.004, h - 0.004]} />
         </mesh>
         {(on || real || Boolean(click)) && (
-          <mesh position={[0, h / 2, -0.0122]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE}>
+          <mesh position={[0, h / 2, -0.0122]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE} raycast={NO_RAYCAST}>
             <planeGeometry args={[w - 0.022, h - 0.024]} />
           </mesh>
         )}
@@ -418,29 +413,29 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         e.stopPropagation();
         click();
       }),
-    onPointerOver: point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true))),
-    onPointerOut: point && (() => point(false)),
+    onPointerOver: point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true, e.object))),
+    onPointerOut: point && ((e: ThreeEvent<PointerEvent>) => point(false, e.object)),
   };
   return (
     <>
       <Chair desk={desk} world={world} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
       <group position={[desk.x, 0, desk.z]} rotation-y={desk.face} {...deskEvents}>
-        {/* Hitbox completo del escritorio para que cualquier parte active el circulito y abra/cierre la pantalla en 1 solo disparo */}
+        {/* Collider sólido del escritorio + pantallas (sin mallas internas competidoras) */}
         {boss ? (
           <>
-            <mesh position={[0, 0.37, 0]} userData={LIVE}>
-              <boxGeometry args={[wide + 0.08, 0.74, 0.84]} />
+            <mesh position={[0, 0.37, 0]} userData={COLLIDER}>
+              <boxGeometry args={[wide + 0.16, 0.76, 0.92]} />
               <meshBasicMaterial visible={false} />
             </mesh>
-            <mesh position={[0.3, 0.96, 0.04]} userData={LIVE}>
-              <boxGeometry args={[1.18, 0.46, 0.78]} />
+            <mesh position={[0.3, 1.0, 0.04]} userData={COLLIDER}>
+              <boxGeometry args={[1.26, 0.56, 0.86]} />
               <meshBasicMaterial visible={false} />
             </mesh>
           </>
         ) : (
-          <mesh position={[0, 0.58, 0]} userData={LIVE}>
-            <boxGeometry args={[wide + 0.08, 1.16, 0.84]} />
+          <mesh position={[0, 0.63, 0]} userData={COLLIDER}>
+            <boxGeometry args={[wide + 0.16, 1.26, 0.92]} />
             <meshBasicMaterial visible={false} />
           </mesh>
         )}
@@ -642,8 +637,8 @@ function Shelf() {
   return (
     <group position={[F.shelf.x, 0, F.shelf.z]}>
       {/* Volumen continuo clicable para que los huecos entre libros y repisas nunca pierdan el hover ni el clic */}
-      <mesh position={[0, 1.14, 0.02]} userData={LIVE}>
-        <boxGeometry args={[6.92, 2.32, 0.48]} />
+      <mesh position={[0, 1.15, 0.03]} userData={COLLIDER}>
+        <boxGeometry args={[7.0, 2.36, 0.56]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       {[0.05, 0.51, 0.97, 1.43, 1.89].map((y) => (
@@ -881,8 +876,8 @@ function PinBoard() {
   return (
     <group position={[ROOM.left, 0.98, -4.55]} rotation-y={FACE.right}>
       {/* Hitbox continuo para que todo el tablero de post-its y su marco respondan sin huecos ni glitches */}
-      <mesh position={[0, 0.53, 0.06]} userData={LIVE}>
-        <boxGeometry args={[1.68, 1.24, 0.22]} />
+      <mesh position={[0, 0.53, 0.07]} userData={COLLIDER}>
+        <boxGeometry args={[1.78, 1.34, 0.28]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <Box at={[0, 0, 0.018]} size={[1.56, 1.08, 0.036]} color={OAK} finish="wood" round={0.006} />
@@ -900,8 +895,8 @@ function PinBoard() {
 function Safe() {
   return (
     <group position={[F.safe.x, 0, F.safe.z]}>
-      <mesh position={[0, 0.46, 0.02]} userData={LIVE}>
-        <boxGeometry args={[0.64, 0.94, 0.58]} />
+      <mesh position={[0, 0.47, 0.02]} userData={COLLIDER}>
+        <boxGeometry args={[0.7, 0.98, 0.64]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <Box at={[0, 0.03, 0]} size={[0.54, 0.62, 0.5]} color="#33404a" finish="satin" round={0.02} />
@@ -917,8 +912,8 @@ function Safe() {
 function Phone() {
   return (
     <group position={[-6.22, 0.747, -3.47]}>
-      <mesh position={[0, 0.05, 0]} userData={LIVE}>
-        <boxGeometry args={[0.24, 0.14, 0.24]} />
+      <mesh position={[0, 0.06, 0]} userData={COLLIDER}>
+        <boxGeometry args={[0.28, 0.18, 0.28]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       <Turned line={[[0.001, 0], [0.085, 0], [0.092, 0.014], [0.07, 0.034], [0.001, 0.04]]} color={INK} finish="satin" />
@@ -1426,8 +1421,8 @@ function RetroCorner({ world, font }: { world: World; font: string }) {
   return (
     <group position={[F.retroCorner.x, 0, F.retroCorner.z]} rotation-y={FACE.left}>
       {/* Hitbox clicable de todo el mueble retro + televisor CRT + consola SNES */}
-      <mesh position={[0, 0.58, 0.05]} userData={LIVE}>
-        <boxGeometry args={[1.36, 1.18, 0.72]} />
+      <mesh position={[0, 0.6, 0.05]} userData={COLLIDER}>
+        <boxGeometry args={[1.44, 1.24, 0.78]} />
         <meshBasicMaterial visible={false} />
       </mesh>
       {/* Alfombra gamer sutil frente al televisor CRT y los pufs */}
@@ -1543,24 +1538,90 @@ export interface RoomProps {
 export const Room = memo(function Room({ world, busy, computers, boardLook, boardSelectedId, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentHover = useRef<Thing | null>(null);
-  useEffect(() => () => { if (hoverTimer.current) clearTimeout(hoverTimer.current); }, []);
-  const setStableHover = (next: Thing | null) => {
-    if (hoverTimer.current) {
-      clearTimeout(hoverTimer.current);
-      hoverTimer.current = null;
-    }
+  const thingHits = useRef(new Map<Thing, Set<Object3D>>());
+  const deskTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const currentDesk = useRef<string | null>(null);
+  const deskHits = useRef(new Map<string, Set<Object3D>>());
+
+  useEffect(
+    () => () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+      if (deskTimer.current) clearTimeout(deskTimer.current);
+    },
+    [],
+  );
+
+  const setStableHover = (next: Thing | null, obj?: Object3D) => {
     if (next !== null) {
+      if (obj) {
+        let set = thingHits.current.get(next);
+        if (!set) {
+          set = new Set();
+          thingHits.current.set(next, set);
+        }
+        set.add(obj);
+      }
+      if (hoverTimer.current) {
+        clearTimeout(hoverTimer.current);
+        hoverTimer.current = null;
+      }
       if (currentHover.current !== next) {
         currentHover.current = next;
         onHover(next);
       }
       return;
     }
+    if (obj && currentHover.current) {
+      const set = thingHits.current.get(currentHover.current);
+      if (set) {
+        set.delete(obj);
+        if (set.size > 0) return;
+      }
+    }
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
     hoverTimer.current = setTimeout(() => {
       currentHover.current = null;
       onHover(null);
-    }, 28);
+    }, 45);
   };
+
+  const setStableDesk = (deskId: string, at: boolean, obj?: Object3D) => {
+    if (at) {
+      if (obj) {
+        let set = deskHits.current.get(deskId);
+        if (!set) {
+          set = new Set();
+          deskHits.current.set(deskId, set);
+        }
+        set.add(obj);
+      }
+      if (deskTimer.current) {
+        clearTimeout(deskTimer.current);
+        deskTimer.current = null;
+      }
+      if (currentDesk.current !== deskId) {
+        currentDesk.current = deskId;
+        onDesk(deskId);
+      }
+      return;
+    }
+    if (obj) {
+      const set = deskHits.current.get(deskId);
+      if (set) {
+        set.delete(obj);
+        if (set.size > 0) return;
+      }
+    }
+    if (currentDesk.current !== deskId) return;
+    if (deskTimer.current) clearTimeout(deskTimer.current);
+    deskTimer.current = setTimeout(() => {
+      if (currentDesk.current === deskId) {
+        currentDesk.current = null;
+        onDesk(null);
+      }
+    }, 45);
+  };
+
   const thing = (name: Thing, children: ReactNode) => (
     <group
       onClick={(e: ThreeEvent<MouseEvent>) => {
@@ -1568,14 +1629,20 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
         e.stopPropagation();
         onThing(name);
       }}
-      onPointerOver={(e) => (e.stopPropagation(), setStableHover(name))}
-      onPointerOut={() => setStableHover(null)}
+      onPointerOver={(e) => (e.stopPropagation(), setStableHover(name, e.object))}
+      onPointerOut={(e) => setStableHover(null, e.object)}
     >
       {children}
     </group>
   );
   const all = useRef<Group>(null!);
-  useLayoutEffect(() => fuse(all.current), []);
+  useLayoutEffect(() => {
+    const undo = fuse(all.current);
+    all.current.traverse((o) => {
+      if (o instanceof Mesh && !o.userData.collider) o.raycast = NO_RAYCAST;
+    });
+    return undo;
+  }, []);
   return (
     <group ref={all}>
       <Fixed world={world} font={font} />
@@ -1583,7 +1650,18 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
       {DESKS.map((d) => {
         const mine = computers.get(d.id);
         return (
-          <OnDesk key={d.id} value={mine ? { picture: mine.picture, click: () => onComputer(mine.name), point: (at) => onDesk(at ? d.id : null) } : { picture: null }}>
+          <OnDesk
+            key={d.id}
+            value={
+              mine
+                ? {
+                    picture: mine.picture,
+                    click: () => onComputer(mine.name),
+                    point: (at, obj) => setStableDesk(d.id, at, obj),
+                  }
+                : { picture: null }
+            }
+          >
             <Workplace desk={d} world={world} on={busy.has(d.id)} />
           </OnDesk>
         );

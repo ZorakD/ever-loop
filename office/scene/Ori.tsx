@@ -5,6 +5,7 @@ import {
   CylinderGeometry,
   DoubleSide,
   Euler,
+  Mesh,
   Path,
   Quaternion,
   Shape,
@@ -16,7 +17,7 @@ import {
 } from "three";
 import type { Ori } from "../world/ori.ts";
 import { SCRATCHER, TEEPEE, WALL_PERCH } from "../world/plan.ts";
-import { fuse, LIVE } from "./fuse.ts";
+import { fuse, COLLIDER, LIVE, NO_RAYCAST } from "./fuse.ts";
 import { Box, once, paint, Rod, type Finish, type Vec } from "./kit.tsx";
 
 const HEATHER = "#585f68";
@@ -176,8 +177,8 @@ export function OriTeepee() {
 
   return (
     <group position={[TEEPEE.x, 0, TEEPEE.z]} rotation-y={TEEPEE.face}>
-      <mesh position={[0, 0.36, 0]} userData={LIVE}>
-        <cylinderGeometry args={[0.1, 0.32, 0.72, 6]} />
+      <mesh position={[0, 0.4, 0]} userData={COLLIDER}>
+        <cylinderGeometry args={[0.14, 0.35, 0.8, 8]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
@@ -238,8 +239,8 @@ export function OriTeepee() {
 export function OriScratcher() {
   return (
     <group position={[SCRATCHER.x, 0, SCRATCHER.z]} rotation-y={SCRATCHER.face}>
-      <mesh position={[0, 0.46, 0]} userData={LIVE}>
-        <boxGeometry args={[0.54, 0.92, 0.62]} />
+      <mesh position={[0, 0.46, 0]} userData={COLLIDER}>
+        <boxGeometry args={[0.56, 0.94, 0.64]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
@@ -287,8 +288,8 @@ export function OriScratcher() {
 export function OriWallPerch() {
   return (
     <group position={[WALL_PERCH.x, 0, WALL_PERCH.z]} rotation-y={WALL_PERCH.face}>
-      <mesh position={[0, 0.88, 0.18]} userData={LIVE}>
-        <boxGeometry args={[0.76, 1.05, 0.38]} />
+      <mesh position={[0, 0.88, 0.18]} userData={COLLIDER}>
+        <boxGeometry args={[0.78, 1.08, 0.42]} />
         <meshBasicMaterial transparent opacity={0} depthWrite={false} colorWrite={false} />
       </mesh>
 
@@ -506,16 +507,22 @@ export function OriCat({
     onClick();
   };
 
+  useLayoutEffect(() => {
+    body.current?.traverse((o) => {
+      if (o instanceof Mesh) o.raycast = NO_RAYCAST;
+    });
+  }, []);
+
   return (
     <group ref={root} userData={LIVE}>
       <mesh
         position={[0, 0.18, 0]}
-        userData={LIVE}
+        userData={COLLIDER}
         onClick={handleClick}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))}
         onPointerOut={() => onHover(false)}
       >
-        <boxGeometry args={[0.42, 0.38, 0.52]} />
+        <boxGeometry args={[0.44, 0.4, 0.54]} />
         <meshBasicMaterial visible={false} />
       </mesh>
 

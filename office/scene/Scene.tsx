@@ -80,6 +80,19 @@ export const Scene = memo(function Scene(props: SceneProps) {
   const { stage, chosen, things, onChoose, onMessage } = props;
   const [, redraw] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
+  const personTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const setStablePerson = (next: string | null) => {
+    if (personTimer.current) {
+      clearTimeout(personTimer.current);
+      personTimer.current = null;
+    }
+    if (next !== null) {
+      setHovered(next);
+      return;
+    }
+    personTimer.current = setTimeout(() => setHovered(null), 45);
+  };
+  useEffect(() => () => { if (personTimer.current) clearTimeout(personTimer.current); }, []);
   const [thing, setThing] = useState<Thing | null>(null);
   const [desk, setDesk] = useState<string | null>(null);
   const [storey, setStorey] = useState<string | null>(null);
@@ -184,7 +197,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
                 handledClick.current = true;
                 onChoose(a.name);
               }}
-              onHover={(over) => setHovered(over ? a.name : null)}
+              onHover={(over) => setStablePerson(over ? a.name : null)}
             />
           ))}
           <OriCat
@@ -245,8 +258,8 @@ export const Scene = memo(function Scene(props: SceneProps) {
                   tabIndex={-1}
                   style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}
                   onClick={() => onChoose(a.name)}
-                  onPointerEnter={() => setHovered(a.name)}
-                  onPointerLeave={() => setHovered(null)}
+                  onPointerEnter={() => setStablePerson(a.name)}
+                  onPointerLeave={() => setStablePerson(null)}
                 >
                   <span className="tag-role-dot" aria-hidden>
                     <RoleIcon role={a.role} size={11} />
@@ -290,21 +303,12 @@ export const Scene = memo(function Scene(props: SceneProps) {
         )}
         {inside && desk && computers.has(desk) && (
           <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
-            <button
-              type="button"
-              className="tag"
-              data-thing
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                props.onComputer(computers.get(desk)!.name);
-              }}
-            >
+            <span className="tag" data-thing>
               <i>✦</i>{" "}
               {props.openScreen === computers.get(desk)!.name
                 ? `Cerrar pantalla de ${personNameEs(computers.get(desk)!.name)}`
                 : `Pantalla de ${personNameEs(computers.get(desk)!.name)}`}
-            </button>
+            </span>
           </div>
         )}
       </div>
