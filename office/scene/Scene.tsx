@@ -159,10 +159,12 @@ export const Scene = memo(function Scene(props: SceneProps) {
             font={font}
             computers={computers}
             onThing={(t) => {
+              if (handledClick.current) return;
               handledClick.current = true;
               props.onThing(t);
             }}
             onComputer={(name) => {
+              if (handledClick.current) return;
               handledClick.current = true;
               props.onComputer(name);
             }}
@@ -178,6 +180,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
               chosen={a.name === chosen}
               still={props.still}
               onChoose={() => {
+                if (handledClick.current) return;
                 handledClick.current = true;
                 onChoose(a.name);
               }}
@@ -188,6 +191,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
             ori={world.ori}
             still={props.still}
             onClick={() => {
+              if (handledClick.current) return;
               handledClick.current = true;
               props.onThing("ori");
             }}
@@ -286,12 +290,21 @@ export const Scene = memo(function Scene(props: SceneProps) {
         )}
         {inside && desk && computers.has(desk) && (
           <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
-            <span className="tag" data-thing>
+            <button
+              type="button"
+              className="tag"
+              data-thing
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation();
+                props.onComputer(computers.get(desk)!.name);
+              }}
+            >
               <i>✦</i>{" "}
               {props.openScreen === computers.get(desk)!.name
                 ? `Cerrar pantalla de ${personNameEs(computers.get(desk)!.name)}`
                 : `Pantalla de ${personNameEs(computers.get(desk)!.name)}`}
-            </span>
+            </button>
           </div>
         )}
       </div>

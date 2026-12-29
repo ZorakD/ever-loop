@@ -315,24 +315,10 @@ function usePicture(src: string | null, shape: number): MeshBasicMaterial | null
 
 function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number; /** Beside the main one: it never shows the picture. */ second?: boolean }) {
   const h = w * 0.6;
-  const { picture, click, point } = useContext(OnDesk);
+  const { picture, click } = useContext(OnDesk);
   const real = usePicture(second ? null : picture, (w - 0.028) / (h - 0.028));
   return (
-    <group
-      position={at}
-      rotation-y={turn}
-      userData={LIVE}
-      onClick={
-        click &&
-        ((e: ThreeEvent<MouseEvent>) => {
-          if (e.delta > 4) return; // the view was turned
-          e.stopPropagation();
-          click();
-        })
-      }
-      onPointerOver={point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true)))}
-      onPointerOut={point && (() => point(false))}
-    >
+    <group position={at} rotation-y={turn} userData={LIVE}>
       {/* Transparent hitbox kept visible to Raycaster (and excluded from fuse via LIVE). */}
       <mesh position={[0, 0.1 + h / 2, 0]} userData={LIVE}>
         <boxGeometry args={[w + 0.18, h + 0.28, 0.24]} />
@@ -440,20 +426,20 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
       <Chair desk={desk} world={world} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
       <group position={[desk.x, 0, desk.z]} rotation-y={desk.face} {...deskEvents}>
-        {/* Hitbox completo del escritorio para que cualquier parte active el circulito y abra la pantalla */}
+        {/* Hitbox completo del escritorio para que cualquier parte active el circulito y abra/cierre la pantalla en 1 solo disparo */}
         {boss ? (
           <>
-            <mesh position={[0, 0.37, 0]} userData={LIVE} {...deskEvents}>
+            <mesh position={[0, 0.37, 0]} userData={LIVE}>
               <boxGeometry args={[wide + 0.08, 0.74, 0.84]} />
               <meshBasicMaterial visible={false} />
             </mesh>
-            <mesh position={[0.3, 0.96, 0.04]} userData={LIVE} {...deskEvents}>
+            <mesh position={[0.3, 0.96, 0.04]} userData={LIVE}>
               <boxGeometry args={[1.18, 0.46, 0.78]} />
               <meshBasicMaterial visible={false} />
             </mesh>
           </>
         ) : (
-          <mesh position={[0, 0.58, 0]} userData={LIVE} {...deskEvents}>
+          <mesh position={[0, 0.58, 0]} userData={LIVE}>
             <boxGeometry args={[wide + 0.08, 1.16, 0.84]} />
             <meshBasicMaterial visible={false} />
           </mesh>

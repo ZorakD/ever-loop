@@ -3968,10 +3968,14 @@ fieldset legend {
   gap: 8px;
 }
 
-/* Wide enough to work on, with the list of the team still beside it on desktop. */
+/* Wide enough to work on, leaving the 3D office and desks visible & clickable beside it (expandable to full 1140px). */
 .panel:has(.computer) {
   z-index: 3;
-  width: min(1160px, calc(100% - 318px));
+  width: min(760px, 48vw);
+}
+
+.panel[data-expanded="true"]:has(.computer) {
+  width: min(1140px, calc(100% - 318px));
 }
 
 .body:has(> .computer) {

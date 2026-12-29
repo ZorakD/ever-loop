@@ -189,8 +189,12 @@ export function Office() {
     setBoardDossierOpen(false);
     setViews((prev) => {
       const matches = (v: View | undefined): boolean => {
-        if (!v || v.at !== next.at) return false;
-        if (next.at === "person" || next.at === "screen") return (v as { name: string }).name === next.name;
+        if (!v) return false;
+        if (next.at === "person") {
+          return (v.at === "person" || v.at === "screen") && v.name === next.name;
+        }
+        if (v.at !== next.at) return false;
+        if (next.at === "screen") return (v as { name: string }).name === next.name;
         if (next.at === "message") return (v as { id: string }).id === next.id;
         if (next.at === "notes") return (v as { topic: string }).topic === next.topic;
         return true;
@@ -316,6 +320,7 @@ export function Office() {
 
   const view = views.at(-1) ?? null;
   const studioWide = view?.at === "idea-bank" || view?.at === "pipeline";
+  const screenWide = view?.at === "screen";
   const readerWide =
     view?.at === "message" ||
     view?.at === "updates" ||
@@ -329,9 +334,25 @@ export function Office() {
     view?.at === "continue-one" ||
     view?.at === "raise" ||
     view?.at === "direction";
-  const widePanel = studioWide || readerWide;
-  const screenOrPrePanel = view?.at === "screen" || (view?.at === "page" && !readerWide);
-  const panelWidth = studioWide ? (expanded ? 1040 : 740) : readerWide ? (expanded ? 980 : 660) : view?.at === "screen" ? 1040 : screenOrPrePanel ? 860 : formWide ? 560 : PANEL;
+  const widePanel = studioWide || readerWide || screenWide;
+  const screenOrPrePanel = screenWide || (view?.at === "page" && !readerWide);
+  const panelWidth = studioWide
+    ? expanded
+      ? 1040
+      : 740
+    : screenWide
+      ? expanded
+        ? 1120
+        : Math.min(760, Math.round(innerWidth * 0.48))
+      : readerWide
+        ? expanded
+          ? 980
+          : 660
+        : screenOrPrePanel
+          ? 860
+          : formWide
+            ? 560
+            : PANEL;
   const [dock, setDock] = useState(130);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
