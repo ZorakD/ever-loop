@@ -424,7 +424,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                           className="pinboard-tool accent"
                           disabled={busy}
                           onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(() => board.again())}
-                          title="Da un empujón cortico de 2 líneas a todas las ideas pendientes en tu cola"
+                          title="Da un empujón corto de 2 líneas a todas las ideas pendientes en tu cola"
                         >
                           <Sparkles size={13} aria-hidden />
                           Dar empujón ({blankCount})
@@ -1057,7 +1057,7 @@ function PostItInspector({
             <span>Esta semilla aún está en blanco.</span>
             <button type="button" disabled={busy} onClick={() => void giveNudgeNow()}>
               <Sparkles size={13} aria-hidden />
-              {busy ? "Pensando..." : "Darle un empujoncito (2 líneas · ~$0.001)"}
+              {busy ? "Pensando..." : "Dar empujón (2 líneas · ~$0.0003)"}
             </button>
           </div>
         )}

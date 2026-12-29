@@ -754,7 +754,7 @@ export function Office() {
             />
           )}
 
-          {!stage.replay && (
+          {!entrance && !stage.replay && (
             <>
               <StudioGuideNpc
                 stage={stage}

@@ -56,7 +56,7 @@ async function generateSeedNudge(o: Office, topic: string, item: StudioItem, val
 
   const prompt = [
     `Eres el Showrunner editorial del creador. La idea de abajo suele venir de dictado por voz (STT en español colombiano + spanglish), así que interpreta con oído fonético cualquier palabra mal transcrita sin tomar errores de micrófono literalmente.`,
-    `Tu tarea es darle un "empujoncito" MUY CORTO (máximo 2 líneas breves, sin muros de texto ni guiones) para que deje de ser una semilla fría y le dé ganas de desarrollarla:`,
+    `Tu tarea es darle un "empujón" inicial MUY CORTO (máximo 2 líneas breves, sin muros de texto ni diminutivos) para que deje de ser una semilla fría y le dé ganas de desarrollarla:`,
     `1. "spark": 1 sola frase corta y atractiva (~18-28 palabras) proponiendo el enfoque (conectando una situación cotidiana concreta con la idea o fenómeno de fondo).`,
     `2. "question": 1 sola pregunta corta y directa (~12-20 palabras) para que él responda por voz qué quiere contar (si encaja natural con algún hobby o contexto real de su Biblia personal de abajo, conéctalo sin inventarle recuerdos falsos).`,
     `3. "channels": array con los canales sugeridos entre ${JSON.stringify(validChannels)} (ej. ["oiga-esto"] para vertical ágil 45-90s, ["zorak-d"] para ensayo/crónica larga en YouTube, o ambos).`,

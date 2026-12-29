@@ -303,7 +303,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
                   type="button"
                   disabled={busy}
                   onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(board.again)}
-                  title="Da un empujón cortico de 2 líneas (~$0.001 con Haiku) a tus semillas en blanco"
+                  title="Da un empujón corto de 2 líneas (~$0.0003 con Haiku) a tus semillas pendientes"
                 >
                   <Sparkles size={15} aria-hidden />
                   Empujar semillas crudas
@@ -800,7 +800,7 @@ function IdeaDetail({
                   title="Genera en 2 segundos un empujón corto de 2 líneas + 1 pregunta (~$0.001)"
                 >
                   <Sparkles size={14} aria-hidden />
-                  Dar empujoncito
+                  Dar empujón
                 </button>
               </>
             )}

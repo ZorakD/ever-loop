@@ -172,7 +172,7 @@ export function describeCurrentContext(opts: {
       default:
         return {
           where: `Panel abierto en ${channel}`,
-          doing: "Explora cualquier botón con esta lupita para ver qué hace antes de presionarlo.",
+          doing: "Apunta a cualquier botón con el inspector de ayuda para ver qué hace antes de presionarlo.",
         };
     }
   }
@@ -392,11 +392,11 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
           },
     };
   }
-  if (/dar empuj[oó]n|empujoncito|empujar semillas|empuj[oó]n r[aá]pido/i.test(low)) {
+  if (/dar empuj[oó]n|empujar semillas|empuj[oó]n r[aá]pido/i.test(low)) {
     return {
       el,
       help: {
-        title: label || "Dar empujoncito rápido",
+        title: label || "Dar empujón rápido",
         costLabel: "Micro-paso Haiku · ~$0.0003 por idea",
         costKind: "micro",
         summary:
@@ -1005,7 +1005,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
       if (bypassClick.current) return;
       const t = e.target;
       if (t instanceof HTMLElement && t.closest("[data-help-lens-ui]")) return;
-      // Bloquea cualquier acción real mientras el Modo Lupita está encendido (0 riesgo de gastar saldo o cerrar cosas)
+      // Bloquea cualquier acción real mientras el inspector de Ayuda está encendido (0 riesgo de gastar saldo o cerrar cosas)
       e.preventDefault();
       e.stopPropagation();
       if (e.type === "click") {
@@ -1097,18 +1097,18 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
           data-floating={Boolean(liveRect)}
           style={cardStyle()}
           role="dialog"
-          aria-label="Explicación de la lupita"
+          aria-label="Inspector de ayuda del estudio"
         >
           <header className="help-lens-head">
             <span className="help-lens-kicker">
               <Search size={13} aria-hidden />
-              {current ? (pinned ? "Botón fijado en la lupita" : "Modo Lupita · Inspector") : "Modo Lupita activo (0 riesgo de clic)"}
+              {current ? (pinned ? "Botón seleccionado en Ayuda" : "Ayuda · Inspector de botones") : "Ayuda activa (0 riesgo de clic)"}
             </span>
             <button
               type="button"
               className="plain"
-              aria-label="Salir del modo lupita"
-              title="Salir de la lupita (Esc)"
+              aria-label="Cerrar ayuda"
+              title="Cerrar ayuda (Esc)"
               onClick={() => (playClick(), onToggle())}
             >
               <X size={15} aria-hidden />
@@ -1137,6 +1137,10 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
                   <button type="button" onClick={() => (playClick(), setPinned(null))}>
                     Seguir apuntando otros
                   </button>
+                  <button type="button" onClick={() => (playClick(), onOpenGuide())}>
+                    <Compass size={12} aria-hidden />
+                    Guía y qué sigue
+                  </button>
                 </div>
               ) : (
                 <small className="help-lens-hint">Haz clic sobre el botón si quieres dejar fija esta explicación.</small>
@@ -1145,16 +1149,29 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
           ) : (
             <div className="help-lens-body">
               <div className="help-context-box">
-                <small>📍 Qué estás haciendo ahora mismo</small>
+                <small>📍 Qué estás haciendo ahora</small>
                 <b>{ctx.where}</b>
                 <p>{ctx.doing}</p>
               </div>
+              {state.quests?.[0] && (
+                <div className="help-next-step-strip">
+                  <small>🎯 Tu próximo paso sugerido</small>
+                  <b>{state.quests[0].title}</b>
+                  <span>{state.quests[0].objective}</span>
+                </div>
+              )}
               <p className="help-lens-prompt">
                 <Sparkles size={13} aria-hidden />
                 <span>
-                  <b>Pasa el mouse o haz clic</b> sobre cualquier botón de la pantalla para ver un resumen sencillo de qué hace y si es gratis o cuánto gasta.
+                  <b>Apunta o haz clic</b> sobre cualquier botón de la pantalla para ver qué hace y cuánto cuesta sin activarlo por error.
                 </span>
               </p>
+              <div className="help-lens-actions">
+                <button type="button" onClick={() => (playClick(), onOpenGuide())}>
+                  <Compass size={12} aria-hidden />
+                  Ver preguntas frecuentes del estudio
+                </button>
+              </div>
             </div>
           )}
         </aside>
@@ -1200,26 +1217,14 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
             aria-pressed={active}
             title={
               active
-                ? "Salir del Modo Lupita (Esc)"
-                : "Lupita de ayuda: apunta a cualquier botón para saber qué hace y cuánto cuesta sin activarlo por error"
+                ? "Salir de Ayuda (Esc)"
+                : "Ayuda del estudio: te muestra qué estás haciendo, qué paso sigue y explica cualquier botón al apuntarlo (F1)"
             }
             onClick={() => (playClick(), onToggle())}
           >
             <Search size={15} strokeWidth={2.2} aria-hidden />
-            <span>{active ? "Salir de lupita" : "Lupita"}</span>
+            <span>{active ? "Salir de ayuda" : "Ayuda"}</span>
           </button>
-
-          {!active && (
-            <button
-              type="button"
-              className="guide-trigger-mini"
-              title="¿Qué estoy haciendo o qué paso sigue? (Guía local en $0 · Atajo: tecla ?)"
-              onClick={() => (playClick(), onOpenGuide())}
-            >
-              <Compass size={15} strokeWidth={2} aria-hidden />
-              <span>¿Qué sigue?</span>
-            </button>
-          )}
         </div>
       </div>
     </>
