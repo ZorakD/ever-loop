@@ -55,6 +55,36 @@ export function fakeClient() {
     messages: {
       create: async (p: any) => {
         log("messages.create", p);
+        const promptText = String(p?.messages?.[0]?.content ?? "");
+        if (promptText.includes('"inspiredBy"')) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: JSON.stringify([
+                  {
+                    title: "La ilusión de velocidad en las filas que avanzan lento",
+                    spark: "Por qué preferimos caminar cinco minutos por un pasillo largo del aeropuerto antes que esperar dos minutos quietos.",
+                    inspiredBy: "Conecta tus ideas de psicología cotidiana con tus crónicas de viaje.",
+                    question: "¿Cuál fue la última fila donde sentiste que te estaban engañando con el recorrido?",
+                    channels: ["oiga-esto"],
+                    group: "Psicología y curiosidades",
+                    agentRole: "researcher",
+                  },
+                  {
+                    title: "Por qué jugar en pareja revela cómo manejas la frustración",
+                    spark: "Lo que pasa en una cancha amateur cuando alguien falla tres bolas seguidas dice más que una entrevista de trabajo.",
+                    inspiredBy: "Cruza tu hábito de deporte semanal en tu Biblia personal con tus observaciones cotidianas.",
+                    question: "¿Qué gesto típico has visto en cancha cuando alguien pierde la cabeza?",
+                    channels: ["oiga-esto", "zorak-d"],
+                    group: "Stand-up / Cotidiano",
+                    agentRole: "manager",
+                  },
+                ]),
+              },
+            ],
+          };
+        }
         return {
           content: [
             {

@@ -7,6 +7,7 @@ import {
   Crown,
   Film,
   Flame,
+  Lightbulb,
   List,
   Minimize2,
   Pause,
@@ -29,6 +30,7 @@ import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
 import { useOffice, type View } from "./context.ts";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
+import { SuggestionsBox } from "./SuggestionsBox.tsx";
 
 export interface PinBoardHudProps {
   topic: string;
@@ -142,6 +144,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
   const [cardDrop, setCardDrop] = useState<CardDropTarget | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [voiceDraft, setVoiceDraft] = useState("");
+  const [compartment, setCompartment] = useState<"board" | "suggestions">("board");
 
   const addQuickPostIt = async (toFocus: boolean) => {
     const t = quickTitle.trim();
@@ -216,87 +219,127 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
       <section className="pinboard-cork" aria-label="Muro interactivo de Post-its">
         <header className="pinboard-head">
           <div className="pinboard-title">
-            <span className="pinboard-kicker">Muro de Post-its · Arrastra arriba o abajo de cualquier tarjeta para ordenar</span>
-            <div className="pinboard-channel-pills" role="group" aria-label="Filtrar post-its por canal">
-              {([
-                ["all", "Todos"],
-                ["oiga-esto", "Oiga esto"],
-                ["zorak-d", "ZorakD"],
-                ["unassigned", "Por definir"],
-              ] as const).map(([id, label]) => (
+            <div className="pinboard-compartment-row">
+              <div className="compartment-tabs" role="tablist" aria-label="Secciones del muro">
                 <button
                   type="button"
-                  key={id}
-                  data-ch={id}
-                  aria-pressed={channelFilter === id}
-                  onClick={() => (playClick(), setChannelFilter(id))}
+                  role="tab"
+                  aria-selected={compartment === "board"}
+                  data-active={compartment === "board"}
+                  onClick={() => (playClick(), setCompartment("board"))}
                 >
-                  {label}
+                  📌 Mis post-its
                 </button>
-              ))}
+                <Loaded from={board}>
+                  {(data) => {
+                    const sugCount = data.suggestions?.length ?? 0;
+                    return (
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={compartment === "suggestions"}
+                        data-active={compartment === "suggestions"}
+                        data-kind="suggestions"
+                        onClick={() => (playClick(), setCompartment("suggestions"))}
+                        title="Casilla separada de ideas sugeridas por el equipo según tu Biblia y tus temas (no se mezcla con tus post-its)"
+                      >
+                        <Lightbulb size={13} aria-hidden />
+                        Sugerencias del equipo{sugCount > 0 ? ` (${sugCount})` : ""}
+                      </button>
+                    );
+                  }}
+                </Loaded>
+              </div>
+              {compartment === "board" && (
+                <span className="pinboard-kicker">Arrastra arriba o abajo de cualquier tarjeta para ordenar</span>
+              )}
             </div>
+            {compartment === "board" && (
+              <div className="pinboard-channel-pills" role="group" aria-label="Filtrar post-its por canal">
+                {([
+                  ["all", "Todos"],
+                  ["oiga-esto", "Oiga esto"],
+                  ["zorak-d", "ZorakD"],
+                  ["unassigned", "Por definir"],
+                ] as const).map(([id, label]) => (
+                  <button
+                    type="button"
+                    key={id}
+                    data-ch={id}
+                    aria-pressed={channelFilter === id}
+                    onClick={() => (playClick(), setChannelFilter(id))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="pinboard-actions">
-            <div className="pinboard-search">
-              <Search size={14} aria-hidden />
-              <input
-                type="text"
-                placeholder="Buscar post-it..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                aria-label="Buscar post-it"
-              />
-              {query && (
-                <button type="button" className="plain" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
-                  <X size={13} aria-hidden />
-                </button>
-              )}
-            </div>
+            {compartment === "board" && (
+              <div className="pinboard-search">
+                <Search size={14} aria-hidden />
+                <input
+                  type="text"
+                  placeholder="Buscar post-it..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  aria-label="Buscar post-it"
+                />
+                {query && (
+                  <button type="button" className="plain" aria-label="Limpiar búsqueda" onClick={() => setQuery("")}>
+                    <X size={13} aria-hidden />
+                  </button>
+                )}
+              </div>
+            )}
 
-            <Loaded from={board}>
-              {(data) => {
-                const flagged = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
-                const blankCount = data.items.filter(isBlankSeedUi).length;
-                const autoOn = data.autoNudge !== false;
-                return (
-                  <>
-                    {blankCount > 0 && (
+            {compartment === "board" && (
+              <Loaded from={board}>
+                {(data) => {
+                  const flagged = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
+                  const blankCount = data.items.filter(isBlankSeedUi).length;
+                  const autoOn = data.autoNudge !== false;
+                  return (
+                    <>
+                      {blankCount > 0 && (
+                        <button
+                          type="button"
+                          className="pinboard-tool accent"
+                          disabled={busy}
+                          onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(() => board.again())}
+                          title="Da un empujón cortico de 2 líneas a tus semillas en blanco"
+                        >
+                          <Sparkles size={13} aria-hidden />
+                          Dar empujón ({Math.min(5, blankCount)})
+                        </button>
+                      )}
                       <button
                         type="button"
-                        className="pinboard-tool accent"
+                        className="pinboard-tool"
+                        aria-pressed={autoOn}
                         disabled={busy}
-                        onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(() => board.again())}
-                        title="Da un empujón cortico de 2 líneas (~$0.001 con Haiku en 2 seg) a tus semillas en blanco"
+                        onClick={() => void act({ action: "set-auto-nudge", topic, enabled: !autoOn }, "stay").then(() => board.again())}
+                        title="Cuando está activo, cada idea nueva que agregues recibe automáticamente 2 líneas cortas de enfoque y 1 pregunta"
                       >
-                        <Sparkles size={13} aria-hidden />
-                        Dar empujón ({Math.min(5, blankCount)})
+                        <Zap size={13} aria-hidden />
+                        Auto-empujón: {autoOn ? "ON" : "OFF"}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className="pinboard-tool"
-                      aria-pressed={autoOn}
-                      disabled={busy}
-                      onClick={() => void act({ action: "set-auto-nudge", topic, enabled: !autoOn }, "stay").then(() => board.again())}
-                      title="Cuando está activo, cada idea nueva que agregues recibe automáticamente 2 líneas cortas de enfoque y 1 pregunta (~$0.001)"
-                    >
-                      <Zap size={13} aria-hidden />
-                      Auto-empujón: {autoOn ? "ON" : "OFF"}
-                    </button>
-                    <button
-                      type="button"
-                      className="pinboard-tool"
-                      onClick={() => onOpenView({ at: "start-on", topic, preset: "psychologist-batch", suggestedUsd: 1 })}
-                      title="Sesión profunda con el Showrunner para destrabar semillas dudosas"
-                    >
-                      <Brain size={14} aria-hidden />
-                      Modo psicólogo{flagged > 0 ? ` (${flagged})` : ""}
-                    </button>
-                  </>
-                );
-              }}
-            </Loaded>
+                      <button
+                        type="button"
+                        className="pinboard-tool"
+                        onClick={() => onOpenView({ at: "start-on", topic, preset: "psychologist-batch", suggestedUsd: 1 })}
+                        title="Sesión profunda con el Showrunner para destrabar semillas dudosas"
+                      >
+                        <Brain size={14} aria-hidden />
+                        Modo psicólogo{flagged > 0 ? ` (${flagged})` : ""}
+                      </button>
+                    </>
+                  );
+                }}
+              </Loaded>
+            )}
 
             <button
               type="button"
@@ -326,48 +369,60 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
           </div>
         </header>
 
-        {/* Barra rápida para pegar un nuevo post-it por voz o texto */}
-        <form
-          className="pinboard-quick"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void addQuickPostIt(false);
-          }}
-        >
-          <input
-            type="text"
-            placeholder="Pegar nuevo post-it rápido (recibe un empujón corto automático si Auto-empujón está ON)..."
-            value={quickTitle}
-            onChange={(e) => setQuickTitle(e.target.value)}
-          />
-          <MicButton
-            compact
-            label="Dictar nuevo post-it"
-            onText={(spoken) => setQuickTitle((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
-          />
-          <select value={quickChannel} onChange={(e) => setQuickChannel(e.target.value)} aria-label="Canal del nuevo post-it">
-            <option value="oiga-esto">Oiga esto</option>
-            <option value="zorak-d">ZorakD</option>
-            <option value="both">Ambos</option>
-            <option value="all">Por definir</option>
-          </select>
-          <button type="submit" disabled={busy || quickTitle.trim().length < 2}>
-            <Plus size={14} aria-hidden />
-            Pegar en Semillas
-          </button>
-          <button
-            type="button"
-            className="focus-btn"
-            disabled={busy || quickTitle.trim().length < 2}
-            onClick={() => void addQuickPostIt(true)}
+        {/* Barra rápida para pegar un nuevo post-it por voz o texto (solo en la pestaña principal de tus post-its) */}
+        {compartment === "board" && (
+          <form
+            className="pinboard-quick"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void addQuickPostIt(false);
+            }}
           >
-            <Flame size={14} aria-hidden />
-            Pegar En foco #1
-          </button>
-        </form>
+            <input
+              type="text"
+              placeholder="Pegar nuevo post-it rápido (recibe un empujón corto automático si Auto-empujón está ON)..."
+              value={quickTitle}
+              onChange={(e) => setQuickTitle(e.target.value)}
+            />
+            <MicButton
+              compact
+              label="Dictar nuevo post-it"
+              onText={(spoken) => setQuickTitle((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+            />
+            <select value={quickChannel} onChange={(e) => setQuickChannel(e.target.value)} aria-label="Canal del nuevo post-it">
+              <option value="oiga-esto">Oiga esto</option>
+              <option value="zorak-d">ZorakD</option>
+              <option value="both">Ambos</option>
+              <option value="all">Por definir</option>
+            </select>
+            <button type="submit" disabled={busy || quickTitle.trim().length < 2}>
+              <Plus size={14} aria-hidden />
+              Pegar en Semillas
+            </button>
+            <button
+              type="button"
+              className="focus-btn"
+              disabled={busy || quickTitle.trim().length < 2}
+              onClick={() => void addQuickPostIt(true)}
+            >
+              <Flame size={14} aria-hidden />
+              Pegar En foco #1
+            </button>
+          </form>
+        )}
 
         <Loaded from={board}>
           {(data) => {
+            if (compartment === "suggestions") {
+              return (
+                <SuggestionsBox
+                  topic={topic}
+                  suggestions={data.suggestions ?? []}
+                  variant="corkboard"
+                  onChanged={() => board.again()}
+                />
+              );
+            }
             const q = query.trim().toLowerCase();
             const matches = (i: StudioItem) => {
               if (i.status === "discarded" || i.status === "published") return false;

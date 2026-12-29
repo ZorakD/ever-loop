@@ -8,6 +8,7 @@ import { useOffice } from "./context.ts";
 import { Confirm, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
+import { SuggestionsBox } from "./SuggestionsBox.tsx";
 
 /**
  * Banco de Ideas + Pipeline y Calendario de Contenidos (con 4 hitos de fecha
@@ -108,6 +109,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
   const [quickGroup, setQuickGroup] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(initialIdeaId ?? null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [compartment, setCompartment] = useState<"bank" | "suggestions">("bank");
 
   const quickAdd = async () => {
     const trimmed = quickTitle.trim();
@@ -202,9 +204,43 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
 
           const mobileHref = data.mobileAppUrl || data.mobileInboxUrl;
           const flaggedForQuestions = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
+          const sugCount = data.suggestions?.length ?? 0;
 
           return (
             <>
+              <div className="compartment-tabs panel-variant" role="tablist" aria-label="Secciones del banco de ideas">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={compartment === "bank"}
+                  data-active={compartment === "bank"}
+                  onClick={() => (playClick(), setCompartment("bank"))}
+                >
+                  📌 Mi banco de ideas ({counts.all})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={compartment === "suggestions"}
+                  data-active={compartment === "suggestions"}
+                  data-kind="suggestions"
+                  onClick={() => (playClick(), setCompartment("suggestions"))}
+                  title="Casilla separada de sugerencias basadas en tu Biblia personal y tus temas"
+                >
+                  <Lightbulb size={13} aria-hidden />
+                  Sugerencias del equipo{sugCount > 0 ? ` (${sugCount})` : ""}
+                </button>
+              </div>
+
+              {compartment === "suggestions" ? (
+                <SuggestionsBox
+                  topic={topic}
+                  suggestions={data.suggestions ?? []}
+                  variant="panel"
+                  onChanged={() => board.again()}
+                />
+              ) : (
+                <>
               {/* Captura rápida en 1 línea (autocategorización si dejas categoría vacía) */}
               <form
                 className="quick-capture"
@@ -383,6 +419,8 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
                     );
                   })}
                 </div>
+              )}
+                </>
               )}
             </>
           );

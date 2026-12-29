@@ -366,6 +366,21 @@ export interface CurationProposal {
   synergies: CurationSynergy[];
 }
 
+export interface StudioSuggestion {
+  id: string;
+  title: string;
+  /** 1-2 short sentences pitching the concrete premise/hook in the creator's voice. */
+  spark: string;
+  /** 1 short line explaining which themes from the Idea Bank + Creator Bible inspired it. */
+  inspiredBy: string;
+  /** Optional trigger question ready if the creator saves the idea. */
+  question?: string;
+  group: string;
+  channels: string[];
+  agentRole: "researcher" | "manager";
+  createdAt: string;
+}
+
 export interface StudioBoard {
   topic: string;
   cadence: CadenceGoal;
@@ -376,8 +391,12 @@ export interface StudioBoard {
   mobileAppUrl?: string | null;
   curation?: CurationProposal | null;
   gcalConnected?: boolean;
-  /** Whether newly added seeds automatically receive a lightweight 2-line Haiku spark (~$0.001). */
+  /** Whether newly added seeds automatically receive a lightweight 2-line Haiku spark. */
   autoNudge?: boolean;
+  /** Isolated drawer of AI-suggested ideas tailored to Creator Bible + Idea Bank themes (never interrupts active board). */
+  suggestions?: StudioSuggestion[];
+  /** Recently dismissed suggestion titles so future suggestion batches never repeat them. */
+  dismissedSuggestions?: string[];
 }
 
 export interface GCalInfo {

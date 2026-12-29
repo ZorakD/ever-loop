@@ -1080,3 +1080,87 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
   assert.equal(enriched.group, "Tecnología");
   assert.equal(enriched.questions?.length, 1);
 });
+
+test("isolated team suggestions drawer blends Creator Bible and Idea Bank themes without polluting active quests until accepted", async (t) => {
+  const { o, p, f, act } = await office(t);
+  appendFileSync(join(p.topics, "video-upscaling", "everloop.yaml"), "\nmode: content\n");
+  await o.reload();
+
+  // Seed personal Bible context and an active idea in the bank
+  await act({
+    action: "append-creator-bible",
+    topic: "video-upscaling",
+    note: "Juego deporte de raqueta en pareja dos veces por semana y viajo con frecuencia.",
+  });
+  await act({
+    action: "add-idea",
+    topic: "video-upscaling",
+    title: "Psicología de la paciencia urbana",
+    note: "Observaciones sobre cómo nos desesperamos esperando cosas cotidianas.",
+    group: "Psicología y curiosidades",
+    toPipeline: true,
+  });
+
+  const initialCount = readStudio(p, "video-upscaling").items.length;
+  f.calls.length = 0;
+
+  // 1. Generate suggestions into the separated drawer
+  const gen = await act({
+    action: "generate-suggestions",
+    topic: "video-upscaling",
+    focus: "observaciones de conversaciones cotidianas",
+    channel: "all",
+    count: 4,
+  });
+  assert.equal(gen.status, 200);
+
+  // Verify the prompt sent to Anthropic includes BOTH the Creator Bible and the Idea Bank theme
+  const msgCall = f.calls.find((c) => c.op === "messages.create")!;
+  assert.ok(msgCall);
+  const sentPrompt = String(msgCall.params.messages[0].content);
+  assert.match(sentPrompt, /deporte de raqueta en pareja/);
+  assert.match(sentPrompt, /Psicología de la paciencia urbana/);
+  assert.match(sentPrompt, /observaciones de conversaciones cotidianas/);
+
+  // Suggestions live ONLY in board.suggestions — zero pollution of items or active quests!
+  let board = readStudio(p, "video-upscaling");
+  assert.equal(board.items.length, initialCount);
+  assert.equal(board.suggestions?.length, 2);
+  const stateBefore = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(stateBefore.quests?.some((q) => q.title.includes("ilusión de velocidad")), false);
+
+  // 2. Accept one suggestion into Semillas and dismiss the other
+  const firstSug = board.suggestions![0]!;
+  const secondSug = board.suggestions![1]!;
+
+  const accepted = await act({
+    action: "accept-suggestion",
+    topic: "video-upscaling",
+    id: firstSug.id,
+    toPipeline: false,
+    channels: ["video-upscaling"],
+  });
+  assert.equal(accepted.status, 200);
+
+  const dismissed = await act({
+    action: "dismiss-suggestion",
+    topic: "video-upscaling",
+    id: secondSug.id,
+  });
+  assert.equal(dismissed.status, 200);
+
+  board = readStudio(p, "video-upscaling");
+  assert.equal(board.suggestions?.length, 0);
+  assert.equal(board.items.length, initialCount + 1);
+  const savedSeed = board.items.find((i) => i.title === firstSug.title)!;
+  assert.equal(savedSeed.status, "seed");
+  assert.match(savedSeed.note, /💡 /);
+  assert.match(savedSeed.note, /❓ /);
+  assert.match(savedSeed.note, /🔗 Conexión:/);
+  assert.ok(board.dismissedSuggestions?.includes(secondSug.title));
+
+  // 3. Re-running generate-suggestions with the same mock titles adds 0 duplicates because one is in items and one is in dismissedSuggestions!
+  await act({ action: "generate-suggestions", topic: "video-upscaling" });
+  board = readStudio(p, "video-upscaling");
+  assert.equal(board.suggestions?.length, 0);
+});

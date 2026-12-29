@@ -12,8 +12,8 @@ import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts"
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
-import { appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, reorderBoardItem, saveCreatorBible, saveStudio, setAutoNudgePref, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
-import { nudgeRawSeeds, nudgeSingleIdea } from "./nudge.ts";
+import { acceptBoardSuggestion, appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, dismissBoardSuggestion, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, reorderBoardItem, saveCreatorBible, saveStudio, setAutoNudgePref, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { nudgeRawSeeds, nudgeSingleIdea, suggestIdeasBatch } from "./nudge.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
@@ -100,6 +100,26 @@ export const actionSchema = z.discriminatedUnion("action", [
   }),
   z.object({ action: z.literal("nudge-idea"), topic: name, id: z.string().max(120).optional() }),
   z.object({ action: z.literal("set-auto-nudge"), topic: name, enabled: z.boolean() }),
+  z.object({
+    action: z.literal("generate-suggestions"),
+    topic: name,
+    focus: text(400).optional(),
+    channel: z.string().max(48).optional(),
+    count: z.number().int().min(2).max(6).optional(),
+  }),
+  z.object({
+    action: z.literal("accept-suggestion"),
+    topic: name,
+    id: z.string().min(1).max(120),
+    toPipeline: z.boolean().default(false),
+    channels: z.array(name).max(4).optional(),
+  }),
+  z.object({
+    action: z.literal("dismiss-suggestion"),
+    topic: name,
+    id: z.string().max(120).optional(),
+    clearAll: z.boolean().default(false),
+  }),
   z.object({ action: z.literal("set-cadence"), topic: name, current: text(120).min(1), target: text(120).min(1), horizon: text(120).min(1), notes: text(500).optional() }),
   z.object({ action: z.literal("sync-mobile"), topic: name }),
   z.object({ action: z.literal("open-mobile-qr") }),
@@ -448,8 +468,43 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       setAutoNudgePref(paths, a.topic, a.enabled);
       scheduleVaultBackup(paths);
       return a.enabled
-        ? "Auto-empujón activado: cada idea nueva recibirá 2 líneas cortas de enfoque inicial (~$0.001)."
+        ? "Auto-empujón activado: cada idea nueva recibirá 2 líneas cortas de enfoque inicial."
         : "Auto-empujón desactivado: las ideas nuevas quedarán en blanco hasta que tú las trabajes.";
+    }
+
+    case "generate-suggestions": {
+      requireTopic(a.topic, paths);
+      const batch = await suggestIdeasBatch(o, a.topic, {
+        focus: a.focus,
+        channel: a.channel,
+        count: a.count,
+      });
+      return batch.length > 0
+        ? `Listas ${batch.length} sugerencias nuevas en tu casilla de inspiración.`
+        : "No se generaron sugerencias nuevas distintas a las que ya tienes.";
+    }
+
+    case "accept-suggestion": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const item = acceptBoardSuggestion(board, a.id, { toPipeline: a.toPipeline, channels: a.channels });
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      return a.toPipeline
+        ? `"${item.title}" pasó a tu columna En foco.`
+        : `"${item.title}" quedó guardada en tus Semillas.`;
+    }
+
+    case "dismiss-suggestion": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const removed = dismissBoardSuggestion(board, { id: a.id, clearAll: a.clearAll });
+      if (removed > 0) {
+        await saveStudio(o, a.topic, board, { skipGCal: true });
+      }
+      return a.clearAll
+        ? "Casilla de sugerencias despejada (no te volveremos a repetir esas ideas)."
+        : "Sugerencia descartada (no volverá a repetirse).";
     }
 
     case "set-cadence": {

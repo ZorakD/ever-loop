@@ -9,7 +9,7 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 import { scheduleGCalPush } from "./gcal.ts";
-import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestTier, StudioBoard, StudioItem } from "./types.ts";
+import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
 /**
@@ -137,17 +137,31 @@ function channelLabel(id: string): string {
   return CHANNEL_LABELS[id] ?? id;
 }
 
-function readSharedStore(paths: Paths): { items: StudioItem[]; handledCuration?: string; autoNudge?: boolean } {
+function readSharedStore(paths: Paths): {
+  items: StudioItem[];
+  handledCuration?: string;
+  autoNudge?: boolean;
+  suggestions: StudioSuggestion[];
+  dismissedSuggestions: string[];
+} {
   const file = sharedIdeasFile(paths);
   if (existsSync(file)) {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { items?: StudioItem[]; handledCuration?: string; autoNudge?: boolean };
+    const raw = JSON.parse(readFileSync(file, "utf8")) as {
+      items?: StudioItem[];
+      handledCuration?: string;
+      autoNudge?: boolean;
+      suggestions?: StudioSuggestion[];
+      dismissedSuggestions?: string[];
+    };
     return {
       items: Array.isArray(raw.items) ? raw.items : [],
       handledCuration: raw.handledCuration,
       autoNudge: raw.autoNudge ?? true,
+      suggestions: Array.isArray(raw.suggestions) ? raw.suggestions : [],
+      dismissedSuggestions: Array.isArray(raw.dismissedSuggestions) ? raw.dismissedSuggestions.filter((x): x is string => typeof x === "string") : [],
     };
   }
-  return { items: ensureSharedItems(paths), autoNudge: true };
+  return { items: ensureSharedItems(paths), autoNudge: true, suggestions: [], dismissedSuggestions: [] };
 }
 
 function readHandledCuration(paths: Paths, topic: string): string | undefined {
@@ -173,13 +187,15 @@ function writeHandledCuration(paths: Paths, topic: string, fingerprint: string):
 }
 function readLocalBoard(paths: Paths, topic: string): StudioBoard {
   const file = boardFile(paths, topic);
-  if (!existsSync(file)) return { topic, cadence: { ...DEFAULT_CADENCE }, items: [], autoNudge: true };
+  if (!existsSync(file)) return { topic, cadence: { ...DEFAULT_CADENCE }, items: [], autoNudge: true, suggestions: [], dismissedSuggestions: [] };
   const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<StudioBoard>;
   return {
     topic,
     cadence: { ...DEFAULT_CADENCE, ...(raw.cadence ?? {}) },
     items: Array.isArray(raw.items) ? raw.items : [],
     autoNudge: raw.autoNudge ?? true,
+    suggestions: Array.isArray(raw.suggestions) ? raw.suggestions : [],
+    dismissedSuggestions: Array.isArray(raw.dismissedSuggestions) ? raw.dismissedSuggestions.filter((x): x is string => typeof x === "string") : [],
   };
 }
 
@@ -236,7 +252,74 @@ export function readStudio(paths: Paths, topic: string): StudioBoard {
     shared: true,
     availableChannels: channels,
     autoNudge: sharedStore.autoNudge ?? true,
+    suggestions: sharedStore.suggestions,
+    dismissedSuggestions: sharedStore.dismissedSuggestions,
   };
+}
+
+/** Convierte una sugerencia de la casilla separada en una idea real dentro del banco del creador. */
+export function acceptBoardSuggestion(
+  board: StudioBoard,
+  suggestionId: string,
+  opts: { toPipeline?: boolean; channels?: string[] } = {},
+): StudioItem {
+  const list = board.suggestions ?? [];
+  const idx = list.findIndex((s) => s.id === suggestionId);
+  if (idx < 0) throw new Error("esa sugerencia ya no está en la casilla");
+  const sug = list[idx]!;
+  board.suggestions = list.filter((s) => s.id !== suggestionId);
+
+  const noteLines = [
+    sug.spark ? `💡 ${sug.spark}` : "",
+    sug.question ? `❓ ${sug.question}` : "",
+    sug.inspiredBy ? `🔗 Conexión: ${sug.inspiredBy}` : "",
+  ].filter(Boolean);
+  const maxTs = board.items.reduce((m, i) => Math.max(m, i.touchedAt ?? 0), 0);
+  const channels = opts.channels ?? sug.channels ?? [];
+
+  const created: StudioItem = {
+    id: slugId(sug.title, board.items),
+    title: sug.title,
+    note: noteLines.join("\n").slice(0, 2000),
+    group: autoCategorize(sug.title, sug.spark, sug.group),
+    ...(board.shared ? { channels } : {}),
+    ...(sug.question ? { questions: [sug.question] } : {}),
+    status: opts.toPipeline ? "pipeline" : "seed",
+    stage: "idea",
+    dates: {},
+    updatedAt: new Date().toISOString().slice(0, 10),
+    touchedAt: Math.max(Date.now(), maxTs + 1),
+  };
+  board.items.unshift(created);
+  return created;
+}
+
+/** Descarta una o todas las sugerencias y guarda sus títulos para no volver a repetirlas. */
+export function dismissBoardSuggestion(board: StudioBoard, opts: { id?: string; clearAll?: boolean }): number {
+  const list = board.suggestions ?? [];
+  if (!list.length) return 0;
+  const dismissed = [...(board.dismissedSuggestions ?? [])];
+  const remember = (title: string) => {
+    const clean = title.trim();
+    if (clean && !dismissed.some((t) => t.toLowerCase() === clean.toLowerCase())) {
+      dismissed.push(clean);
+    }
+  };
+
+  let removed = 0;
+  if (opts.clearAll) {
+    for (const s of list) remember(s.title);
+    removed = list.length;
+    board.suggestions = [];
+  } else if (opts.id) {
+    const target = list.find((s) => s.id === opts.id);
+    if (!target) return 0;
+    remember(target.title);
+    board.suggestions = list.filter((s) => s.id !== opts.id);
+    removed = 1;
+  }
+  board.dismissedSuggestions = dismissed.slice(-80);
+  return removed;
 }
 
 export function setAutoNudgePref(paths: Paths, topic: string, enabled: boolean): void {
@@ -418,6 +501,8 @@ export async function saveStudio(o: Office, topic: string, board: StudioBoard, o
         items: board.items,
         ...(prevStore.handledCuration ? { handledCuration: prevStore.handledCuration } : {}),
         autoNudge: board.autoNudge ?? prevStore.autoNudge ?? true,
+        suggestions: board.suggestions ?? prevStore.suggestions ?? [],
+        dismissedSuggestions: board.dismissedSuggestions ?? prevStore.dismissedSuggestions ?? [],
       },
       null,
       2,
