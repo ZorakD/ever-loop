@@ -9386,12 +9386,22 @@ img[data-known="false"] {
   transition: left 70ms ease-out, top 70ms ease-out, width 70ms ease-out, height 70ms ease-out;
 }
 
+.help-lens-ring[data-kind="3d-thing"] {
+  border-radius: 999px;
+  background: transparent;
+  transition: none;
+}
+
 .help-lens-ring[data-pinned="true"] {
   border-color: #6bc6db;
   background: rgba(107, 198, 219, 0.11);
   box-shadow:
     0 0 0 3px rgba(107, 198, 219, 0.26),
     0 8px 24px rgba(0, 0, 0, 0.34);
+}
+
+.help-lens-ring[data-kind="3d-thing"][data-pinned="true"] {
+  background: transparent;
 }
 
 .help-lens-card {
@@ -9432,6 +9442,15 @@ img[data-known="false"] {
 
 .help-lens-card[data-floating="true"] {
   transition: left 95ms ease-out, top 95ms ease-out;
+}
+
+/* Mientras solo estás apuntando (sin haber fijado un botón), el cuerpo de la tarjeta no roba el hover al lienzo 3D */
+.help-lens-card[data-pass-through="true"] {
+  pointer-events: none;
+}
+
+.help-lens-card[data-pass-through="true"] button {
+  pointer-events: auto;
 }
 
 .help-lens-head .plain {

@@ -1090,6 +1090,8 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
   const [nudging, setNudging] = useState(false);
   const [cardSize, setCardSize] = useState<{ w: number; h: number }>({ w: 368, h: 236 });
   const cardRef = useRef<HTMLElement | null>(null);
+  const ringRef = useRef<HTMLDivElement | null>(null);
+  const pointerPos = useRef<{ x: number; y: number }>({ x: 720, y: 450 });
   const leaveGraceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hoveredRef = useRef<ActiveInspection | null>(null);
   hoveredRef.current = hovered;
@@ -1140,9 +1142,10 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     };
 
     const onMove = (e: PointerEvent) => {
+      pointerPos.current = { x: e.clientX, y: e.clientY };
       if (pinnedRef.current) return;
       const targetEl = asElement(e.target);
-      // Si el usuario mueve el mouse hacia la propia tarjeta de Ayuda (ej. para presionar la X) o el botón Salir de ayuda, mantenemos quieta la tarjeta
+      // Si el usuario mueve el mouse hacia el botón ✕, acciones de la tarjeta o Salir de ayuda, mantenemos quieta la selección
       if (targetEl?.closest("[data-help-lens-ui]")) {
         clearGrace();
         return;
@@ -1156,6 +1159,12 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
         const prev = hoveredRef.current;
         if (!prev || prev.el !== next.el || prev.help.title !== next.help.title) {
           setHovered(next);
+        } else if (next.kind === "3d-thing") {
+          // Si la etiqueta 3D recién montada pasó de (0,0) a su coordenada proyectada real, refresca su rect una vez
+          const r = next.rect;
+          if (Math.hypot(r.left - prev.rect.left, r.top - prev.rect.top) > 6) {
+            setHovered(next);
+          }
         }
         return;
       }
@@ -1169,6 +1178,30 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
         }, 320);
       }
     };
+
+    // Cuando R3F monta o cambia una etiqueta blanca 3D (.labels .tag[data-thing]) un frame después del pointermove, la sincronizamos al instante
+    let labelsRaf = 0;
+    const syncFrom3dLabels = () => {
+      if (pinnedRef.current) return;
+      const elAtPointer = document.elementFromPoint(pointerPos.current.x, pointerPos.current.y);
+      if (!elAtPointer || elAtPointer.tagName.toLowerCase() !== "canvas") return;
+      const next = resolveAtTarget(elAtPointer);
+      if (next && next.kind === "3d-thing") {
+        clearGrace();
+        const prev = hoveredRef.current;
+        if (!prev || prev.el !== next.el || prev.help.title !== next.help.title) {
+          setHovered(next);
+        }
+      }
+    };
+    const labelsRoot = document.querySelector(".labels");
+    const labelsObserver = labelsRoot
+      ? new MutationObserver(() => {
+          window.cancelAnimationFrame(labelsRaf);
+          labelsRaf = window.requestAnimationFrame(syncFrom3dLabels);
+        })
+      : null;
+    labelsObserver?.observe(labelsRoot!, { childList: true, subtree: true, characterData: true });
 
     const onBlockPointer = (e: MouseEvent | PointerEvent) => {
       if (bypassClick.current) return;
@@ -1208,6 +1241,8 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     window.addEventListener("click", onBlockPointer, true);
     return () => {
       clearGrace();
+      window.cancelAnimationFrame(labelsRaf);
+      labelsObserver?.disconnect();
       window.removeEventListener("pointermove", onMove, true);
       window.removeEventListener("pointerdown", onBlockPointer, true);
       window.removeEventListener("mousedown", onBlockPointer, true);
@@ -1239,6 +1274,32 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     };
   }, [active, current]);
 
+  // Sincroniza el anillo dorado con las etiquetas 3D proyectadas por Three.js (que actualizan su transform en useFrame)
+  useEffect(() => {
+    if (!active || !current || current.kind !== "3d-thing") return;
+    let raf = 0;
+    let settledCard = false;
+    const sync3dRing = () => {
+      if (current.el.isConnected && ringRef.current) {
+        const r = current.el.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (r.left > 2 || r.top > 2)) {
+          ringRef.current.style.opacity = "1";
+          ringRef.current.style.left = `${Math.round(r.left - 4)}px`;
+          ringRef.current.style.top = `${Math.round(r.top - 4)}px`;
+          ringRef.current.style.width = `${Math.round(r.width + 8)}px`;
+          ringRef.current.style.height = `${Math.round(r.height + 8)}px`;
+          if (!settledCard && Math.hypot(r.left - current.rect.left, r.top - current.rect.top) > 8) {
+            settledCard = true;
+            bump((n) => n + 1);
+          }
+        }
+      }
+      raf = window.requestAnimationFrame(sync3dRing);
+    };
+    raf = window.requestAnimationFrame(sync3dRing);
+    return () => window.cancelAnimationFrame(raf);
+  }, [active, current]);
+
   const executePinnedButton = () => {
     if (!pinned) return;
     const targetEl = pinned.el;
@@ -1256,16 +1317,53 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
   const ctx = describeCurrentContext({ view, atIdeas, atBoard, atRetro, outside, state });
   const isCornerNudge = Boolean(current?.el.closest(".help-corner-stack"));
   const showRing = Boolean(current && current.el.isConnected && current.el.tagName.toLowerCase() !== "canvas");
-  const liveRect = showRing && current ? current.el.getBoundingClientRect() : null;
+  const rawRect = showRing && current ? current.el.getBoundingClientRect() : null;
+  // Si una etiqueta 3D recién montada aún está en (0,0) antes del primer useFrame, usa la posición del puntero como ancla temporal
+  const liveRect =
+    rawRect && current?.kind === "3d-thing" && rawRect.left < 2 && rawRect.top < 2
+      ? new DOMRect(pointerPos.current.x - 60, Math.max(18, pointerPos.current.y - 54), 120, 30)
+      : rawRect;
   const shouldFloat = Boolean(liveRect && !isCornerNudge);
 
-  // Posiciona la tarjeta explicativa sin tapar jamás la lista que recorres ni pisar el botón bajo el mouse
+  // Posiciona la tarjeta explicativa sin tapar jamás el objeto 3D, ni su etiqueta blanca, ni la lista bajo el mouse
   const cardStyle = (): CSSProperties | undefined => {
     if (!shouldFloat || !liveRect || typeof window === "undefined" || !current) return undefined;
     const cardW = cardSize.w || 368;
     const cardH = cardSize.h || 236;
     const margin = 14;
     const bottomSafe = window.innerHeight - 104;
+    const px = pointerPos.current.x;
+    const py = pointerPos.current.y;
+
+    // 0) Si es un objeto 3D (ej. Tipi de Ori, Escritorio, Post-its 3D, Tablero): protege TANTO la etiqueta blanca superior COMO el objeto 3D bajo el cursor
+    if (current.kind === "3d-thing") {
+      const avoidLeft = Math.min(liveRect.left - 10, px - 96);
+      const avoidRight = Math.max(liveRect.right + 10, px + 96);
+      const avoidTop = Math.min(liveRect.top - 10, py - 72);
+      const avoidBottom = Math.max(liveRect.bottom + 10, py + 92);
+
+      const centerLeft = Math.max(margin, Math.min(window.innerWidth - cardW - margin, (liveRect.left + liveRect.right) / 2 - cardW / 2));
+      const sideTop = Math.max(margin, Math.min(bottomSafe - cardH, liveRect.top - 12));
+
+      // Preferencia 1: arriba de la etiqueta blanca (deja libres la etiqueta y el objeto 3D debajo)
+      if (avoidTop - cardH - 14 >= margin) {
+        return { left: `${Math.round(centerLeft)}px`, top: `${Math.round(avoidTop - cardH - 14)}px`, right: "auto", bottom: "auto" };
+      }
+      // Preferencia 2: al costado con mayor espacio libre (izquierda o derecha del objeto + etiqueta)
+      const canLeft = avoidLeft - cardW - 16 >= margin;
+      const canRight = avoidRight + 16 + cardW <= window.innerWidth - margin;
+      if (canLeft && (!canRight || avoidLeft >= window.innerWidth - avoidRight)) {
+        return { left: `${Math.round(avoidLeft - cardW - 16)}px`, top: `${Math.round(sideTop)}px`, right: "auto", bottom: "auto" };
+      }
+      if (canRight) {
+        return { left: `${Math.round(avoidRight + 16)}px`, top: `${Math.round(sideTop)}px`, right: "auto", bottom: "auto" };
+      }
+      // Preferencia 3: bien abajo del objeto 3D y del puntero
+      if (avoidBottom + 14 + cardH <= bottomSafe) {
+        return { left: `${Math.round(centerLeft)}px`, top: `${Math.round(avoidBottom + 14)}px`, right: "auto", bottom: "auto" };
+      }
+      return undefined;
+    }
 
     // 1) Si recorres el Rastreador de Misiones a la derecha, coloca la tarjeta a su izquierda para no tapar las siguientes misiones
     const tracker = current.el.closest(".poe-tracker");
@@ -1318,16 +1416,19 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
     <>
       {active && <div className="help-mode-frame" aria-hidden />}
 
-      {active && liveRect && liveRect.width > 0 && liveRect.height > 0 && (
+      {active && rawRect && rawRect.width > 0 && rawRect.height > 0 && (
         <div
+          ref={ringRef}
           className="help-lens-ring"
           data-pinned={pinned !== null}
+          data-kind={current?.kind}
           aria-hidden
           style={{
-            left: `${Math.round(liveRect.left - 4)}px`,
-            top: `${Math.round(liveRect.top - 4)}px`,
-            width: `${Math.round(liveRect.width + 8)}px`,
-            height: `${Math.round(liveRect.height + 8)}px`,
+            opacity: current?.kind === "3d-thing" && rawRect.left < 2 && rawRect.top < 2 ? 0 : 1,
+            left: `${Math.round(rawRect.left - 4)}px`,
+            top: `${Math.round(rawRect.top - 4)}px`,
+            width: `${Math.round(rawRect.width + 8)}px`,
+            height: `${Math.round(rawRect.height + 8)}px`,
           }}
         />
       )}
@@ -1338,6 +1439,7 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
           className="help-lens-card"
           data-help-lens-ui="true"
           data-floating={shouldFloat}
+          data-pass-through={pinned === null && current !== null}
           style={cardStyle()}
           role="dialog"
           aria-label="Inspector de ayuda del estudio"
