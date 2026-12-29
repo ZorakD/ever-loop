@@ -188,9 +188,16 @@ export function Office() {
     setIdeasFocus(false);
     setBoardDossierOpen(false);
     setViews((prev) => {
+      const matches = (v: View | undefined): boolean => {
+        if (!v || v.at !== next.at) return false;
+        if (next.at === "person" || next.at === "screen") return (v as { name: string }).name === next.name;
+        if (next.at === "message") return (v as { id: string }).id === next.id;
+        if (next.at === "notes") return (v as { topic: string }).topic === next.topic;
+        return true;
+      };
+      const current = prev.at(-1);
       const first = prev[0];
-      const same = first !== undefined && first.at === next.at && (next.at !== "person" || (first.at === "person" && first.name === next.name));
-      return same ? [] : [next];
+      return matches(current) || (prev.length === 1 && matches(first)) ? [] : [next];
     });
   }, []);
 
@@ -433,7 +440,7 @@ export function Office() {
       }
       return;
     }
-    if (thing === "door") open({ at: running ? "session" : "start" });
+    if (thing === "door") toggle({ at: running ? "session" : "start" });
     else if (thing === "board") {
       playClick();
       if (boardFocus) {
@@ -452,7 +459,7 @@ export function Office() {
         setHome((n) => n + 1);
       }
     }
-    else if (thing === "shelf") notes && open({ at: "notes", topic: notes });
+    else if (thing === "shelf") notes && toggle({ at: "notes", topic: notes });
     else if (thing === "ideas") {
       if (ideasFocus) {
         playClick();
@@ -463,9 +470,30 @@ export function Office() {
         zoomToPostIts();
       }
     }
-    else if (thing === "safe") open({ at: "costs" });
+    else if (thing === "safe") toggle({ at: "costs" });
     else if (running) compose();
-    else open({ at: "read" });
+    else toggle({ at: "read" });
+  };
+  const onEmptyClick = () => {
+    if (boardDossierOpen) {
+      playClick();
+      setBoardDossierOpen(false);
+      return;
+    }
+    if (views.length > 0) {
+      if (state.vault?.needsRestore && !state.vault.hasToken && views[0]?.at === "keys") return;
+      playClick();
+      setViews([]);
+      return;
+    }
+    if (boardFocus || ideasFocus || retroFocus) {
+      playClick();
+      setBoardFocus(false);
+      setIdeasFocus(false);
+      setRetroFocus(false);
+      setBoardMessageId(null);
+      setHome((n) => n + 1);
+    }
   };
   const chosen = view?.at === "person" || view?.at === "screen" ? view.name : null;
   // The camera goes to a person who was chosen, and stays there while their computer is open.
@@ -492,6 +520,7 @@ export function Office() {
               floorTitle={state.topic?.title ?? "EverLoop Studio"}
               timeZone={state.timeZone}
               chosen={visited}
+              openScreen={view?.at === "screen" ? view.name : null}
               facing={facing}
               atBoard={atBoard}
               atIdeas={atIdeas}
@@ -502,7 +531,7 @@ export function Office() {
               things={things}
               home={home}
               onMoved={setMoved}
-              onChoose={(name) => open({ at: "person", name })}
+              onChoose={(name) => toggle({ at: "person", name })}
               onFloor={(floorId) => {
                 playClick();
                 switchChannel(floorId);
@@ -511,8 +540,9 @@ export function Office() {
               }}
               onThing={onThing}
               onInspectBoard={() => (playClick(), setBoardDossierOpen(true))}
-              onComputer={(name) => open({ at: "screen", name })}
-              onMessage={(id) => open({ at: "message", id })}
+              onComputer={(name) => toggle({ at: "screen", name })}
+              onMessage={(id) => toggle({ at: "message", id })}
+              onEmptyClick={onEmptyClick}
               onChange={redraw}
               onReady={ready}
             />

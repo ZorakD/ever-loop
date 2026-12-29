@@ -42,6 +42,7 @@ export interface SceneProps {
   floorTitle: string;
   timeZone: string;
   chosen: string | null;
+  openScreen?: string | null;
   facing: boolean;
   atBoard?: boolean;
   atIdeas?: boolean;
@@ -58,6 +59,7 @@ export interface SceneProps {
   onInspectBoard?(): void;
   onComputer(name: string): void;
   onMessage(id: string): void;
+  onEmptyClick?(): void;
   onChange(): void;
   onReady(): void;
 }
@@ -84,6 +86,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
   const [font, setFont] = useState("sans-serif");
   const labels = useRef(new Map<string, HTMLElement>());
   const dragging = useRef(false);
+  const handledClick = useRef(false);
   const { world, storeys } = stage;
   const inside = stage.lid === 1;
   const outside = stage.outside && stage.lid === 0;
@@ -136,7 +139,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
         dpr={[1, 1.5]}
         camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}
       >
-        <Rig {...props} dragging={dragging} />
+        <Rig {...props} dragging={dragging} handledClick={handledClick} />
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} showExterior={showExterior} still={props.still} />
         {showExterior && (
@@ -155,8 +158,14 @@ export const Scene = memo(function Scene(props: SceneProps) {
             night={props.light.night}
             font={font}
             computers={computers}
-            onThing={props.onThing}
-            onComputer={props.onComputer}
+            onThing={(t) => {
+              handledClick.current = true;
+              props.onThing(t);
+            }}
+            onComputer={(name) => {
+              handledClick.current = true;
+              props.onComputer(name);
+            }}
             onHover={setThing}
             onDesk={setDesk}
           />
@@ -168,11 +177,22 @@ export const Scene = memo(function Scene(props: SceneProps) {
               world={world}
               chosen={a.name === chosen}
               still={props.still}
-              onChoose={() => onChoose(a.name)}
+              onChoose={() => {
+                handledClick.current = true;
+                onChoose(a.name);
+              }}
               onHover={(over) => setHovered(over ? a.name : null)}
             />
           ))}
-          <OriCat ori={world.ori} still={props.still} onClick={() => props.onThing("ori")} onHover={(over) => setThing(over ? "ori" : null)} />
+          <OriCat
+            ori={world.ori}
+            still={props.still}
+            onClick={() => {
+              handledClick.current = true;
+              props.onThing("ori");
+            }}
+            onHover={(over) => setThing(over ? "ori" : null)}
+          />
           <HoverRing thing={inside ? thing : null} desk={inside ? desk : null} world={world} />
         </Inside>
       </Canvas>
@@ -267,7 +287,10 @@ export const Scene = memo(function Scene(props: SceneProps) {
         {inside && desk && computers.has(desk) && (
           <div key={desk} ref={label(`desk ${desk}`)} className="label" data-front>
             <span className="tag" data-thing>
-              <i>✦</i> Pantalla de {personNameEs(computers.get(desk)!.name)}
+              <i>✦</i>{" "}
+              {props.openScreen === computers.get(desk)!.name
+                ? `Cerrar pantalla de ${personNameEs(computers.get(desk)!.name)}`
+                : `Pantalla de ${personNameEs(computers.get(desk)!.name)}`}
             </span>
           </div>
         )}
@@ -471,8 +494,13 @@ function Rig({
   still,
   home,
   onMoved,
+  onEmptyClick,
   dragging,
-}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atIdeas" | "atRetro" | "still" | "home" | "onMoved"> & { dragging: RefObject<boolean> }) {
+  handledClick,
+}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atIdeas" | "atRetro" | "still" | "home" | "onMoved" | "onEmptyClick"> & {
+  dragging: RefObject<boolean>;
+  handledClick: RefObject<boolean>;
+}) {
   const { gl, size } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
   const controls = useRef<OrbitControls | null>(null);
@@ -482,6 +510,8 @@ function Rig({
   const opening = useRef(0);
   const level = useRef(stage.level);
   const lift = useRef(0);
+  const onEmptyRef = useRef(onEmptyClick);
+  onEmptyRef.current = onEmptyClick;
   const { outside } = stage;
 
   useEffect(() => {
@@ -504,6 +534,7 @@ function Rig({
     if (!still) opening.current = 1;
     const el = gl.domElement;
     let down: { x: number; y: number } | null = null;
+    let movedPx = 0;
     const taken = () => {
       const hadAuto = goal.current !== null || opening.current > 0 || lift.current !== 0;
       goal.current = null;
@@ -513,10 +544,14 @@ function Rig({
     };
     const press = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
+      movedPx = 0;
+      handledClick.current = false;
     };
     const move = (e: PointerEvent) => {
       if (!down) return;
-      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 3) {
+      const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      if (dist > movedPx) movedPx = dist;
+      if (dist > 3) {
         dragging.current = true;
         taken();
       }
@@ -525,7 +560,14 @@ function Rig({
       down = null;
       dragging.current = false;
     };
+    const onCanvasClick = (e: MouseEvent) => {
+      if (e.button !== 0 || movedPx > 5) return;
+      queueMicrotask(() => {
+        if (!handledClick.current) onEmptyRef.current?.();
+      });
+    };
     el.addEventListener("pointerdown", press);
+    el.addEventListener("click", onCanvasClick);
     el.addEventListener("wheel", taken, { passive: true });
     addEventListener("pointermove", move);
     addEventListener("pointerup", release);
@@ -535,6 +577,7 @@ function Rig({
     return () => {
       c.dispose();
       el.removeEventListener("pointerdown", press);
+      el.removeEventListener("click", onCanvasClick);
       el.removeEventListener("wheel", taken);
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", release);
@@ -542,7 +585,7 @@ function Rig({
       removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", release);
     };
-  }, [camera, gl, onMoved, dragging]);
+  }, [camera, gl, onMoved, dragging, handledClick]);
 
   useEffect(() => {
     goal.current = { name: chosen };
