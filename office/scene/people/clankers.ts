@@ -109,16 +109,18 @@ export const clankers: Style = {
     const mouth = moving(put(window, bar(0.056, 0.012, 0.012), amber, [0, -0.062, 0]));
     if (who.role === "researcher") put(head, once("monocle", () => new TorusGeometry(0.048, 0.0065, 12, 44)), brass(), [apart, high, front + 0.012 + deep], 1, [0, aside, 0]);
 
-    return finish(f, [0, -0.22, 0.04], (t, { talks, works }) => {
-      const closed = blink(t);
+    return finish(f, [0, -0.22, 0.04], (t, { talks, works, asleep = 0 }) => {
+      const closed = Math.max(blink(t), asleep);
+      const speaking = talks && asleep < 0.45;
+      const off = asleep > 0.82;
       const glance = Math.round(Math.sin(t * 0.9) * 1.4) * 0.007;
       awake.forEach((e, i) => {
-        e.visible = works || talks;
-        e.scale.y = Math.max(0.12, 1 - closed * 1.1);
+        e.visible = !off && (works || speaking);
+        e.scale.y = Math.max(0.1, 1 - closed * 1.1);
         e.position.x = (i ? apart : -apart) + glance;
       });
-      for (const e of resting) e.visible = !works && !talks;
-      mouth.visible = talks;
+      for (const e of resting) e.visible = !off && !works && !speaking;
+      mouth.visible = !off && speaking;
       mouth.scale.set(0.6 + Math.abs(Math.sin(t * 7)) * 0.8, 0.7 + Math.abs(Math.sin(t * 11)) * 1.6, 1);
     });
   },

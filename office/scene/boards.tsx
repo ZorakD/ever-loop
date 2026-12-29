@@ -21,6 +21,7 @@ export interface BoardProps {
   night: number;
   still: boolean;
   selectedId?: string | null;
+  powerOut?: boolean;
 }
 
 const BLACK = "#15181d";
@@ -139,7 +140,7 @@ function drawPictures(c: CanvasRenderingContext2D, image: HTMLImageElement, x: n
   }
 }
 
-function WallScreen({ news, floor, timeZone, font, night, selectedId }: BoardProps) {
+function WallScreen({ news, floor, timeZone, font, night, selectedId, powerOut = false }: BoardProps) {
   const image = useImage(news.session && news.picture ? pictureAt(news.session, news.picture) : null);
   const words = wordsOf(news, floor, timeZone, selectedId);
   const { canvas, texture } = useMemo(() => {
@@ -216,7 +217,7 @@ function WallScreen({ news, floor, timeZone, font, night, selectedId }: BoardPro
     [],
   );
   const glow = useRef<MeshBasicMaterial>(null!);
-  useFrame(() => void (glow.current.opacity = 0.05 + 0.15 * night));
+  useFrame(() => void (glow.current.opacity = powerOut ? 0 : 0.05 + 0.15 * night));
   const [w, h] = [2.98, 1.32];
   return (
     <group position-y={0.86}>
@@ -226,7 +227,7 @@ function WallScreen({ news, floor, timeZone, font, night, selectedId }: BoardPro
       </mesh>
       <Box at={[0, 0.24, 0.03]} size={[2.1, 0.82, 0.06]} color={BLACK} finish="satin" round={0.004} />
       <Box at={[0, 0, 0.075]} size={[w + 0.03, h + 0.03, 0.034]} color={BLACK} finish="metal" round={0.014} />
-      <mesh position={[0, h / 2 + 0.015, 0.0932]}>
+      <mesh visible={!powerOut} position={[0, h / 2 + 0.015, 0.0932]}>
         <planeGeometry args={[w, h]} />
         <meshBasicMaterial map={texture} />
       </mesh>
@@ -329,17 +330,19 @@ function drawCell(c: CanvasRenderingContext2D, atlas: FlapAtlas, i: number, was:
   c.fillRect(x + CELL.w - 3.5, y + HALF - 5.5, 2.5, 11);
 }
 
-function FlapBoard({ news, floor, timeZone, font, night, still, selectedId }: BoardProps) {
+function FlapBoard({ news, floor, timeZone, font, night, still, selectedId, powerOut = false }: BoardProps) {
   const words = wordsOf(news, floor, timeZone, selectedId);
   const pages = flapsFor({ lit: words.working, when: words.today ? words.when : words.when.replace(/^\w+, /, ""), title: words.title, text: words.text });
   const all = pages.join("");
   const [turned, setTurned] = useState({ of: all, pages: 0 });
   useEffect(() => {
     setTurned({ of: all, pages: 0 });
-    if (all.length === CELLS) return;
+  }, [all]);
+  useEffect(() => {
+    if (all.length === CELLS || powerOut) return;
     const t = setInterval(() => setTurned((now) => ({ of: all, pages: now.pages + 1 })), PAGE_MS);
     return () => clearInterval(t);
-  }, [all]);
+  }, [all, powerOut]);
   const text = pages[turned.of === all ? turned.pages % pages.length : 0]!;
   const board = useMemo(
     () => ({
@@ -377,7 +380,8 @@ function FlapBoard({ news, floor, timeZone, font, night, still, selectedId }: Bo
   }, [board, text, still]);
   const face = useRef<MeshPhysicalMaterial>(null!);
   useFrame((_, delta) => {
-    face.current.emissiveIntensity = 0.22 + 0.28 * night;
+    face.current.emissiveIntensity = powerOut ? 0 : 0.22 + 0.28 * night;
+    if (powerOut) return;
     const dt = Math.min(delta, 0.05);
     board.time += dt;
     if (!board.turning.size) return;

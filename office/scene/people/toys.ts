@@ -61,11 +61,12 @@ export const toys: Style = {
     if (look.glasses) glasses(head, [0.122, 0.205, 0.288], 0.07, 0.0095, 0.31);
     if (who.role === "developer") headphones(head, [0.334, 0.23, 0], 0.612, 1.75);
 
-    return finish(f, [0, -0.17, 0.045], (t, { talks }) => {
-      const closed = blink(t);
-      for (const e of eyes) e.scale.y = 1 - closed * 0.88;
-      mouth.visible = talks;
-      smile.visible = !talks;
+    return finish(f, [0, -0.17, 0.045], (t, { talks, asleep = 0 }) => {
+      const closed = Math.max(blink(t), asleep);
+      const speaking = talks && asleep < 0.45;
+      for (const e of eyes) e.scale.y = 1 - closed * 0.9;
+      mouth.visible = speaking;
+      smile.visible = !speaking;
       mouth.scale.y = 1 + Math.abs(Math.sin(t * 9)) * 2.4;
     });
   },

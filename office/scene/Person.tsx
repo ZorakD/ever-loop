@@ -46,6 +46,7 @@ export function Person({
   world,
   chosen,
   still,
+  powerOut = false,
   onChoose,
   onHover,
 }: {
@@ -54,6 +55,7 @@ export function Person({
   world: World;
   chosen: boolean;
   still: boolean;
+  powerOut?: boolean;
   onChoose(): void;
   onHover(over: boolean): void;
 }) {
@@ -81,15 +83,22 @@ export function Person({
     [figure],
   );
   const steady = useRef(0);
+  const animClock = useRef(0);
+  const sleepMix = useRef(0);
   const feet = useMemo(() => new Feet(), []);
   const away = useRef<Pair>([0, 0]);
   const pace = paceOf(style);
   const offset = useMemo(() => actor.name.length * 1.7 + actor.name.charCodeAt(actor.name.length - 1), [actor.name]);
 
-  useFrame(({ clock }, delta) => {
+  useFrame((_, delta) => {
     const a = actor;
     const f = figure;
-    const t = (still ? 0 : clock.elapsedTime) + offset;
+    const dt = Math.min(delta, 0.05);
+    sleepMix.current += ((powerOut ? 1 : 0) - sleepMix.current) * (still ? 1 : Math.min(1, dt * 6.5));
+    if (Math.abs(sleepMix.current - (powerOut ? 1 : 0)) < 0.002) sleepMix.current = powerOut ? 1 : 0;
+    const awake = 1 - sleepMix.current;
+    if (!still) animClock.current += dt * awake;
+    const t = (still ? 0 : animClock.current) + offset;
     const { rally, race } = world;
     const plays = a.pose === "table tennis";
     const seat = seatOf(a);
@@ -186,7 +195,7 @@ export function Person({
         break;
       case "chat":
       case "coffee": {
-        const speaks = a.pose === "chat" && !still && world.chats(a, clock.elapsedTime);
+        const speaks = a.pose === "chat" && !still && !powerOut && world.chats(a, animClock.current);
         talks ||= speaks;
         const sip = speaks ? 0 : Math.max(0, Math.sin(t * 0.7) - 0.55) * 1.6;
         arm = [arm[0], -0.35 - sip * 0.55];
@@ -268,18 +277,18 @@ export function Person({
         break;
       }
       case "table tennis": {
-        const move = still ? waiting(0) : rally.move(sideOf(a), clock.elapsedTime, (hit) => meets(f, style, spread, a, hit));
-        sure = steady.current = move.plays ? Math.min(1, steady.current + delta * 2) : 0;
+        const move = still ? waiting(0) : rally.move(sideOf(a), animClock.current, (hit) => meets(f, style, spread, a, hit));
+        sure = steady.current = move.plays ? Math.min(1, steady.current + dt * 2 * awake) : 0;
         const s = stroke(style, move);
         out = [out[0], spread];
         arm = [-0.35, s.arm];
         elbow = [-1.1, s.elbow];
         lean = LEAN;
         ({ lift, twist, side, back, to: going } = s);
-        const ball = still ? null : rally.ball(clock.elapsedTime);
+        const ball = still ? null : rally.ball(animClock.current);
         shake = 0;
         nod = ball ? limit(watch(ball, 0.6) * 0.5, 0, 0.3) : 0.1;
-        const glad = still ? 0 : rally.glad(sideOf(a), clock.elapsedTime);
+        const glad = still || powerOut ? 0 : rally.glad(sideOf(a), animClock.current);
         if (!glad) break;
         cheer(glad);
         [lean, nod] = [mix(lean, 0.03, glad), mix(nod, -0.1, glad)];
@@ -295,15 +304,16 @@ export function Person({
         break;
     }
 
-    const ease = still ? 1 : 1 - Math.exp(-delta * (a.pose === "walk" ? 16 : 9));
-    const exact = Math.max(ease, sure);
+    const baseEase = still ? 1 : 1 - Math.exp(-dt * 12);
+    const motionEase = baseEase * awake;
+    const exact = Math.max(motionEase, sure * awake);
     const to = (from: number, goal: number, by = exact) => from + (goal - from) * by;
-    const quick = still ? 1 : a.pose === "type" ? 0.4 : exact;
+    const quick = still ? 1 : (a.pose === "type" ? 0.4 : exact) * awake;
     f.body.position.y = to(f.body.position.y, high + lift);
     away.current = [to(away.current[0], side), to(away.current[1], back)];
     stand(f, a, ...away.current);
     if (!plays) steady.current = 0;
-    if (plays) ({ leg, knee, apart } = feet.angles(f, style, a, going, back, still ? Infinity : delta));
+    if (plays) ({ leg, knee, apart } = feet.angles(f, style, a, going, back, still ? Infinity : delta * awake));
     else feet.leave();
     for (const i of [0, 1] as const) {
       f.arms[i].rotation.x = to(f.arms[i].rotation.x, arm[i]);
@@ -316,9 +326,15 @@ export function Person({
     }
     f.body.rotation.z = to(f.body.rotation.z, rock);
     f.torso.rotation.set(to(f.torso.rotation.x, lean), to(f.torso.rotation.y, twist), 0);
-    f.torso.scale.y = sure ? 1 : 1 + breath * 0.004;
-    f.head.rotation.set(to(f.head.rotation.x, nod - lean * 0.7, ease), to(f.head.rotation.y, shake - twist, ease), -rock * 0.6);
-    f.face(t, { talks, works: a.state === "working" });
+    f.torso.scale.y = sure || sleepMix.current > 0.5 ? 1 : 1 + breath * 0.004 * awake;
+    const headEase = still ? 1 : 1 - Math.exp(-dt * 9);
+    const sleepNod = nod - lean * 0.7 + sleepMix.current * 0.16;
+    f.head.rotation.set(
+      f.head.rotation.x + (sleepNod - f.head.rotation.x) * headEase,
+      to(f.head.rotation.y, shake - twist, motionEase),
+      to(f.head.rotation.z, -rock * 0.6, motionEase),
+    );
+    f.face(t, { talks: talks && awake > 0.45, works: a.state === "working" && awake > 0.45, asleep: sleepMix.current });
     const heldProp =
       a.pose === "book" ? (loungePropOf(a, world) ?? "kindle") : a.pose === "console" ? (beanbagPropOf(a) ?? "snes") : null;
     f.mug.visible = a.pose === "coffee" || a.pose === "chat";

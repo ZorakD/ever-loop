@@ -50,6 +50,7 @@ export interface SceneProps {
   boardSelectedId?: string | null;
   atRetro?: boolean;
   still: boolean;
+  powerOut?: boolean;
   things: Record<Thing, string>;
   home: number;
   onMoved(moved: boolean): void;
@@ -166,9 +167,9 @@ export const Scene = memo(function Scene(props: SceneProps) {
       >
         <Rig {...props} dragging={dragging} movedPx={movedPx} handledClick={handledClick} />
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
-        <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} showExterior={showExterior} still={props.still} />
+        <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} showExterior={showExterior} still={props.still} powerOut={props.powerOut} />
         {showExterior && (
-          <Building stage={stage} design={props.design} style={props.style} dark={isDark(props.daylight)} hovered={storey} />
+          <Building stage={stage} design={props.design} style={props.style} dark={isDark(props.daylight)} hovered={storey} powerOut={props.powerOut} />
         )}
         <Inside stage={stage}>
           <Room
@@ -182,6 +183,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
             timeZone={props.timeZone}
             night={props.light.night}
             font={font}
+            powerOut={props.powerOut}
             computers={computers}
             onThing={(t) => {
               if (handledClick.current) return;
@@ -204,6 +206,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
               world={world}
               chosen={a.name === chosen}
               still={props.still}
+              powerOut={props.powerOut}
               onChoose={() => {
                 if (handledClick.current) return;
                 handledClick.current = true;
@@ -215,6 +218,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
           <OriCat
             ori={world.ori}
             still={props.still}
+            powerOut={props.powerOut}
             onClick={() => {
               if (handledClick.current) return;
               handledClick.current = true;
@@ -386,7 +390,7 @@ function HoverRing({ thing, desk, world }: { thing: Thing | null; desk: string |
 
 const CROWD = 8;
 
-function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
+function Loop({ stage, style, insets, still, powerOut, labels, onRedraw, onChange, onReady }: SceneProps & { labels: RefObject<Map<string, HTMLElement>>; onRedraw(): void }) {
   const shown = useRef("");
   const version = useRef(-1);
   const drawn = useRef(0);
@@ -398,7 +402,7 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
     const { world } = stage;
     if (++drawn.current === 6) onReady();
     world.still = still;
-    stage.tick(delta);
+    stage.tick(delta, Boolean(powerOut));
     const now = [
       world.version,
       world.board,

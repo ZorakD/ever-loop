@@ -31,7 +31,7 @@ function open(): typeof studio {
 }
 
 /** What somebody does in a picture. */
-export type Doing = "works" | "rests";
+export type Doing = "works" | "rests" | "sleeps";
 
 /** Null where 3D graphics do not work. */
 export function portraitOf(style: StyleId, name: string, { role, color }: Pick<Kind, "role" | "color">, doing: Doing = "rests"): HTMLCanvasElement | null {
@@ -41,7 +41,7 @@ export function portraitOf(style: StyleId, name: string, { role, color }: Pick<K
   if (!studio) return null;
   const { eyes, portrait, build } = PEOPLE[style];
   const figure = build({ ...lookOf(name, role), size: 1 }, { role, color });
-  figure.face(1, { talks: false, works: doing === "works" });
+  figure.face(1, { talks: false, works: doing === "works", asleep: doing === "sleeps" ? 1 : 0 });
   const middle = new Vector3(0, eyes, 0);
   studio.camera.position.copy(FROM).multiplyScalar(portrait * AWAY).add(middle);
   studio.camera.lookAt(middle);

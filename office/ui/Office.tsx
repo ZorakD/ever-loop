@@ -27,6 +27,7 @@ import { isSoundOn, playClick, playPurr, playQuestAdvance, playSave, setSoundOn 
 
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 8_000;
+const OFFLINE_RETRY_MS = 2_500;
 /** How much room the sheets at the sides take, with the space around them. */
 const SIDE = 312;
 const PANEL = 456;
@@ -101,6 +102,7 @@ export function Office() {
   const [notice, setNotice] = useState<{ text: string; wrong: boolean; momentum?: MomentumCue } | null>(null);
   const lastMomentum = useRef<MomentumCue | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
+  const [browserOnline, setBrowserOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
   const [retroFocus, setRetroFocus] = useState(false);
@@ -129,10 +131,28 @@ export function Office() {
   const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
 
-  // Keep a 0-traffic presence connection open so `--auto-close` shuts down `node.exe` cleanly 12s after the window closes (never while minimized).
+  // Detect browser/network connectivity drops immediately (essential both locally and when hosted on Vercel).
+  useEffect(() => {
+    const onOnline = () => {
+      setBrowserOnline(true);
+      void ask.current();
+    };
+    const onOffline = () => setBrowserOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  // Keep a 0-traffic presence connection open so `--auto-close` shuts down `node.exe` cleanly 12s after the window closes (never while minimized),
+  // and immediately trigger a state check if the server disconnects or comes back online.
   useEffect(() => {
     if (SITE || typeof EventSource === "undefined") return;
     const es = new EventSource("/api/presence");
+    es.onopen = () => void ask.current();
+    es.onerror = () => void ask.current();
     return () => es.close();
   }, []);
 
@@ -175,7 +195,7 @@ export function Office() {
       if (document.hidden) return;
       void now().then(() => {
         if (stop.signal.aborted) return;
-        const delay = stage.session?.running ? ACTIVE_POLL_MS : IDLE_POLL_MS;
+        const delay = hadOffline ? OFFLINE_RETRY_MS : stage.session?.running ? ACTIVE_POLL_MS : IDLE_POLL_MS;
         timer = setTimeout(again, delay);
       });
     };
@@ -618,11 +638,17 @@ export function Office() {
   const atBoard = boardFocus && !view && !stage.outside;
   const atIdeas = ideasFocus && !view && !stage.outside;
   const facing = atBoard || view?.at === "board" || views.some((v) => v.at === "updates" && v.onBoard);
+  const powerOut = Boolean(offline) || !browserOnline;
+  const outageText = !browserOnline
+    ? "⚡ Sin conexión a internet — el estudio quedó en pausa y a oscuras hasta recuperar señal."
+    : offline
+      ? "⚡ Sin conexión con el servidor — el estudio quedó en pausa y a oscuras hasta reconectar."
+      : null;
 
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} data-help-lens={helpLens} style={{ "--dock": `${dock}px`, "--panel-w": view ? `${panelWidth + 18}px` : "0px" } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-help-lens={helpLens} data-power-out={powerOut} style={{ "--dock": `${dock}px`, "--panel-w": view ? `${panelWidth + 18}px` : "0px" } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -645,6 +671,7 @@ export function Office() {
               boardSelectedId={boardMessageId}
               atRetro={retroFocus && !view}
               still={still}
+              powerOut={powerOut}
               things={things}
               home={home}
               onMoved={setMoved}
@@ -758,7 +785,7 @@ export function Office() {
                   </span>
                 )}
                 <h1>{stage.session ? stage.session.title : (state.topic?.title ?? "EverLoop")}</h1>
-                <Status stage={stage} state={state} />
+                <Status stage={stage} state={state} powerOut={powerOut} />
               </div>
               <div className="head-actions">
                 <button type="button" className="plain" aria-label={sound ? "Silenciar sonidos" : "Activar sonidos"} title={sound ? "Silenciar sonidos" : "Activar sonidos"} onClick={toggleSound}>
@@ -778,7 +805,7 @@ export function Office() {
               onOpenKeys={() => open({ at: "keys" })}
               onRestoreVault={() => void act({ action: "restore-vault" }, "stay")}
             />
-            <Team people={stage.people} chosen={chosen} onChoose={(name) => toggle({ at: "person", name })} />
+            <Team people={stage.people} chosen={chosen} powerOut={powerOut} onChoose={(name) => toggle({ at: "person", name })} />
             <nav aria-label="Menú">
               <Item
                 icon={Lightbulb}
@@ -937,10 +964,16 @@ export function Office() {
             </section>
           )}
 
-          {(notice || offline || state.problem) && (
-            <div className="notice" data-wrong={notice?.wrong ?? true} data-has-momentum={Boolean(notice?.momentum)} role="status">
+          {(notice || outageText || state.problem) && (
+            <div
+              className="notice"
+              data-wrong={notice ? notice.wrong : true}
+              data-power-out={!notice && Boolean(outageText)}
+              data-has-momentum={Boolean(notice?.momentum)}
+              role="status"
+            >
               <div className="notice-stack">
-                <p>{notice?.text ?? offline ?? state.problem}</p>
+                <p>{notice?.text ?? outageText ?? state.problem}</p>
                 {notice?.momentum && (
                   <p className="notice-momentum" style={{ "--role": ROLE_COLORS[notice.momentum.role] } as CSSProperties}>
                     <span className="notice-role-dot" aria-hidden>
@@ -1009,7 +1042,8 @@ function Item({ icon: Icon, label, shortcut, on, badge, onClick }: { icon: Lucid
   );
 }
 
-function Status({ stage: { session: s, replay }, state: { timeZone } }: { stage: Stage; state: OfficeState }) {
+function Status({ stage: { session: s, replay }, state: { timeZone }, powerOut }: { stage: Stage; state: OfficeState; powerOut?: boolean }) {
+  if (powerOut) return <p data-power-out>Sin servicio · Estudio en pausa</p>;
   if (replay) return <p>Viendo de nuevo la jornada del {day(replay.from, timeZone)}</p>;
   if (!s) return <p>El equipo aún no ha arrancado</p>;
   if (s.running) return <p data-running>Trabajando hace {minutes(s.workedMs)}</p>;
@@ -1288,7 +1322,7 @@ export const doingOf = (p: Seen) => {
   return STATE_TEXT[p.state];
 };
 
-function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | null; onChoose(name: string): void }) {
+function Team({ people, chosen, powerOut, onChoose }: { people: Seen[]; chosen: string | null; powerOut?: boolean; onChoose(name: string): void }) {
   // Who is at work comes first. Everyone else keeps their order.
   const sorted = people.toSorted((a, b) => Number(b.role === "manager") - Number(a.role === "manager") || Number(a.state === "done") - Number(b.state === "done"));
   return (
@@ -1298,14 +1332,14 @@ function Team({ people, chosen, onChoose }: { people: Seen[]; chosen: string | n
           <button
             type="button"
             aria-pressed={p.name === chosen}
-            data-state={p.state}
+            data-state={powerOut ? "asleep" : p.state}
             style={{ "--role": ROLE_COLORS[p.role] } as CSSProperties}
             onClick={() => onChoose(p.name)}
           >
-            <Portrait name={p.name} role={p.role} state={p.state} size={38} />
+            <Portrait name={p.name} role={p.role} state={powerOut ? "asleep" : p.state} size={38} />
             <span className="team-copy">
               <b>{personNameEs(p.name)}</b>
-              <small>{doingOf(p)}</small>
+              <small>{powerOut ? "En pausa · Sin servicio" : doingOf(p)}</small>
             </span>
             <span className="team-role-icon" aria-hidden>
               <RoleIcon role={p.role} size={15} />

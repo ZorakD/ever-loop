@@ -78,13 +78,14 @@ const PIPS: ReadonlyArray<ReadonlyArray<readonly [number, number]>> = [
 ];
 const DIE = 0.026;
 
-export function BoardGame({ world: { race, actors } }: { world: World }) {
+export function BoardGame({ world: { race, actors }, powerOut = false }: { world: World; powerOut?: boolean }) {
   const pieces = useRef<Array<Group | null>>([]);
   const dies = useRef<Array<Group | null>>([]);
   const owners = useRef<Array<string | null>>([]);
   const [q, axis, m] = useMemo(() => [new Quaternion(), new Vector3(), new Matrix4()], []);
   const top = useMemo(() => new MeshPhysicalMaterial({ map: once("board game", printed), roughness: 0.55, clearcoat: 0.25, clearcoatRoughness: 0.4 }), []);
   useFrame((_, delta) => {
+    if (powerOut) return;
     for (const chair of CHAIRS) {
       const [piece, die] = [pieces.current[chair]!, dies.current[chair]!];
       const at = race.piece(chair);

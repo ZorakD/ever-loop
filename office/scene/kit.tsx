@@ -71,9 +71,24 @@ const grain = (): Texture =>
     });
   });
 
+const glowing: Array<{ mat: MeshPhysicalMaterial; base: number }> = [];
+let currentPaintPower = 1;
+
+/** Scales emissive glow on all studio bulbs, LEDs, strips and device screens during a power outage (0..1). */
+export function setPaintPower(power: number): void {
+  const clamped = Math.max(0, Math.min(1, power));
+  if (Math.abs(clamped - currentPaintPower) < 1e-4) return;
+  currentPaintPower = clamped;
+  for (let i = 0; i < glowing.length; i++) {
+    const g = glowing[i]!;
+    g.mat.emissiveIntensity = g.base * clamped;
+  }
+}
+
 export function paint(color: string, finish: Finish = "matte", glow = 0): MeshPhysicalMaterial {
   return once(`paint ${color} ${finish} ${glow}`, () => {
-    const m = new MeshPhysicalMaterial({ color, emissive: new Color(color), emissiveIntensity: glow });
+    const m = new MeshPhysicalMaterial({ color, emissive: new Color(color), emissiveIntensity: glow * currentPaintPower });
+    if (glow > 0) glowing.push({ mat: m, base: glow });
     switch (finish) {
       case "matte":
         m.roughness = 0.9;

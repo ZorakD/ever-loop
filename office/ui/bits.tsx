@@ -68,7 +68,7 @@ export function Portrait({
 }) {
   const office = useOptionalOffice();
   const style: StyleId = propStyle ?? office?.style ?? "film";
-  const doing = state === "working" ? "works" : "rests";
+  const doing = state === "asleep" ? "sleeps" : state === "working" ? "works" : "rests";
   const show = useCallback(
     (el: HTMLCanvasElement | null) => {
       const picture = el && portraitOf(style, name, { role }, doing);

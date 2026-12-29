@@ -178,9 +178,10 @@ function Slats() {
   );
 }
 
-function Door({ world }: { world: World }) {
+function Door({ world, powerOut = false }: { world: World; powerOut?: boolean }) {
   const leaf = useRef<Group>(null!);
   useFrame((_, delta) => {
+    if (powerOut) return;
     let near = false;
     for (const a of world.actors.values()) near ||= Math.hypot(a.x - ROOM.left, a.z - DOOR.z) < 1.5;
     leaf.current.rotation.y += ((near ? 1.75 : 0) - leaf.current.rotation.y) * Math.min(1, delta * 5);
@@ -202,10 +203,11 @@ function Door({ world }: { world: World }) {
 // ---------------------------------------------------------------------------
 // Workplaces
 
-function Chair({ desk, world }: { desk: Desk; world: World }) {
+function Chair({ desk, world, powerOut = false }: { desk: Desk; world: World; powerOut?: boolean }) {
   const seat = useRef<Group>(null!);
   const color = tint(ROLE_COLORS[desk.role], "#34373e", 0.16);
   useFrame((_, delta) => {
+    if (powerOut) return;
     let face = desk.sit.face;
     for (const a of world.actors.values()) if (a.desk === desk && Math.hypot(a.x - desk.sit.x, a.z - desk.sit.z) < 0.05 && a.pose !== "talk") face = a.face;
     const off = Math.atan2(Math.sin(face - seat.current.rotation.y), Math.cos(face - seat.current.rotation.y));
@@ -291,7 +293,7 @@ export interface Computer {
 }
 
 /** For the screens of one desk. */
-const OnDesk = createContext<{ picture: string | null; click?(): void; point?(at: boolean, obj?: Object3D): void }>({ picture: null });
+const OnDesk = createContext<{ picture: string | null; powerOut?: boolean; click?(): void; point?(at: boolean, obj?: Object3D): void }>({ picture: null });
 
 /** A picture of any shape as it looks on a monitor: its upper part, as in a browser. */
 function usePicture(src: string | null, shape: number): MeshBasicMaterial | null {
@@ -315,7 +317,7 @@ function usePicture(src: string | null, shape: number): MeshBasicMaterial | null
 
 function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: number; on: boolean; role: Role; turn?: number; /** Beside the main one: it never shows the picture. */ second?: boolean }) {
   const h = w * 0.6;
-  const { picture, click } = useContext(OnDesk);
+  const { picture, powerOut, click } = useContext(OnDesk);
   const real = usePicture(second ? null : picture, (w - 0.028) / (h - 0.028));
   return (
     <group position={at} rotation-y={turn} userData={LIVE}>
@@ -328,7 +330,7 @@ function Screen({ at, w = 0.62, on, role, turn = 0, second }: { at: Vec; w?: num
         <mesh position={[0, h / 2, -0.0114]} rotation-y={Math.PI} material={paint("#0a0d12", "gloss")} raycast={NO_RAYCAST}>
           <planeGeometry args={[w - 0.004, h - 0.004]} />
         </mesh>
-        {(on || real || Boolean(click)) && (
+        {!powerOut && (on || real || Boolean(click)) && (
           <mesh position={[0, h / 2, -0.0122]} rotation-y={Math.PI} material={real ?? onScreen(role)} userData={LIVE} raycast={NO_RAYCAST}>
             <planeGeometry args={[w - 0.022, h - 0.024]} />
           </mesh>
@@ -399,12 +401,13 @@ const PcTower = ({ x, accent, on }: { x: number; accent: string; on: boolean }) 
 
 const Mug = ({ at, color }: { at: Vec; color: string }) => <Rod at={at} r={0.032} top={0.038} h={0.085} color={color} finish="gloss" />;
 
-function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean }) {
+function Workplace({ desk, world, on, powerOut = false }: { desk: Desk; world: World; on: boolean; powerOut?: boolean }) {
   const { role } = desk;
   const color = ROLE_COLORS[role];
   const boss = role === "manager";
   const wide = boss ? 1.8 : 1.5;
   const { click, point } = useContext(OnDesk);
+  const lit = on && !powerOut;
   const deskEvents = {
     onClick:
       click &&
@@ -419,7 +422,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
   };
   return (
     <>
-      <Chair desk={desk} world={world} />
+      <Chair desk={desk} world={world} powerOut={powerOut} />
       {/* Built as seen by whoever sits there: they look towards +z. */}
       <group position={[desk.x, 0, desk.z]} rotation-y={desk.face} {...deskEvents}>
         {/* Collider sólido del escritorio + pantallas (sin mallas internas competidoras) */}
@@ -450,8 +453,8 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
           </group>
         ))}
         {boss && <Box at={[0, 0.36, 0.33]} size={[1.52, 0.355, 0.02]} color={WALNUT} finish="wood" round={0.004} />}
-        <PcTower x={wide / 2 - 0.27} accent={color} on={on} />
-        <DeskLamp at={[boss ? -0.72 : role === "tester" ? 0.62 : -0.62, 0.747, 0.2]} side={role === "tester" ? 1 : -1} on={on} />
+        <PcTower x={wide / 2 - 0.27} accent={color} on={lit} />
+        <DeskLamp at={[boss ? -0.72 : role === "tester" ? 0.62 : -0.62, 0.747, 0.2]} side={role === "tester" ? 1 : -1} on={lit} />
         {boss && (
           <>
             <Screen at={[0.26, 0.747, 0.14]} w={0.6} on={on} role={role} turn={0.12} />
@@ -496,7 +499,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
             {[0.3, 0.42].map((x, i) => (
               <group key={x} position={[x, 0.747, -0.1]} rotation-y={0.08 - i * 0.1}>
                 <Box size={[0.078, 0.01, 0.158]} color={INK} finish="gloss" round={0.004} />
-                <mesh position-y={0.0106} rotation-x={-Math.PI / 2} material={onScreen("designer")} userData={LIVE}>
+                <mesh visible={!powerOut} position-y={0.0106} rotation-x={-Math.PI / 2} material={onScreen("designer")} userData={LIVE}>
                   <planeGeometry args={[0.07, 0.148]} />
                 </mesh>
               </group>
@@ -797,10 +800,12 @@ function ArcLamp() {
 }
 
 /** Two people with nothing to do play a game. */
-function TableTennis({ world }: { world: World }) {
+function TableTennis({ world, powerOut = false }: { world: World; powerOut?: boolean }) {
   const ball = useRef<Mesh>(null!);
-  useFrame(({ clock }) => {
-    const b = world.still ? null : world.rally.ball(clock.elapsedTime);
+  const rallyClock = useRef(0);
+  useFrame((_, rawDelta) => {
+    if (!world.still && !powerOut) rallyClock.current += Math.min(rawDelta, 0.05);
+    const b = world.still ? null : world.rally.ball(rallyClock.current);
     ball.current.visible = b !== null;
     if (b) ball.current.position.set(b.x - F.tennis.x, b.y, b.z - F.tennis.z);
   });
@@ -957,7 +962,7 @@ function OriStation() {
 
 /** Easter eggs de marca en las paredes: OIGA ESTO y ZORAKD. */
 /** Decoración e identidad de marca exclusiva por piso: Piso 1 = Oiga esto (Reels/TikTok), Piso 2 = ZorakD (YouTube). */
-function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string }) {
+function ChannelFloorDecor({ floorId, font, powerOut = false }: { floorId: string; font: string; powerOut?: boolean }) {
   const isOiga = floorId !== "zorak-d";
   const playTriGeo = useMemo(() => new CylinderGeometry(0.082, 0.082, 0.022, 3), []);
   const miniPlayGeo = useMemo(() => new CylinderGeometry(0.036, 0.036, 0.014, 3), []);
@@ -1102,7 +1107,7 @@ function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string })
             <Box at={[0, 0, 0.016]} size={[1.56, 0.58, 0.032]} color={WALNUT} finish="wood" round={0.01} />
             <mesh position={[0, 0.29, 0.034]} userData={LIVE}>
               <planeGeometry args={[1.48, 0.52]} />
-              <meshStandardMaterial map={oigaSign} emissive="#e08a3c" emissiveMap={oigaSign} emissiveIntensity={0.32} roughness={0.35} />
+              <meshStandardMaterial map={oigaSign} emissive="#e08a3c" emissiveMap={oigaSign} emissiveIntensity={powerOut ? 0 : 0.32} roughness={0.35} />
             </mesh>
           </group>
 
@@ -1144,7 +1149,7 @@ function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string })
               <Box at={[0, 0, 0.014]} size={[0.42, 0.72, 0.026]} color={WALNUT} finish="wood" round={0.012} />
               <mesh position={[0, 0.36, 0.029]} userData={LIVE}>
                 <planeGeometry args={[0.36, 0.65]} />
-                <meshStandardMaterial map={reelPoster} emissive="#e08a3c" emissiveMap={reelPoster} emissiveIntensity={0.18} roughness={0.4} />
+                <meshStandardMaterial map={reelPoster} emissive="#e08a3c" emissiveMap={reelPoster} emissiveIntensity={powerOut ? 0 : 0.18} roughness={0.4} />
               </mesh>
             </group>
           ))}
@@ -1176,7 +1181,7 @@ function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string })
             <Box at={[0, 0, 0.016]} size={[1.6, 0.58, 0.032]} color="#1b2430" finish="metal" round={0.01} />
             <mesh position={[0, 0.29, 0.034]} userData={LIVE}>
               <planeGeometry args={[1.52, 0.52]} />
-              <meshStandardMaterial map={zorakSign} emissive="#4ca3b5" emissiveMap={zorakSign} emissiveIntensity={0.36} roughness={0.32} />
+              <meshStandardMaterial map={zorakSign} emissive="#4ca3b5" emissiveMap={zorakSign} emissiveIntensity={powerOut ? 0 : 0.36} roughness={0.32} />
             </mesh>
           </group>
 
@@ -1203,7 +1208,7 @@ function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string })
               <Box at={[0, 0, 0.014]} size={[0.8, 0.49, 0.026]} color="#1b222c" finish="metal" round={0.012} />
               <mesh position={[0, 0.245, 0.029]} userData={LIVE}>
                 <planeGeometry args={[0.74, 0.43]} />
-                <meshStandardMaterial map={ytThumbPoster} emissive="#4ca3b5" emissiveMap={ytThumbPoster} emissiveIntensity={0.2} roughness={0.35} />
+                <meshStandardMaterial map={ytThumbPoster} emissive="#4ca3b5" emissiveMap={ytThumbPoster} emissiveIntensity={powerOut ? 0 : 0.2} roughness={0.35} />
               </mesh>
             </group>
           ))}
@@ -1214,7 +1219,7 @@ function ChannelFloorDecor({ floorId, font }: { floorId: string; font: string })
 }
 
 /** Rincón gamer retro: televisor CRT clásico encendido + consola vintage con controles y cartuchos. */
-function RetroCorner({ world, font }: { world: World; font: string }) {
+function RetroCorner({ world, font, powerOut = false }: { world: World; font: string; powerOut?: boolean }) {
   const pad1 = useRef<Group>(null!);
   const pad2 = useRef<Group>(null!);
   const wasPlaying = useRef(false);
@@ -1269,6 +1274,7 @@ function RetroCorner({ world, font }: { world: World; font: string }) {
   useEffect(() => () => crtScreen.dispose(), [crtScreen]);
 
   useFrame(({ clock }) => {
+    if (powerOut) return;
     let players = 0;
     for (const a of world.actors.values()) if (beanbagPropOf(a) === "snes") players++;
     pad1.current.visible = players < 1;
@@ -1447,7 +1453,7 @@ function RetroCorner({ world, font }: { world: World; font: string }) {
         {/* Marco oscuro de pantalla */}
         <Box at={[-0.03, 0.07, 0.195]} size={[0.48, 0.38, 0.02]} color="#14161a" finish="matte" round={0.012} />
         {/* Pantalla CRT iluminada con scanlines */}
-        <mesh position={[-0.03, 0.26, 0.207]} userData={LIVE}>
+        <mesh visible={!powerOut} position={[-0.03, 0.26, 0.207]} userData={LIVE}>
           <planeGeometry args={[0.44, 0.33]} />
           <meshStandardMaterial map={crtScreen} emissive="#ffffff" emissiveMap={crtScreen} emissiveIntensity={0.78} roughness={0.18} />
         </mesh>
@@ -1492,7 +1498,7 @@ function RetroCorner({ world, font }: { world: World; font: string }) {
   );
 }
 
-const Fixed = memo(function Fixed({ world, font }: { world: World; font: string }) {
+const Fixed = memo(function Fixed({ world, font, powerOut = false }: { world: World; font: string; powerOut?: boolean }) {
   return (
     <>
       <Floor />
@@ -1502,9 +1508,9 @@ const Fixed = memo(function Fixed({ world, font }: { world: World; font: string 
       <Rug x={5.7} z={-1.55} w={2.6} d={3.0} role="designer" />
       <Rug x={2.45} z={2.15} w={3.0} d={2.3} role="tester" />
       <Lounge world={world} />
-      <BoardGame world={world} />
+      <BoardGame world={world} powerOut={powerOut} />
       <OriStation />
-      <TableTennis world={world} />
+      <TableTennis world={world} powerOut={powerOut} />
       <Fig at={[F.plantBack.x, 0, F.plantBack.z]} tall={1.95} />
       <Olive at={[F.plantRight.x, 0, F.plantRight.z]} />
       <Fig at={[F.plantFront.x, 0, F.plantFront.z]} tall={1.35} seed={7} />
@@ -1530,13 +1536,14 @@ export interface RoomProps {
   timeZone: string;
   night: number;
   font: string;
+  powerOut?: boolean;
   onThing(thing: Thing): void;
   onComputer(name: string): void;
   onHover(thing: Thing | null): void;
   onDesk(desk: string | null): void;
 }
 
-export const Room = memo(function Room({ world, busy, computers, boardLook, boardSelectedId, news, floorId, floorTitle, timeZone, night, font, onThing, onComputer, onHover, onDesk }: RoomProps) {
+export const Room = memo(function Room({ world, busy, computers, boardLook, boardSelectedId, news, floorId, floorTitle, timeZone, night, font, powerOut = false, onThing, onComputer, onHover, onDesk }: RoomProps) {
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const currentHover = useRef<Thing | null>(null);
   const thingHits = useRef(new Map<Thing, Set<Object3D>>());
@@ -1643,8 +1650,8 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
   }, []);
   return (
     <group ref={all}>
-      <Fixed world={world} font={font} />
-      <ChannelFloorDecor floorId={floorId} font={font} />
+      <Fixed world={world} font={font} powerOut={powerOut} />
+      <ChannelFloorDecor floorId={floorId} font={font} powerOut={powerOut} />
       {DESKS.map((d) => {
         const mine = computers.get(d.id);
         return (
@@ -1654,27 +1661,28 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
               mine
                 ? {
                     picture: mine.picture,
+                    powerOut,
                     click: () => onComputer(mine.name),
                     point: (at, obj) => setStableDesk(d.id, at, obj),
                   }
-                : { picture: null }
+                : { picture: null, powerOut }
             }
           >
-            <Workplace desk={d} world={world} on={busy.has(d.id)} />
+            <Workplace desk={d} world={world} on={busy.has(d.id)} powerOut={powerOut} />
           </OnDesk>
         );
       })}
-      {thing("door", <Door world={world} />)}
-      {thing("board", <Board look={boardLook} selectedId={boardSelectedId} news={news} floor={floorTitle} timeZone={timeZone} font={font} night={night} still={world.still} />)}
+      {thing("door", <Door world={world} powerOut={powerOut} />)}
+      {thing("board", <Board look={boardLook} selectedId={boardSelectedId} news={news} floor={floorTitle} timeZone={timeZone} font={font} night={night} still={world.still} powerOut={powerOut} />)}
       {thing("shelf", <Shelf />)}
       {thing("ideas", <PinBoard />)}
       {thing("safe", <Safe />)}
       {thing("phone", <Phone />)}
-      {thing("retro", <RetroCorner world={world} font={font} />)}
+      {thing("retro", <RetroCorner world={world} font={font} powerOut={powerOut} />)}
       {thing("teepee", <OriTeepee />)}
       {thing("scratcher", <OriScratcher />)}
       {thing("perch", <OriWallPerch />)}
-      <StudioFloorLamps />
+      <StudioFloorLamps powerOut={powerOut} />
     </group>
   );
 });

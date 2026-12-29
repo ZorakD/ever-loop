@@ -88,13 +88,14 @@ export const film: Style = {
     if (look.glasses) glasses(head, [0.066, 0.228, 0.172], 0.054, 0.0056, 0.176);
     if (who.role === "developer") headphones(head, [0.188, 0.21, -0.008], 0.458, 1.2, INK);
 
-    return finish(f, [0, -0.24, 0.05], (t, { talks, works }) => {
-      const closed = blink(t);
+    return finish(f, [0, -0.24, 0.05], (t, { talks, works, asleep = 0 }) => {
+      const closed = Math.max(blink(t), asleep);
+      const speaking = talks && asleep < 0.45;
       // They look down a little at their screens.
       for (const lid of lids) lid.rotation.x = (works ? -0.74 : -0.86) + closed * 2.35;
-      brows.forEach((b, i) => (b.position.y = (talks ? Math.max(0, Math.sin(t * 1.3 + i * 0.2)) * 0.012 : 0) - closed * 0.004));
-      smile.visible = !talks;
-      mouth.visible = tongue.visible = talks;
+      brows.forEach((b, i) => (b.position.y = (speaking ? Math.max(0, Math.sin(t * 1.3 + i * 0.2)) * 0.012 : 0) - closed * 0.004));
+      smile.visible = !speaking;
+      mouth.visible = tongue.visible = speaking;
       mouth.scale.y = 0.3 + Math.abs(Math.sin(t * 9)) * 0.75;
     });
   },

@@ -9,6 +9,8 @@ export type Who = Pick<Kind, "role" | "color">;
 export interface Mood {
   talks: boolean;
   works: boolean;
+  /** 0 = awake, 1 = eyes closed during studio power outage / pause. */
+  asleep?: number;
 }
 
 /** A person: the joints they move at, equal in every style. 0 hangs down, negative angles point forward. */

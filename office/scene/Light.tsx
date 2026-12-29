@@ -9,8 +9,14 @@ import type { Stage } from "../world/stage.ts";
 import { groundOf, heightOf, lampsOf } from "./Building.tsx";
 import { mood, setMood } from "./building/materials.ts";
 import { LAND } from "./building/shapes.tsx";
-import { drawn } from "./kit.tsx";
+import { drawn, setPaintPower } from "./kit.tsx";
 import { Picture } from "./picture.ts";
+
+const OUTAGE_KEY = new Color("#44546e");
+const OUTAGE_SKY = new Color("#222b3a");
+const OUTAGE_GROUND = new Color("#11151d");
+const OUTAGE_NEAR = new Color("#0f141d");
+const OUTAGE_FAR = new Color("#080a0f");
 
 /**
  * Compact 4-light pooled pointLight rig (instead of 11 permanent pointLights):
@@ -45,9 +51,10 @@ export interface LightingProps {
   design: DesignId;
   showExterior: boolean;
   still: boolean;
+  powerOut?: boolean;
 }
 
-export function Lighting({ inside, outside, stage, design, showExterior, still }: LightingProps) {
+export function Lighting({ inside, outside, stage, design, showExterior, still, powerOut = false }: LightingProps) {
   const { world } = stage;
   const { gl, scene } = useThree();
   const camera = useThree((s) => s.camera) as PerspectiveCamera;
@@ -55,6 +62,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
   const fill = useRef<HemisphereLight>(null!);
   const pool = useRef<Array<PointLight | null>>([]);
   const stands = useRef<object[]>([]);
+  const outage = useRef(0);
   const goal = useMemo(() => [inside, outside] as const, [inside, outside]);
   const change = useRef({ from: goal, to: goal, done: 1, now: goal });
   const ground = useRef<Mesh>(null!);
@@ -83,6 +91,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     maker.dispose();
     return () => {
       scene.environment = null;
+      setPaintPower(1);
       room.dispose();
       picture.dispose();
     };
@@ -100,11 +109,19 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
     const to = stage.outside ? 1 : 0;
     const k = (whole.current = whole.current < 0 || Math.abs(to - whole.current) < 0.002 ? to : whole.current + (to - whole.current) * Math.min(1, delta * 5));
     const l = k === 0 ? c.now[0] : k === 1 ? c.now[1] : mix(c.now[0], c.now[1], k);
+    const outTarget = powerOut ? 1 : 0;
+    outage.current =
+      still || Math.abs(outTarget - outage.current) < 0.002
+        ? outTarget
+        : outage.current + (outTarget - outage.current) * Math.min(1, delta * 5.2);
+    const out = outage.current;
+    const power = 1 - out;
+    setPaintPower(power);
     const dark = Math.min(1, l.night * 1.25);
-    // Advance outdoor pedestrians at true real-time wall-clock speed whenever exterior is visible.
+    // Advance outdoor pedestrians at true real-time wall-clock speed whenever exterior is visible (frozen during power outage).
     if (showExterior) {
-      setMood(dark, l.sky);
-      if (!still) mood.time.value += delta;
+      setMood(Math.max(dark, out * 0.78), l.sky);
+      if (!still && !powerOut) mood.time.value += delta;
     }
     const [a, h] = [(l.around * Math.PI) / 180, (l.height * Math.PI) / 180];
     key.current.position.set(Math.cos(a) * Math.cos(h), Math.sin(h), -Math.sin(a) * Math.cos(h)).multiplyScalar(26 + 14 * k);
@@ -122,14 +139,14 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
       Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 54 + (28 + high) * k });
       eye.updateProjectionMatrix();
     }
-    key.current.color.set(l.key);
-    key.current.intensity = l.keyStrength;
-    fill.current.color.set(l.sky);
-    fill.current.groundColor.set(l.ground);
-    fill.current.intensity = l.fill;
-    scene.environmentIntensity = l.shine;
-    backdrop.uniforms.near!.value.set(l.near);
-    backdrop.uniforms.far!.value.set(l.far);
+    key.current.color.set(l.key).lerp(OUTAGE_KEY, out * 0.78);
+    key.current.intensity = l.keyStrength * (1 - out * 0.84);
+    fill.current.color.set(l.sky).lerp(OUTAGE_SKY, out * 0.78);
+    fill.current.groundColor.set(l.ground).lerp(OUTAGE_GROUND, out * 0.82);
+    fill.current.intensity = l.fill * (1 - out * 0.74);
+    scene.environmentIntensity = l.shine * (1 - out * 0.82);
+    backdrop.uniforms.near!.value.set(l.near).lerp(OUTAGE_NEAR, out * 0.84);
+    backdrop.uniforms.far!.value.set(l.far).lerp(OUTAGE_FAR, out * 0.86);
     backdrop.uniforms.view!.value = camera.aspect;
 
     let spots: Spot[];
@@ -153,7 +170,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
       }));
       spots = [...busySpots, ...ambientSpots].slice(0, POOL_LIGHTS);
     } else {
-      spots = lampsOf(stage, design)
+      spots = lampsOf(stage, design, powerOut)
         .slice(0, POOL_LIGHTS)
         .map((o) => ({
           of: o,
@@ -168,7 +185,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
       if (!lamp) return;
       const spot = spots[i];
       const there = spot !== undefined && stands.current[i] === spot.of;
-      lamp.intensity += ((there ? spot.strength : 0) - lamp.intensity) * Math.min(1, delta * 7);
+      lamp.intensity += ((there ? spot.strength * power : 0) - lamp.intensity) * Math.min(1, delta * 7);
       if (!spot || (!there && lamp.intensity >= 0.08)) return;
       stands.current[i] = spot.of;
       lamp.position.copy(spot.at);
@@ -178,7 +195,7 @@ export function Lighting({ inside, outside, stage, design, showExterior, still }
 
     // Update the single directional shadow map every frame so character/Ori shadows match 60+ FPS motion and building transitions never pop.
     gl.shadowMap.needsUpdate = true;
-    picture.take(gl, scene, camera, (0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k);
+    picture.take(gl, scene, camera, ((0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k) * power);
   }, 1);
 
   return (

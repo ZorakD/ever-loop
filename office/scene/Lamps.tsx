@@ -1,3 +1,4 @@
+import { useFrame } from "@react-three/fiber";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { BackSide, CylinderGeometry, Euler, Group, MeshBasicMaterial, Quaternion, SphereGeometry, Vector3 } from "three";
 import { fuse, LIVE } from "./fuse.ts";
@@ -230,12 +231,30 @@ function CinemaTripodLamp({ at, turn = 0 }: { at: Vec; turn?: number }) {
 const POS_LEFT_LOUNGE: Vec = [-7.95, 0, 3.42];
 const POS_RIGHT_SET: Vec = [7.85, 0, -2.4];
 
-export function StudioFloorLamps() {
+export function StudioFloorLamps({ powerOut = false }: { powerOut?: boolean }) {
   const root = useRef<Group>(null!);
+  const powerRef = useRef(1);
   useLayoutEffect(() => {
     if (!root.current) return;
-    return fuse(root.current);
+    const undo = fuse(root.current);
+    return () => {
+      softFloorHalo().opacity = 0.25;
+      innerReflectorMat("#fff1d6", 0.92).emissiveIntensity = 0.92;
+      innerReflectorMat("#f59e38", 1.15).emissiveIntensity = 1.15;
+      undo();
+    };
   }, []);
+
+  useFrame((_, rawDelta) => {
+    const target = powerOut ? 0 : 1;
+    if (powerRef.current === target) return;
+    const delta = Math.min(rawDelta, 0.05);
+    const next = Math.abs(target - powerRef.current) < 0.002 ? target : powerRef.current + (target - powerRef.current) * Math.min(1, delta * 6.5);
+    powerRef.current = next;
+    softFloorHalo().opacity = 0.25 * next;
+    innerReflectorMat("#fff1d6", 0.92).emissiveIntensity = 0.92 * next;
+    innerReflectorMat("#f59e38", 1.15).emissiveIntensity = 1.15 * next;
+  });
 
   return (
     <group ref={root} userData={LIVE}>

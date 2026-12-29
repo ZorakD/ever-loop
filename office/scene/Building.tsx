@@ -29,8 +29,8 @@ const WINDOWS: readonly Lamp[] = [
   { at: [X + 3.2, 2.8, -0.5], strength: 11, reach: 10 },
 ];
 
-export const lampsOf = (stage: Stage, design: DesignId): readonly Lamp[] =>
-  stage.storeys[0]?.atWork.length ? [...LOOKS[design].lamps, ...WINDOWS] : LOOKS[design].lamps;
+export const lampsOf = (stage: Stage, design: DesignId, powerOut = false): readonly Lamp[] =>
+  !powerOut && stage.storeys[0]?.atWork.length ? [...LOOKS[design].lamps, ...WINDOWS] : LOOKS[design].lamps;
 
 export interface BuildingProps {
   stage: Stage;
@@ -38,12 +38,13 @@ export interface BuildingProps {
   style: StyleId;
   dark: boolean;
   hovered: string | null;
+  powerOut?: boolean;
 }
 
 const LEAVE = 0.4;
 const OVER_TREES = 2;
 
-export function Building({ stage, design, style, hovered }: BuildingProps) {
+export function Building({ stage, design, style, hovered, powerOut = false }: BuildingProps) {
   const { storeys, level } = stage;
   const { Storey, Slab, Door, Roof, Plot, Trees } = LOOKS[design];
   const house = useRef<Group>(null!);
@@ -104,7 +105,7 @@ export function Building({ stage, design, style, hovered }: BuildingProps) {
             position-y={i * LEVEL}
           >
             <group ref={(g) => void (g ? drawers.current.set(f.id, g) : drawers.current.delete(f.id))}>
-              <Storey i={i} lit={f.atWork.length > 0} />
+              <Storey i={i} lit={!powerOut && f.atWork.length > 0} />
               {i === 0 && <Door />}
             </group>
           </group>

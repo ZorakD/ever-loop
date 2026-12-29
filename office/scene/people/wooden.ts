@@ -152,11 +152,12 @@ export const wooden: Style = {
     if (look.glasses) glasses(head, [0.056, 0.184, 0.158], 0.04, 0.0048, 0.15, "#c99a45");
     if (who.role === "developer") headphones(head, [0.166, 0.165, 0], 0.358, 1.02);
 
-    return finish(f, [0, -0.22, 0.045], (t, { talks }) => {
-      const closed = blink(t);
-      for (const e of eyes) e.scale.y = 1.2 * (1 - closed * 0.85);
-      smile.visible = !talks;
-      mouth.visible = talks;
+    return finish(f, [0, -0.22, 0.045], (t, { talks, asleep = 0 }) => {
+      const closed = Math.max(blink(t), asleep);
+      const speaking = talks && asleep < 0.45;
+      for (const e of eyes) e.scale.y = 1.2 * (1 - closed * 0.88);
+      smile.visible = !speaking;
+      mouth.visible = speaking;
       mouth.scale.y = 0.35 + Math.abs(Math.sin(t * 9)) * 0.75;
     });
   },

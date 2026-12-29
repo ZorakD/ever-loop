@@ -355,11 +355,13 @@ const tailGeo = () =>
 export function OriCat({
   ori,
   still,
+  powerOut = false,
   onClick,
   onHover,
 }: {
   ori: Ori;
   still: boolean;
+  powerOut?: boolean;
   onClick(): void;
   onHover(over: boolean): void;
 }) {
@@ -375,14 +377,21 @@ export function OriCat({
   const rollMix = useRef(0);
   const rollAngle = useRef(0);
   const pitchMix = useRef(0);
+  const animClock = useRef(0);
+  const sleepMix = useRef(0);
 
   useLayoutEffect(() => {
     tail.current.rotation.order = "YXZ";
     return fuse(root.current);
   }, []);
 
-  useFrame(({ clock }, delta) => {
-    const t = still ? 0 : clock.elapsedTime;
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05);
+    sleepMix.current += ((powerOut ? 1 : 0) - sleepMix.current) * (still ? 1 : Math.min(1, dt * 6.5));
+    if (Math.abs(sleepMix.current - (powerOut ? 1 : 0)) < 0.002) sleepMix.current = powerOut ? 1 : 0;
+    const awake = 1 - sleepMix.current;
+    if (!still) animClock.current += dt * awake;
+    const t = still ? 0 : animClock.current;
     root.current.position.set(ori.x, ori.y, ori.z);
     root.current.rotation.y = ori.face;
 
@@ -475,12 +484,13 @@ export function OriCat({
       nod = -0.14;
       tilt = Math.sin(t * 8) * 0.18;
     }
-    head.current.rotation.set(nod, yaw, tilt);
+    head.current.rotation.set(nod + sleepMix.current * 0.12, yaw * awake, tilt * awake);
 
     const sleepy = !ori.walking && (ori.activity === "teepee" || ori.activity === "perch" || rolling) && !ori.petted;
     const blinkCycle = t % 4.2;
     const blink = !still && blinkCycle < 0.16 ? Math.sin((blinkCycle / 0.16) * Math.PI) : 0;
-    const eyeOpen = sleepy ? 0.5 * (1 - blink) : Math.max(0.1, 1 - blink);
+    const normalOpen = sleepy ? 0.5 * (1 - blink) : Math.max(0.1, 1 - blink);
+    const eyeOpen = normalOpen * awake + 0.06 * sleepMix.current;
     for (const eye of eyes.current) {
       if (eye) eye.scale.y = eyeOpen;
     }
@@ -496,8 +506,8 @@ export function OriCat({
     const freeYaw = !still ? Math.sin(t * wagSpeed) * (rolling ? 0.36 : 0.28) : 0;
     const targetTailPitch = freePitch * (1 - curl) + -1.14 * curl;
     const targetTailYaw = freeYaw * (1 - curl) + curlYaw * curl;
-    tail.current.rotation.x += (targetTailPitch - tail.current.rotation.x) * ease;
-    tail.current.rotation.y += (targetTailYaw - tail.current.rotation.y) * ease;
+    tail.current.rotation.x += (targetTailPitch - tail.current.rotation.x) * ease * awake;
+    tail.current.rotation.y += (targetTailYaw - tail.current.rotation.y) * ease * awake;
     tail.current.scale.setScalar(1 - 0.2 * curl);
   });
 

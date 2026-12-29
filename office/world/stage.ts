@@ -319,13 +319,14 @@ export class Stage {
     this.version++;
   }
 
-  tick(seconds: number): void {
+  tick(seconds: number, frozen = false): void {
     const targetLid = this.outside ? 0 : 1;
     if (this.lid !== targetLid) {
       const step = this.world.still ? 1 : Math.min(seconds, 0.05) / LID_SECONDS;
       this.lid = targetLid ? Math.min(1, this.lid + step) : Math.max(0, this.lid - step);
       if (this.lid === 0 || this.lid === 1) this.version++;
     }
+    if (this.shut || frozen) return;
     if (this.#localBubbles.size > 0) {
       const dt = Math.min(seconds, 0.1);
       for (const [actorName, entry] of this.#localBubbles) {
