@@ -1099,16 +1099,7 @@ export function PipelineCalendar() {
                 </div>
                 <div className="studio-bar-actions">
                   {data.gcalConnected ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        title="Traer cambios desde Google Calendar y subir tus fechas actuales"
-                        onClick={() => void act({ action: "gcal-sync", topic }, "stay").then(board.again)}
-                      >
-                        <RefreshCw size={14} aria-hidden />
-                        Sync GCal
-                      </button>
+                    <div className="gcal-pill-group" role="group" aria-label="Google Calendar conectado">
                       <button
                         type="button"
                         className="gcal-connected-btn"
@@ -1118,7 +1109,17 @@ export function PipelineCalendar() {
                         <CalendarDays size={14} aria-hidden />
                         Google Calendar ✓
                       </button>
-                    </>
+                      <button
+                        type="button"
+                        className="gcal-sync-icon-btn"
+                        disabled={busy}
+                        title="Sincronizar cambios con Google Calendar ahora"
+                        aria-label="Sincronizar Google Calendar ahora"
+                        onClick={() => void act({ action: "gcal-sync", topic }, "stay").then(board.again)}
+                      >
+                        <RefreshCw size={13} aria-hidden />
+                      </button>
+                    </div>
                   ) : (
                     <button
                       type="button"

@@ -1482,3 +1482,45 @@ test("evidence-based momentum cues fire on major stage leaps and throttle minor 
   assert.ok(minorNext);
   assert.doesNotMatch(minorNext.text, /\b(poquito|cosita|empujoncito|ahorita|pequeñito)\b/i);
 });
+
+test("deliverable matcher connects memory premises and research to matching piece and advances stage monotonically", async () => {
+  const { matchDeliverablesToItems } = await import("../server/content.ts");
+  const items = [
+    {
+      id: "pixel-cordillera",
+      title: "Me robaron el Google Pixel 11 Pro en el Festival Cordillera",
+      note: "Historia real del robo en Cordillera.",
+      group: "Prioridad alta",
+      status: "pipeline" as const,
+      stage: "idea" as const,
+      dates: {},
+      updatedAt: "2026-12-29",
+    },
+    {
+      id: "viajar-sim-fisica",
+      title: "Viajar con SIM física tras el robo del celular",
+      note: "Perder la eSIM antes de viajar.",
+      group: "Viajes y crónicas",
+      status: "pipeline" as const,
+      stage: "idea" as const,
+      dates: {},
+      updatedAt: "2026-12-29",
+    },
+  ];
+  const files = [
+    { path: "/premises/robo-pixel-cordillera.md", topic: "oiga-esto" },
+    { path: "/research/robo-pixel-cordillera.md", topic: "oiga-esto" },
+    { path: "/research/index.md", topic: "oiga-esto" },
+  ];
+
+  const { items: synced, changed } = matchDeliverablesToItems(items, files);
+  assert.equal(changed, true);
+  assert.equal(synced[0]!.stage, "premise");
+  assert.deepEqual(
+    synced[0]!.deliverables?.map((d) => d.kind),
+    ["premise", "research"],
+  );
+  // Does not false-match unrelated piece that only shares 1 token ("robo")
+  assert.equal(synced[1]!.stage, "idea");
+  assert.equal(synced[1]!.deliverables, undefined);
+});

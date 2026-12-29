@@ -1151,16 +1151,29 @@ function PageView({ query }: { query: Record<string, string> }) {
 
 const DELIVERABLE_RE = /^\/(premises|scripts|kits|research|literature|notes|journal)\//;
 
-function describeNoteFile(path: string, fallbackAbout: string): { label: string; hint?: string; about?: string; deliverable: boolean } {
+type NoteShelfId = "premises" | "scripts" | "kits" | "research" | "channel";
+
+const NOTE_SHELVES: ReadonlyArray<{ id: NoteShelfId; title: string }> = [
+  { id: "premises", title: "Premisas y 3 caminos" },
+  { id: "scripts", title: "Guiones y escaletas" },
+  { id: "kits", title: "Kits de publicación y portadas" },
+  { id: "research", title: "Investigación verificada" },
+  { id: "channel", title: "Briefs de jornada y brújula del canal" },
+];
+
+function describeNoteFile(path: string, fallbackAbout: string): { label: string; hint?: string; about?: string; deliverable: boolean; shelf?: NoteShelfId } {
   const cleanName = (path.split("/").pop() ?? path).replace(/\.(md|json)$/i, "").replaceAll("-", " ");
-  if (path.startsWith("/premises/")) return { label: capitalized(cleanName), hint: "Premisa", about: fallbackAbout || "Premisa y 3 caminos narrativos", deliverable: true };
-  if (path.startsWith("/scripts/")) return { label: capitalized(cleanName), hint: "Guion", about: fallbackAbout || "Guion y escaleta de grabación", deliverable: true };
-  if (path.startsWith("/kits/")) return { label: capitalized(cleanName), hint: "Kit + Portada", about: fallbackAbout || "Kit de publicación y thumbnail", deliverable: true };
-  if (/^\/(research|literature|notes)\//.test(path)) return { label: capitalized(cleanName), hint: "Investigación", about: fallbackAbout || "Fuentes y datos verificados", deliverable: true };
-  if (path.startsWith("/journal/")) return { label: `Brief · ${cleanName}`, hint: "Brief", about: fallbackAbout || "Resumen de jornada", deliverable: true };
-  if (path === "/ideas/sinergias.md") return { label: "Sinergias entre ideas", hint: "Ideas", about: fallbackAbout || "Conexiones sugeridas por el Showrunner", deliverable: true };
-  if (path === "/biblia.md") return { label: "Biblia conceptual del estudio", hint: "Biblia", about: fallbackAbout || "Voz, pilares y reglas narrativas", deliverable: true };
-  if (path === "/direction.md") return { label: "Instrucción fija al Showrunner", hint: "Dirección", about: fallbackAbout || "Prioridad editorial activa", deliverable: true };
+  if (path.startsWith("/premises/")) return { label: capitalized(cleanName), hint: "3 Caminos", about: fallbackAbout || "Premisa y 3 caminos narrativos", deliverable: true, shelf: "premises" };
+  if (path.startsWith("/scripts/")) return { label: capitalized(cleanName), hint: "Guion", about: fallbackAbout || "Guion y escaleta de grabación", deliverable: true, shelf: "scripts" };
+  if (path.startsWith("/kits/")) return { label: capitalized(cleanName), hint: "Kit + Portada", about: fallbackAbout || "Kit de publicación y thumbnail", deliverable: true, shelf: "kits" };
+  if (/^\/(research|literature|notes)\//.test(path)) {
+    if (path.endsWith("/index.md")) return { label: path.slice(1), about: fallbackAbout || undefined, deliverable: false };
+    return { label: capitalized(cleanName), hint: "Fuentes", about: fallbackAbout || "Fuentes y datos verificados", deliverable: true, shelf: "research" };
+  }
+  if (path.startsWith("/journal/")) return { label: `Brief · ${cleanName}`, hint: "Brief", about: fallbackAbout || "Resumen de jornada", deliverable: true, shelf: "channel" };
+  if (path === "/ideas/sinergias.md") return { label: "Sinergias entre ideas", hint: "Ideas", about: fallbackAbout || "Conexiones sugeridas por el Showrunner", deliverable: true, shelf: "channel" };
+  if (path === "/biblia.md") return { label: "Biblia conceptual del estudio", hint: "Biblia", about: fallbackAbout || "Voz, pilares y reglas narrativas", deliverable: true, shelf: "channel" };
+  if (path === "/direction.md") return { label: "Instrucción fija al Showrunner", hint: "Dirección", about: fallbackAbout || "Prioridad editorial activa", deliverable: true, shelf: "channel" };
   return { label: path.slice(1), about: fallbackAbout || undefined, deliverable: DELIVERABLE_RE.test(path) };
 }
 
@@ -1177,15 +1190,27 @@ function Notes({ topic }: { topic: string }) {
         return (
           <div className="notes-library">
             {deliverables.length > 0 ? (
-              <Menu
-                entries={deliverables.map((f) => ({
-                  label: f.meta.label,
-                  hint: f.meta.hint,
-                  about: f.meta.about,
-                  icon: FileText,
-                  onChoose: () => go({ at: "page", title: f.meta.label, query: { name: "note", topic, path: f.path } }),
-                }))}
-              />
+              NOTE_SHELVES.map((shelf) => {
+                const group = deliverables.filter((f) => (f.meta.shelf ?? "channel") === shelf.id);
+                if (!group.length) return null;
+                return (
+                  <section key={shelf.id} className="notes-shelf">
+                    <h4 className="notes-shelf-title">
+                      <span>{shelf.title}</span>
+                      <em>{group.length}</em>
+                    </h4>
+                    <Menu
+                      entries={group.map((f) => ({
+                        label: f.meta.label,
+                        hint: f.meta.hint,
+                        about: f.meta.about,
+                        icon: FileText,
+                        onChoose: () => go({ at: "page", title: f.meta.label, query: { name: "note", topic, path: f.path } }),
+                      }))}
+                    />
+                  </section>
+                );
+              })
             ) : (
               <p className="note">Todavía no hay premisas, guiones ni kits entregados en {nameOf(topic)}. Aparecerán aquí apenas corras una jornada.</p>
             )}

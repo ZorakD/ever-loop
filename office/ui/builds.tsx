@@ -1,8 +1,8 @@
 import { Brain, FileText, FolderOpen, FolderPlus, HelpCircle, MonitorPlay, NotebookText, Plus, ScrollText, Sparkles } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { PLACES } from "../../src/cli/live/menu.ts";
-import type { Ready, StudioItem } from "../server/types.ts";
-import { readList, send } from "./api.ts";
+import type { IdeaDeliverable, Ready, StudioItem } from "../server/types.ts";
+import { readList, readPage, send } from "./api.ts";
 import { Loaded, Menu, nameOf, Prose, Sections, usd, useLoaded } from "./bits.tsx";
 import { useOffice, type SessionPreset } from "./context.ts";
 import { t } from "./es.ts";
@@ -31,9 +31,9 @@ export function NewBuild() {
   const [repository, setRepository] = useState("");
   const [way, setWay] = useState<"whole" | "plan">("whole");
   const missing =
-    goal.trim().length < 20 ? "Describe the job first"
-    : !/^[a-z][a-z0-9-]+$/.test(name) ? "Give it a short name first"
-    : place === "own" && !repository.trim() ? "Enter the address of the repository first"
+    goal.trim().length < 20 ? "Describe primero el objetivo en una o dos frases"
+    : !/^[a-z][a-z0-9-]+$/.test(name) ? "Escribe primero un nombre corto"
+    : place === "own" && !repository.trim() ? "Escribe primero la dirección del repositorio"
     : null;
   return (
     <form
@@ -155,12 +155,48 @@ function cleanStoredNote(raw: string | undefined): string {
   return /^capturada desde el celular$/i.test(trimmed) ? "" : trimmed;
 }
 
+function InlineDeliverableReader({
+  deliverable,
+  defaultOpen,
+}: {
+  deliverable: IdeaDeliverable;
+  defaultOpen: boolean;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const page = useLoaded(
+    () => (open ? readPage({ name: "note", topic: deliverable.topic, path: deliverable.path }) : Promise.resolve(null)),
+    `${open ? "open" : "closed"}:${deliverable.topic}:${deliverable.path}`,
+  );
+  return (
+    <details
+      className="inline-deliverable-preview"
+      open={open}
+      onToggle={(e) => setOpen((e.currentTarget as HTMLDetailsElement).open)}
+    >
+      <summary>
+        <FileText size={14} aria-hidden />
+        <span>
+          {open ? `Ocultar ${deliverable.label} entregados por el equipo` : `Leer ${deliverable.label} entregados por el equipo`}
+        </span>
+      </summary>
+      {open && (
+        <div className="inline-deliverable-body">
+          <Loaded from={page}>
+            {(p) => (p ? p.kind === "markdown" ? <Prose>{p.text}</Prose> : <pre tabIndex={0}>{p.text}</pre> : null)}
+          </Loaded>
+        </div>
+      )}
+    </details>
+  );
+}
+
 function buildIdeaKickoffPrompt(
   item: StudioItem,
   topic: string,
   canonicalContext: string,
   mode: "paths" | "questions",
   forceKit = false,
+  freshInstruction = "",
 ): string {
   const sttAndBibleRule = `NOTA SOBRE DICTADO POR VOZ (STT) Y BIBLIA PERSONAL (/creator/perfil.md): Las notas del creador suelen venir de transcripción automática de voz (español colombiano + spanglish); interpreta por fonética y contexto cualquier palabra mal transcrita sin tomar errores obvios de micrófono literalmente. Consulta siempre /creator/perfil.md para sugerir conexiones orgánicas con vivencias, deportes/hobbies o contextos reales del creador cuando ayuden a aterrizar la historia (sin inventar hechos no confirmados), y si en el contexto de abajo menciona algún dato personal, actividad o expresión nueva sobre su vida, agrégalo al final de /creator/perfil.md.`;
 
@@ -190,8 +226,12 @@ function buildIdeaKickoffPrompt(
   switch (item.stage) {
     case "idea":
       return `Trabaja únicamente la Fase 1 (Premisa + 3 caminos narrativos con investigación ligera) para (#${item.id}) "${item.title}".${contextBlock}\n\nDetente al entregar los 3 caminos para que yo elija.`;
-    case "premise":
-      return `Continúa con la Fase 2 (Guion + 3 ganchos + semillas de Thumbnail/Portada) para (#${item.id}) "${item.title}".${contextBlock}\n\nRespeta estrictamente el tiempo del canal y detente para back-and-forth.`;
+    case "premise": {
+      const choiceLine = freshInstruction.trim()
+        ? `\n\nELECCIÓN DE CAMINO Y AJUSTES DEL CREADOR (PRIORIDAD MÁXIMA):\n${freshInstruction.trim()}`
+        : `\n\n(El creador pidió avanzar con el camino más sólido entre los 3 entregados en /premises/).`;
+      return `Continúa con la Fase 2 (Guion + 3 ganchos + semillas de Thumbnail/Portada) para (#${item.id}) "${item.title}".${choiceLine}${contextBlock}\n\nRespeta estrictamente el tiempo del canal y detente para back-and-forth.`;
+    }
     case "script":
     case "rundown":
       return `Construye la Fase 3 (Escaleta técnica A/V a 2 columnas y lista de B-roll innegociable) para el guion validado de (#${item.id}) "${item.title}".${contextBlock}`;
@@ -302,7 +342,7 @@ export function StartOn({
         }
       }
       const combinedContext = [existing, added].filter(Boolean).join("\n\n");
-      finalNote = buildIdeaKickoffPrompt(pickedIdea, topic, combinedContext, effectiveMode, forceKit);
+      finalNote = buildIdeaKickoffPrompt(pickedIdea, topic, combinedContext, effectiveMode, forceKit, added);
     } else if (preset && preset !== "publish-kit") {
       finalNote = buildPresetPrompt(preset, flaggedCount, presetTitle, note);
     } else if (note.trim()) {
@@ -342,9 +382,13 @@ export function StartOn({
               pickedIdea
                 ? effectiveMode === "questions"
                   ? "Pedir preguntas al Showrunner"
-                  : forceKit
+                  : forceKit || pickedIdea.stage === "edit"
                     ? "Generar Kit de publicación + Portada"
-                    : "Iniciar jornada"
+                    : pickedIdea.stage === "premise"
+                      ? "Escribir Guion con este camino"
+                      : pickedIdea.stage === "script" || pickedIdea.stage === "rundown"
+                        ? "Armar Escaleta A/V"
+                        : "Pedir los 3 caminos"
                 : preset === "psychologist-batch"
                   ? "Preparar preguntas para mis semillas"
                   : preset === "profile-bank"
@@ -380,9 +424,32 @@ export function StartOn({
             {pickedIdea ? (
               <div className="context-brief-wrap">
                 <div className="context-piece-banner">
-                  <small>{forceKit ? "Kit final + Portada" : "Pieza seleccionada"} · {nameOf(topic)}</small>
+                  <small>
+                    {forceKit || pickedIdea.stage === "edit"
+                      ? "Fase 4 · Kit final + Portada"
+                      : pickedIdea.stage === "premise"
+                        ? "Fase 2 · Elegir entre los 3 caminos y escribir Guion"
+                        : pickedIdea.stage === "script" || pickedIdea.stage === "rundown"
+                          ? "Fase 3 · Escaleta técnica A/V + B-roll"
+                          : "Fase 1 · Premisa + 3 caminos narrativos"}{" "}
+                    · {nameOf(topic)}
+                  </small>
                   <b>{pickedIdea.title}</b>
                 </div>
+
+                {pickedIdea.deliverables && pickedIdea.deliverables.length > 0 && (
+                  <div className="inline-deliverables-stack">
+                    {pickedIdea.deliverables
+                      .filter((d) => d.kind === "premise" || d.kind === "script" || d.kind === "kit")
+                      .map((d, idx) => (
+                        <InlineDeliverableReader
+                          key={`${d.topic}:${d.path}`}
+                          deliverable={d}
+                          defaultOpen={idx === 0 && pickedIdea.stage === "premise" && d.kind === "premise"}
+                        />
+                      ))}
+                  </div>
+                )}
 
                 {canPickMode && (
                   <Choices
@@ -408,13 +475,21 @@ export function StartOn({
                   <div className="context-head">
                     <div>
                       <b>
-                        {forceKit ? (
+                        {forceKit || pickedIdea.stage === "edit" ? (
                           <>
                             <Sparkles size={15} aria-hidden /> Duración final o detalles del corte (opcional)
                           </>
                         ) : effectiveMode === "questions" ? (
                           <>
                             <Brain size={15} aria-hidden /> ¿Qué tienes en mente hasta ahora? (opcional)
+                          </>
+                        ) : pickedIdea.stage === "premise" ? (
+                          <>
+                            <Sparkles size={15} aria-hidden /> ¿Cuál de los 3 caminos eliges (1, 2, 3 o mezcla)?
+                          </>
+                        ) : pickedIdea.stage === "script" || pickedIdea.stage === "rundown" ? (
+                          <>
+                            <Sparkles size={15} aria-hidden /> ¿Algún ajuste al guion o locación antes de la escaleta? (opcional)
                           </>
                         ) : (
                           <>
@@ -465,11 +540,13 @@ export function StartOn({
                   <textarea
                     rows={5}
                     placeholder={
-                      forceKit
+                      forceKit || pickedIdea.stage === "edit"
                         ? "Opcional: pega aquí cuánto duró el video editado o tus tiempos (.srt) para capítulos exactos..."
                         : effectiveMode === "questions"
                           ? "Opcional: di por voz qué te llamó la atención o por qué dudas de cómo enfocarla..."
-                          : "Habla tranquilo o escribe aquí hechos reales, anécdota o enfoque que quieras incluir..."
+                          : pickedIdea.stage === "premise"
+                            ? "Ej: Me voy por el Camino 2, pero usando el gancho del Camino 1 y cerrando con..."
+                            : "Habla tranquilo o escribe aquí hechos reales, anécdota o enfoque que quieras incluir..."
                     }
                     value={contextText}
                     onChange={(e) => setContextText(e.target.value)}

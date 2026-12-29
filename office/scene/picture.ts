@@ -23,7 +23,7 @@ varying vec2 at;
 uniform vec2 pixel;
 uniform float zoom;
 ${DEPTH}
-const int TAPS = 11;
+const int TAPS = 7;
 float shade(vec3 p, vec3 n, float reach, float spin) {
   float r2 = reach * reach;
   float onScreen = min(reach * zoom / -p.z, .12);
@@ -165,7 +165,7 @@ export class Picture {
       this.#lastWorld.copy(camera.matrixWorld);
       this.#lastProj.copy(camera.projectionMatrix);
     }
-    if (!this.#hasShade || camMoved || this.#frame++ % 4 === 0) {
+    if (!this.#hasShade || camMoved || this.#frame++ % 14 === 0) {
       const [shades, other] = this.#shades;
       this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
       this.#shade.uniforms.zoom!.value = camera.projectionMatrix.elements[5]! / 2;
@@ -212,7 +212,7 @@ export class Picture {
     this.#taken.setSize(w, h);
     this.#hasShade = false;
     const to = (targets: readonly WebGLRenderTarget[], by: number) => targets.forEach((t) => t.setSize(Math.max(1, Math.round(w / by)), Math.max(1, Math.round(h / by))));
-    to(this.#shades, dense);
+    to(this.#shades, dense * 1.75);
     to(this.#glow, dense * 3);
     to(this.#wide, dense * 9);
   }

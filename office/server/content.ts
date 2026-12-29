@@ -10,7 +10,7 @@ import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 import { floorShortLabel, visibleContentChannels } from "./floors.ts";
 import { scheduleGCalPush } from "./gcal.ts";
-import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestPriority, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
+import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, DeliverableKind, IdeaDeliverable, PillarId, PillarState, QuestLogEntry, QuestPriority, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
 /**
@@ -1257,11 +1257,11 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       tier,
       tierLabel,
       title: item.title,
-      objective: "Paso 3/5 · Elegir camino y escribir Guion",
+      objective: "Paso 3/5 · 3 caminos listos: elegir y pasar a Guion",
       stepNum: 3,
       totalSteps: 5,
-      guide: "Acércate al Tablero del estudio (o Guiones y archivos) para leer los 3 caminos entregados, elige tu favorito y lanza la Fase 2 (Guion + 3 ganchos + ideas de portada).",
-      cta: "▶ Pasar a Guion",
+      guide: "Lee los 3 caminos aquí mismo en 1 clic, elige tu favorito (o combina dos) por voz y lanza la Fase 2 (Guion + 3 ganchos + ideas de portada).",
+      cta: "✦ Elegir camino y pasar a Guion",
       costTag: "~$0.35–$0.80",
       action: "launch-phase",
       ideaId: item.id,
@@ -1269,6 +1269,7 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       status: item.status,
       hasContext: true,
       overdueLabel,
+      ...(item.deliverables?.length ? { deliverables: item.deliverables } : {}),
     };
   }
 
@@ -1281,7 +1282,7 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       objective: "Paso 4/5 · Revisar guion y armar Escaleta A/V",
       stepNum: 4,
       totalSteps: 5,
-      guide: "Revisa el borrador en Guiones y archivos. Cuando te guste cómo suena, genera la Fase 3 (Escaleta técnica A/V a 2 columnas + lista de B-roll para grabar).",
+      guide: "Abre tu guion aquí mismo en 1 clic. Cuando te guste cómo suena en tu voz, genera la Fase 3 (Escaleta técnica A/V a 2 columnas + B-roll para grabar).",
       cta: "🎬 Armar Escaleta A/V",
       costTag: "~$0.20–$0.45",
       action: "launch-phase",
@@ -1290,6 +1291,7 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       status: item.status,
       hasContext: true,
       overdueLabel,
+      ...(item.deliverables?.length ? { deliverables: item.deliverables } : {}),
     };
   }
 
@@ -1311,6 +1313,7 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       status: item.status,
       hasContext: true,
       overdueLabel,
+      ...(item.deliverables?.length ? { deliverables: item.deliverables } : {}),
     };
   }
 
@@ -1331,7 +1334,171 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
     status: item.status,
     hasContext: true,
     overdueLabel,
+    ...(item.deliverables?.length ? { deliverables: item.deliverables } : {}),
   };
+}
+
+const SLUG_STOPWORDS = new Set([
+  "me", "el", "la", "los", "las", "un", "una", "unos", "unas", "de", "del", "al", "en", "y", "o", "a",
+  "con", "por", "para", "que", "como", "sobre", "es", "se", "mi", "mis", "tu", "sus", "no", "si", "lo",
+]);
+
+function stemTokens(raw: string): string[] {
+  return raw
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 2 && !SLUG_STOPWORDS.has(w));
+}
+
+function tokensMatch(a: string, b: string): boolean {
+  if (a === b) return true;
+  const min = Math.min(a.length, b.length);
+  if (min >= 5) return a.slice(0, 4) === b.slice(0, 4);
+  if (min === 4) return a.slice(0, 3) === b.slice(0, 3);
+  return false;
+}
+
+const DELIVERABLE_PREFIXES: ReadonlyArray<{ prefix: string; kind: DeliverableKind; label: string; minStage?: ContentStage }> = [
+  { prefix: "/premises/", kind: "premise", label: "3 Caminos", minStage: "premise" },
+  { prefix: "/scripts/", kind: "script", label: "Guion", minStage: "script" },
+  { prefix: "/kits/", kind: "kit", label: "Kit + Portada", minStage: "edit" },
+  { prefix: "/research/", kind: "research", label: "Investigación" },
+];
+
+const STAGE_ORDER_NUM: Record<ContentStage, number> = {
+  idea: 0,
+  premise: 1,
+  script: 2,
+  rundown: 3,
+  edit: 4,
+  published: 5,
+};
+
+/** Pure matcher connecting memory store deliverable paths (/premises/, /scripts/, /kits/, /research/) to StudioItems and advancing stage monotonically. */
+export function matchDeliverablesToItems(
+  items: readonly StudioItem[],
+  files: ReadonlyArray<{ path: string; topic: string }>,
+): { items: StudioItem[]; changed: boolean } {
+  const itemTokens = items.map((it) => ({
+    item: it,
+    tokens: stemTokens(`${it.id} ${it.title}`),
+  }));
+
+  const byItemId = new Map<string, IdeaDeliverable[]>();
+  const minStageByItemId = new Map<string, ContentStage>();
+
+  for (const file of files) {
+    if (file.path.endsWith("/index.md")) continue;
+    const spec = DELIVERABLE_PREFIXES.find((d) => file.path.startsWith(d.prefix));
+    if (!spec) continue;
+    const base = (file.path.split("/").pop() ?? "").replace(/\.(md|txt|json)$/i, "");
+    if (!base) continue;
+    const slugNorm = base.toLowerCase();
+    const slugToks = stemTokens(base);
+    if (!slugToks.length) continue;
+
+    let bestId: string | null = null;
+    let bestScore = 0;
+
+    for (const { item, tokens } of itemTokens) {
+      if (item.status === "discarded") continue;
+      if (slugNorm === item.id.toLowerCase() || (item.id.length >= 6 && slugNorm.includes(item.id.toLowerCase()))) {
+        bestId = item.id;
+        bestScore = 100;
+        break;
+      }
+      let hits = 0;
+      for (const st of slugToks) {
+        if (tokens.some((itTok) => tokensMatch(st, itTok))) hits++;
+      }
+      const ratio = hits / slugToks.length;
+      const qualifies = (slugToks.length === 1 && hits === 1 && slugToks[0]!.length >= 5) || (hits >= 2 && ratio >= 0.6);
+      if (!qualifies) continue;
+      const score = hits * 10 + ratio;
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = item.id;
+      }
+    }
+
+    if (!bestId) continue;
+    const list = byItemId.get(bestId) ?? [];
+    if (!list.some((d) => d.path === file.path && d.topic === file.topic)) {
+      list.push({ kind: spec.kind, label: spec.label, path: file.path, topic: file.topic });
+      byItemId.set(bestId, list);
+    }
+    if (spec.minStage) {
+      const prevMin = minStageByItemId.get(bestId);
+      if (!prevMin || STAGE_ORDER_NUM[spec.minStage] > STAGE_ORDER_NUM[prevMin]) {
+        minStageByItemId.set(bestId, spec.minStage);
+      }
+    }
+  }
+
+  const kindOrder: Record<DeliverableKind, number> = { kit: 0, script: 1, premise: 2, research: 3 };
+  let changed = false;
+  const nextItems = items.map((item) => {
+    const matched = byItemId.get(item.id);
+    if (!matched?.length) return item;
+    const sorted = [...matched].sort((a, b) => kindOrder[a.kind] - kindOrder[b.kind] || a.path.localeCompare(b.path));
+    const minStage = minStageByItemId.get(item.id);
+    let nextStage = item.stage;
+    let nextStatus = item.status;
+    if (minStage && item.status !== "published" && STAGE_ORDER_NUM[minStage] > STAGE_ORDER_NUM[item.stage]) {
+      nextStage = minStage;
+      if (nextStatus === "seed") nextStatus = "pipeline";
+    }
+    const prevJson = JSON.stringify(item.deliverables ?? []);
+    const nextJson = JSON.stringify(sorted);
+    if (nextStage === item.stage && nextStatus === item.status && prevJson === nextJson) {
+      return item;
+    }
+    changed = true;
+    return {
+      ...item,
+      stage: nextStage,
+      status: nextStatus,
+      deliverables: sorted,
+    };
+  });
+
+  return { items: nextItems, changed };
+}
+
+const lastDeliverableSyncByTopic = new Map<string, number>();
+
+/** Lists remote memory deliverables ($0, no LLM calls) across content channels and syncs matched deliverables + stage progression into the local board. */
+export async function syncDeliverablesFromMemory(o: Office, topic: string, force = false): Promise<boolean> {
+  if (!isSharedContentTopic(o.paths, topic)) return false;
+  const now = Date.now();
+  if (!force && now - (lastDeliverableSyncByTopic.get(topic) ?? 0) < 45_000) return false;
+  lastDeliverableSyncByTopic.set(topic, now);
+
+  const topicsToScan = contentTopics(o.paths);
+  const collected: Array<{ path: string; topic: string }> = [];
+  for (const t of topicsToScan) {
+    if (!readState(o.paths, t).memory_store_id) continue;
+    try {
+      const files = await o.memory(t).list();
+      for (const f of files) {
+        if (DELIVERABLE_PREFIXES.some((d) => f.path.startsWith(d.prefix))) {
+          collected.push({ path: f.path, topic: t });
+        }
+      }
+    } catch {
+      // Offline or unprovisioned channel: ignore gracefully.
+    }
+  }
+  if (!collected.length) return false;
+
+  const board = readStudio(o.paths, topic);
+  const { items, changed } = matchDeliverablesToItems(board.items, collected);
+  if (!changed) return false;
+  board.items = items;
+  await saveStudio(o, topic, board, { skipGCal: true });
+  return true;
 }
 
 /** Calcula en <1ms el Rastreador de Misiones estilo Path of Exile (Principal, Secundarias, Terciarias) ordenado por trayecto real. */

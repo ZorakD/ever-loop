@@ -416,13 +416,19 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
       version.current = stage.version;
       onChange();
     }
+    const storeyWrites: Array<{ el: HTMLElement; x: number; y: number }> = [];
     for (let i = 0, lowest = Infinity; ; i++) {
       const el = labels.current.get(`storey ${i}`);
       if (!el) break;
+      const eh = el.offsetHeight;
       at.set(...beside(stage, i)).project(camera);
-      const y = Math.min((0.5 - at.y * 0.5) * size.height, lowest - el.offsetHeight / 2);
-      lowest = y - el.offsetHeight / 2 - 5;
-      el.style.transform = `translate3d(${((at.x * 0.5 + 0.5) * size.width).toFixed(1)}px, ${y.toFixed(1)}px, 0) translateY(-50%)`;
+      const y = Math.min((0.5 - at.y * 0.5) * size.height, lowest - eh / 2);
+      lowest = y - eh / 2 - 5;
+      storeyWrites.push({ el, x: (at.x * 0.5 + 0.5) * size.width, y });
+    }
+    for (let i = 0; i < storeyWrites.length; i++) {
+      const s = storeyWrites[i]!;
+      s.el.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0) translateY(-50%)`;
     }
     const inspectEl = labels.current.get("board-inspect");
     if (inspectEl) {
@@ -467,15 +473,23 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
       placed.push({ el, x, y, w, h, z: at.z, front: el.dataset.front === "true" });
     }
     placed.sort((a, b) => b.y - a.y);
-    placed.forEach((l, i) => {
+    for (let i = 0; i < placed.length; i++) {
+      const l = placed[i]!;
       let y = l.y;
-      for (const other of placed.slice(0, i)) if (Math.abs(l.x - other.x) < (l.w + other.w) / 2 + 3 && y > other.y - other.h - 3 && y - l.h < other.y) y = other.y - other.h - 3;
-      const up = (lifted.get(l.el) ?? 0) + (l.y - y - (lifted.get(l.el) ?? 0)) * Math.min(1, delta * 14);
+      for (let j = 0; j < i; j++) {
+        const other = placed[j]!;
+        if (Math.abs(l.x - other.x) < (l.w + other.w) / 2 + 3 && y > other.y - other.h - 3 && y - l.h < other.y) {
+          y = other.y - other.h - 3;
+        }
+      }
+      const prevUp = lifted.get(l.el) ?? 0;
+      const up = prevUp + (l.y - y - prevUp) * Math.min(1, delta * 14);
       lifted.set(l.el, up);
       l.y = l.y - up;
       l.el.style.transform = `translate3d(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px, 0) translate(-50%, -100%)`;
-      l.el.style.zIndex = String(Math.round((1 - l.z) * 1e5) + (l.front ? 1e5 : 0));
-    });
+      const zStr = String(Math.round((1 - l.z) * 1e5) + (l.front ? 1e5 : 0));
+      if (l.el.style.zIndex !== zStr) l.el.style.zIndex = zStr;
+    }
   });
   return null;
 }

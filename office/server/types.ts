@@ -114,6 +114,15 @@ export type QuestActionKind =
   | "open-postits"
   | "open-pipeline";
 
+export type DeliverableKind = "premise" | "script" | "kit" | "research";
+
+export interface IdeaDeliverable {
+  kind: DeliverableKind;
+  label: string;
+  path: string;
+  topic: string;
+}
+
 export interface QuestLogEntry {
   id: string;
   tier: QuestTier;
@@ -134,6 +143,8 @@ export interface QuestLogEntry {
   overdueLabel?: string;
   /** True on the top entry when >= 2 active piece quests exist, indicating the last mission touched. */
   isMostRecent?: boolean;
+  /** Cloud deliverables (/premises/, /scripts/, /kits/, /research/) matched directly to this piece. */
+  deliverables?: IdeaDeliverable[];
 }
 
 export interface VaultStatus {
@@ -318,6 +329,8 @@ export interface StudioItem {
   sketchAt?: number;
   sketchAspect?: SketchAspect;
   sketchPrompt?: string;
+  /** Cloud deliverables (/premises/, /scripts/, /kits/, /research/) matched directly to this piece. */
+  deliverables?: IdeaDeliverable[];
   dates: ContentDates;
   nextStep?: string;
   discardReason?: string;

@@ -23,7 +23,7 @@ import { isBuild, projectStateDir, type Paths } from "../../src/paths.ts";
 import { makePreview, openToAnyone, readPreview, VERCEL_KEY, VERCEL_KEY_PAGE } from "../../src/previews.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC } from "../../src/topics.ts";
-import { computeActiveQuest } from "./content.ts";
+import { computeActiveQuest, syncDeliverablesFromMemory } from "./content.ts";
 import { Screens } from "./screens.ts";
 import { restorePrivateVault, vaultStatus } from "./vault.ts";
 import type { FeedItem, Money, OfficeState, Person, PreviewInfo, Ready, Role, SessionInfo, SessionRow, Story } from "./types.ts";
@@ -330,6 +330,13 @@ export class Office {
     } else if (next && this.#shown && next.status !== this.#shown.spend.status) this.#shown.loadedAt = 0;
 
     const topic = this.project.config.name;
+    if (!running && !process.env.NODE_TEST_CONTEXT && this.project.config.mode === "content") {
+      void syncDeliverablesFromMemory(this, topic)
+        .then((updated) => {
+          if (updated) this.#snapshot = null;
+        })
+        .catch(() => {});
+    }
     const needs = running ? null : this.teamNeeds(this.project);
     const errors = this.project.findings.filter((f) => f.severity === "error");
     this.#attention = errors.length

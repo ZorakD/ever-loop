@@ -110,6 +110,12 @@ export function Office() {
   const [boardDossierOpen, setBoardDossierOpen] = useState(false);
   const [helpLens, setHelpLens] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [seenMsgId, setSeenMsgId] = useState<string | null>(() => localStorage.getItem("office seen msg"));
+  const markMessageSeen = useCallback((id: string | undefined | null) => {
+    if (!id) return;
+    localStorage.setItem("office seen msg", id);
+    setSeenMsgId(id);
+  }, []);
   const [home, setHome] = useState(0);
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
@@ -247,9 +253,11 @@ export function Office() {
     setBoardDossierOpen(false);
     setBoardFocus(true);
     setHome((n) => n + 1);
-  }, [stage]);
+    const lastOwnerMsg = stage.history.findLast((f) => Boolean(f.headline) && !f.to && f.who !== "You");
+    if (lastOwnerMsg) markMessageSeen(lastOwnerMsg.id);
+  }, [stage, markMessageSeen]);
 
-  const act = async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
+  const act = useCallback(async (action: Action, after: "close" | "stay" | "back" = "close"): Promise<boolean> => {
     if (busy) return false;
     setBusy(true);
     setNotice(null);
@@ -271,9 +279,9 @@ export function Office() {
     } finally {
       setBusy(false);
     }
-  };
+  }, [busy, back]);
 
-  const actOptimistic = async (action: Action): Promise<boolean> => {
+  const actOptimistic = useCallback(async (action: Action): Promise<boolean> => {
     try {
       lastMomentum.current = null;
       const said = await send(action);
@@ -288,7 +296,7 @@ export function Office() {
       setNotice({ text: (e as Error).message, wrong: true });
       return false;
     }
-  };
+  }, []);
 
   const switchChannel = (topicId: string) => {
     if (state?.topic?.name === topicId) return;
@@ -304,7 +312,7 @@ export function Office() {
       .catch((e) => setNotice({ text: (e as Error).message, wrong: true }));
   };
 
-  const watch = async (id: string) => {
+  const watch = useCallback(async (id: string) => {
     setBusy(true);
     setNotice(null);
     try {
@@ -316,7 +324,7 @@ export function Office() {
       setBusy(false);
       redraw();
     }
-  };
+  }, [stage, redraw]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -452,9 +460,59 @@ export function Office() {
     [running],
   );
 
+  const tools = useMemo<OfficeTools | null>(
+    () =>
+      state
+        ? {
+            stage,
+            state,
+            session,
+            go,
+            swap,
+            back,
+            act,
+            actOptimistic,
+            busy,
+            watch,
+            compose,
+            zoomPostIts: zoomToPostIts,
+            design,
+            setDesign,
+            style,
+            setStyle,
+            boardLook,
+            setBoardLook,
+            showStreetInside,
+            setShowStreetInside,
+          }
+        : null,
+    [
+      stage,
+      state,
+      session,
+      go,
+      swap,
+      back,
+      act,
+      actOptimistic,
+      busy,
+      watch,
+      compose,
+      zoomToPostIts,
+      design,
+      setDesign,
+      style,
+      setStyle,
+      boardLook,
+      setBoardLook,
+      showStreetInside,
+      setShowStreetInside,
+    ],
+  );
+
   // At the same place in both, so that it goes on when the office appears behind it.
   const door = entrance && <Opening known={state !== null} drawn={drawn} still={still} problem={state ? null : offline} near={near} onOpen={enter} onDone={entered} />;
-  if (!state) {
+  if (!state || !tools) {
     return (
       <>
         {null}
@@ -462,29 +520,6 @@ export function Office() {
       </>
     );
   }
-
-  const tools: OfficeTools = {
-    stage,
-    state,
-    session,
-    go,
-    swap,
-    back,
-    act,
-    actOptimistic,
-    busy,
-    watch,
-    compose,
-    zoomPostIts: zoomToPostIts,
-    design,
-    setDesign,
-    style,
-    setStyle,
-    boardLook,
-    setBoardLook,
-    showStreetInside,
-    setShowStreetInside,
-  };
   const onThing = (thing: Thing) => {
     const notes = session?.topic ?? state.topic?.name;
     if (thing === "ori") {
@@ -870,22 +905,34 @@ export function Office() {
             />
           ) : (
             <section className="console" data-live={running || stage.replay !== null} ref={measure} aria-label="Hablar con el equipo">
-              <Latest stage={stage} timeZone={state.timeZone} onMessage={(id) => open({ at: "message", id })} onAll={() => open({ at: "updates" })} />
+              <Latest
+                stage={stage}
+                timeZone={state.timeZone}
+                seenId={seenMsgId}
+                onMessage={(id) => {
+                  markMessageSeen(id);
+                  open({ at: "message", id });
+                }}
+                onAll={() => {
+                  const lastOwnerMsg = stage.history.findLast((f) => Boolean(f.headline) && !f.to && f.who !== "You");
+                  if (lastOwnerMsg) markMessageSeen(lastOwnerMsg.id);
+                  open({ at: "updates" });
+                }}
+              />
               {stage.replay ? (
                 <Player stage={stage} replay={stage.replay} timeZone={state.timeZone} redraw={redraw} />
               ) : running ? (
                 <Composer key={session!.id} field={composer} onSession={() => open({ at: "session" })} />
               ) : (
-                <div className="starts">
-                  <button type="button" className="primary" onClick={() => open({ at: "start" })}>
-                    {t(MENUS.start)}
-                  </button>
-                  {state.canContinue && (
-                    <button type="button" onClick={() => open({ at: "continue" })}>
-                      {t(PLACES.continue.label)}
-                    </button>
-                  )}
-                </div>
+                <SmartStarts
+                  state={state}
+                  onOpen={open}
+                  onAct={act}
+                  onMarkLatestSeen={() => {
+                    const lastOwnerMsg = stage.history.findLast((f) => Boolean(f.headline) && !f.to && f.who !== "You");
+                    if (lastOwnerMsg) markMessageSeen(lastOwnerMsg.id);
+                  }}
+                />
               )}
             </section>
           )}
@@ -1025,20 +1072,116 @@ function Attention({
   );
 }
 
+function shortTitle(raw: string, max = 32): string {
+  const clean = raw.trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max);
+  const sp = cut.lastIndexOf(" ");
+  return `${(sp > max * 0.55 ? cut.slice(0, sp) : cut).trimEnd()}…`;
+}
+
+/** Contextual primary action ("Botón A") tied directly to the creator's #1 active mission, plus clean secondary actions. */
+function SmartStarts({
+  state,
+  onOpen,
+  onAct,
+  onMarkLatestSeen,
+}: {
+  state: OfficeState;
+  onOpen(view: View): void;
+  onAct(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
+  onMarkLatestSeen(): void;
+}) {
+  const topic = state.topic?.name;
+  const topQuest = state.quests?.find((q) => Boolean(q.ideaId) && (q.tier === "main" || q.tier === "secondary"));
+
+  if (!topic || !topQuest?.ideaId) {
+    return (
+      <div className="starts">
+        <button type="button" className="primary" onClick={() => onOpen({ at: "start" })}>
+          {t(MENUS.start)}
+        </button>
+        {state.canContinue && (
+          <button type="button" onClick={() => onOpen({ at: "continue" })}>
+            {t(PLACES.continue.label)}
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const piece = shortTitle(topQuest.title, 30);
+  const stage = topQuest.stage ?? "idea";
+
+  const primaryLabel =
+    stage === "premise"
+      ? `✦ Elegir camino · ${piece}`
+      : stage === "script"
+        ? `🎬 Escaleta · ${piece}`
+        : stage === "rundown"
+          ? `🎥 Ya grabé · ${piece}`
+          : stage === "edit"
+            ? `✨ Kit + Portada · ${piece}`
+            : `▶ Trabajar en · ${piece}`;
+
+  const runPrimary = () => {
+    onMarkLatestSeen();
+    if (stage === "rundown") {
+      void onAct({ action: "update-idea", topic, id: topQuest.ideaId!, status: "filmed", stage: "edit", promoteFirst: true }, "stay");
+      return;
+    }
+    if (stage === "edit") {
+      onOpen({ at: "start-on", topic, ideaId: topQuest.ideaId, preset: "publish-kit" });
+      return;
+    }
+    onOpen({ at: "start-on", topic, ideaId: topQuest.ideaId, defaultMode: "paths" });
+  };
+
+  return (
+    <div className="starts">
+      <button type="button" className="primary" title={`${topQuest.objective} — ${topQuest.title}`} onClick={runPrimary}>
+        {primaryLabel}
+      </button>
+      <button type="button" onClick={() => onOpen({ at: "start" })}>
+        Otra jornada…
+      </button>
+      {state.canContinue && (
+        <button type="button" onClick={() => onOpen({ at: "continue" })}>
+          {t(PLACES.continue.label)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** What was said last (prioritizing messages addressed directly to the creator). */
-function Latest({ stage, timeZone, onMessage, onAll }: { stage: Stage; timeZone: string; onMessage(id: string): void; onAll(): void }) {
+function Latest({
+  stage,
+  timeZone,
+  seenId,
+  onMessage,
+  onAll,
+}: {
+  stage: Stage;
+  timeZone: string;
+  seenId: string | null;
+  onMessage(id: string): void;
+  onAll(): void;
+}) {
   const last =
     stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline) && (!f.to || f.who === "You")) ??
     stage.history.findLast((f): f is FeedItem & { headline: string } => Boolean(f.headline));
   if (!last) return null;
   const cleanHeadline = last.headline.replace(/\/mnt\/memory\/[a-z0-9_-]+\//gi, "/");
   const isForOwner = !last.to && last.who !== "You";
+  const unread = isForOwner && seenId !== last.id;
   return (
-    <div className="latest">
+    <div className="latest" data-unread={unread}>
       <button type="button" onClick={() => onMessage(last.id)}>
         <span>
+          {unread && <i className="latest-unread-dot" aria-label="Entrega nueva sin leer" />}
           <b>{last.to ? `${personNameEs(last.who)} → ${personNameEs(last.to)}` : personNameEs(last.who)}</b>
-          {isForOwner && <em className="latest-pill">Para ti</em>}
+          {isForOwner && <em className="latest-pill">{unread ? "Nueva entrega" : "Para ti"}</em>}
           <time>{clock(last.at, timeZone)}</time>
         </span>
         {cleanHeadline}

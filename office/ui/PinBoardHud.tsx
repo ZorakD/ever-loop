@@ -5,6 +5,7 @@ import {
   Check,
   Clock,
   Crown,
+  FileText,
   Film,
   Flame,
   Lightbulb,
@@ -117,8 +118,8 @@ function nextStepSummary(item: StudioItem): { label: string; cta: string; kind: 
   }
   if (item.stage === "premise") {
     return {
-      label: "Etapa 2 · Ya tiene 3 caminos",
-      cta: "Pasar a Guion",
+      label: "Etapa 2 · 3 caminos listos para elegir",
+      cta: "Elegir camino y escribir Guion",
       kind: "launch",
     };
   }
@@ -838,6 +839,9 @@ function PostItNote({
           {colKind === "secondary" && <em className="postit-sec-badge">◇ Secundaria</em>}
           <span className="postit-ch">{chTag}</span>
           <span className="postit-stage">{STAGE_SHORT[item.stage]}</span>
+          {item.deliverables && item.deliverables.length > 0 && (
+            <span className="postit-doc-tag">✓ {item.deliverables[0]!.label}</span>
+          )}
           {item.status === "filmed" && <span className="postit-stage">📹 Clips</span>}
           {qCount > 0 && <span className="postit-q">🧠 {qCount}</span>}
         </span>
@@ -1068,6 +1072,55 @@ function PostItInspector({
             </button>
           )}
         </div>
+
+        {/* Barra interactiva de 5 etapas dentro del Post-it para ver dónde va o cambiar etapa en 1 clic */}
+        <div className="postit-stage-bar" role="group" aria-label="Etapa actual de la pieza">
+          {(
+            [
+              ["idea", "1. Semilla"],
+              ["premise", "2. 3 Caminos"],
+              ["script", "3. Guion"],
+              ["rundown", "4. Escaleta"],
+              ["edit", "5. Edición / Kit"],
+            ] as const
+          ).map(([stId, stLabel]) => (
+            <button
+              type="button"
+              key={stId}
+              aria-pressed={item.stage === stId}
+              disabled={busy}
+              onClick={() => void act({ action: "update-idea", topic, id: item.id, stage: stId }, "stay").then((ok) => ok && onChanged())}
+            >
+              {stLabel}
+            </button>
+          ))}
+        </div>
+
+        {/* Entregas reales del equipo conectadas directamente a este Post-it */}
+        {item.deliverables && item.deliverables.length > 0 && (
+          <div className="postit-deliverables-bar" aria-label="Entregas del equipo para esta pieza">
+            <span>Entregas listas:</span>
+            {item.deliverables.map((d) => (
+              <button
+                key={`${d.topic}:${d.path}`}
+                type="button"
+                className="postit-doc-btn"
+                onClick={() => {
+                  playClick();
+                  onClose();
+                  onOpenView({
+                    at: "page",
+                    title: `${d.label} · ${item.title}`,
+                    query: { name: "note", topic: d.topic, path: d.path },
+                  });
+                }}
+              >
+                <FileText size={13} aria-hidden />
+                Leer {d.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Nota actual limpia (o botón de empujón de 2 líneas si aún está en blanco) */}
         {existing ? (

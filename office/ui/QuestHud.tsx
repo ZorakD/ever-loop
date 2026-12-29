@@ -338,6 +338,11 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                     <div className="poe-copy">
                       <div className="poe-title-line">
                         <b>{q.title}</b>
+                        {q.deliverables && q.deliverables.length > 0 && (
+                          <em className="poe-ready-pill">
+                            ✓ {q.deliverables[0]!.label}
+                          </em>
+                        )}
                         {q.isMostRecent && q.tier === "secondary" && <em className="poe-recent">Reciente</em>}
                         {q.overdueLabel && <em className="poe-overdue">{q.overdueLabel}</em>}
                       </div>
@@ -381,6 +386,29 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                     )}
 
                     <p className="poe-guide">{q.guide}</p>
+
+                    {q.deliverables && q.deliverables.length > 0 && (
+                      <div className="poe-deliverables" aria-label="Entregas listas para leer">
+                        {q.deliverables.map((d) => (
+                          <button
+                            key={`${d.topic}:${d.path}`}
+                            type="button"
+                            className="poe-doc-pill"
+                            onClick={() => (
+                              playClick(),
+                              onOpenView({
+                                at: "page",
+                                title: `${d.label} · ${q.title}`,
+                                query: { name: "note", topic: d.topic, path: d.path },
+                              })
+                            )}
+                          >
+                            <FileText size={12} aria-hidden />
+                            Leer {d.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Si el paso actual es dar contexto, puedes hablarle directo aquí mismo sin abrir paneles grandes */}
                     {q.action === "context" && q.ideaId && (

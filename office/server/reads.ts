@@ -14,7 +14,7 @@ import { ROLES, rolesOf, type Role } from "../../src/anthropic/resources.ts";
 import { listRules, ROLE_PLURAL } from "../../src/rules.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
-import { mobileAppUrl, mobileInboxUrl, readCreatorBible, readCuration, readStudio, syncMobileInbox } from "./content.ts";
+import { mobileAppUrl, mobileInboxUrl, readCreatorBible, readCuration, readStudio, syncDeliverablesFromMemory, syncMobileInbox } from "./content.ts";
 import { readEnvSettings } from "./env.ts";
 import { listStudioFloors } from "./floors.ts";
 import { isGCalReady, readGCalStatus, syncGoogleCalendar } from "./gcal.ts";
@@ -256,6 +256,9 @@ const LISTS = {
   },
   studio: async (o: Office, q: Query) => {
     const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
+    if (!process.env.NODE_TEST_CONTEXT) {
+      void syncDeliverablesFromMemory(o, topic).catch(() => {});
+    }
     if (process.env.EVERLOOP_GITHUB_TOKEN && !process.env.NODE_TEST_CONTEXT && Date.now() - lastAutoSync > 120_000) {
       lastAutoSync = Date.now();
       void syncMobileInbox(o, topic).catch(() => {});
