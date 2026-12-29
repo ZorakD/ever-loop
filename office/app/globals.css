@@ -10012,3 +10012,110 @@ img[data-known="false"] {
   max-height: 260px;
   object-fit: contain;
 }
+
+
+/* ---- Impeccable + Unslop Gamification & Typography Craft Pass ---- */
+.money,
+.cost-meters,
+.amounts-table,
+.poe-tracker,
+.phase-track,
+.corner-nudge-btn {
+  font-variant-numeric: tabular-nums;
+}
+
+.poe-count-pill {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 10.4px;
+  font-weight: 750;
+  letter-spacing: 0;
+  background: rgba(245, 180, 88, 0.18);
+  color: #f6c26b;
+  box-shadow: inset 0 0 0 1px rgba(245, 180, 88, 0.34);
+}
+
+.poe-item {
+  position: relative;
+}
+
+.poe-item[data-open="true"][data-tier="main"] {
+  box-shadow:
+    inset 2.5px 0 0 #f5b458,
+    inset 0 0 0 1px rgba(245, 180, 88, 0.24);
+}
+
+.poe-item[data-open="true"][data-tier="secondary"] {
+  box-shadow:
+    inset 2.5px 0 0 #7bd6e8,
+    inset 0 0 0 1px rgba(123, 214, 232, 0.22);
+}
+
+.poe-item[data-open="true"][data-tier="tertiary"] {
+  box-shadow:
+    inset 2.5px 0 0 #98cfab,
+    inset 0 0 0 1px rgba(152, 207, 171, 0.2);
+}
+
+.poe-inline-track {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  margin-top: 4px;
+  max-width: 148px;
+}
+
+.poe-inline-track i {
+  display: block;
+  height: 2.5px;
+  border-radius: 99px;
+  background: rgba(255, 245, 230, 0.13);
+  transition: background 160ms ease;
+}
+
+.poe-inline-track i[data-done="true"] {
+  background: #5aa87c;
+}
+
+.poe-item[data-tier="main"] .poe-inline-track i[data-now="true"] {
+  background: #f5b458;
+  box-shadow: 0 0 6px rgba(245, 180, 88, 0.45);
+}
+
+.poe-item[data-tier="secondary"] .poe-inline-track i[data-now="true"] {
+  background: #7bd6e8;
+  box-shadow: 0 0 6px rgba(123, 214, 232, 0.42);
+}
+
+.postit-progress {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 3px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(30, 22, 14, 0.13);
+}
+
+.postit-progress i {
+  display: block;
+  height: 3px;
+  border-radius: 99px;
+  background: rgba(30, 22, 14, 0.13);
+}
+
+.postit-progress i[data-done="true"] {
+  background: #2f7d53;
+}
+
+.postit-progress i[data-now="true"] {
+  background: #b85d12;
+}
+
+.postit-card[data-paper="sky"] .postit-progress i[data-now="true"] {
+  background: #146985;
+}

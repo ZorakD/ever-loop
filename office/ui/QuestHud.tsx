@@ -23,7 +23,7 @@ import { nameOf, usd } from "./bits.tsx";
 import { useOffice, type View } from "./context.ts";
 import { useFlipContainer } from "./flip.ts";
 import { MicButton } from "./Mic.tsx";
-import { playClick } from "./sound.ts";
+import { playClick, playQuestAdvance } from "./sound.ts";
 
 export interface QuestHudProps {
   stage: Stage;
@@ -144,10 +144,12 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
     if (q.action === "open-pipeline") return onOpenView({ at: "pipeline" });
     if (q.action === "view-board") return onZoomBoard();
     if (q.action === "mark-filmed" && q.ideaId) {
+      playQuestAdvance();
       void act({ action: "update-idea", topic, id: q.ideaId, status: "filmed", stage: "edit", promoteFirst: true }, "stay");
       return;
     }
     if (q.action === "mark-published" && q.ideaId) {
+      playQuestAdvance();
       void act({ action: "update-idea", topic, id: q.ideaId, status: "published", stage: "published" }, "stay");
       return;
     }
@@ -187,6 +189,8 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
     }
   };
 
+  const activePieceTotal = quests.filter((x) => Boolean(x.ideaId)).length;
+
   return (
     <aside className="poe-tracker" data-collapsed={collapsed} aria-label="Rastreador de misiones">
       <header className="poe-head">
@@ -197,6 +201,11 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
           onClick={() => (playClick(), setCollapsed((c) => !c))}
         >
           <span>Misiones · {nameOf(topic)}</span>
+          {activePieceTotal > 0 && (
+            <em className="poe-count-pill" title={`${activePieceTotal} misiones activas en curso`}>
+              {activePieceTotal}
+            </em>
+          )}
           {collapsed ? <ChevronRight size={14} aria-hidden /> : <ChevronDown size={14} aria-hidden />}
         </button>
         {!collapsed && (
@@ -302,7 +311,8 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                       aria-label={q.tier === "main" ? "Cambiar a Misión Secundaria" : "Marcar como Misión Principal"}
                       onClick={(e) => {
                         e.stopPropagation();
-                        playClick();
+                        if (q.tier !== "main") playQuestAdvance();
+                        else playClick();
                         void toggleQuestTierFast(q);
                       }}
                     >
@@ -332,6 +342,14 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                         {q.overdueLabel && <em className="poe-overdue">{q.overdueLabel}</em>}
                       </div>
                       <small>{q.objective}</small>
+                      {!open && q.totalSteps > 0 && (
+                        <div className="poe-inline-track" aria-hidden>
+                          {Array.from({ length: q.totalSteps }, (_, stepIdx) => {
+                            const s = stepIdx + 1;
+                            return <i key={s} data-done={s < q.stepNum} data-now={s === q.stepNum} />;
+                          })}
+                        </div>
+                      )}
                     </div>
                     {q.ideaId && (
                       <span className="poe-drag-grip" aria-hidden title="Arrastra para cambiar de orden">

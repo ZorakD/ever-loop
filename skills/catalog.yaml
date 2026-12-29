@@ -17,6 +17,46 @@ copy-editing:
   url: https://github.com/coreyhaines31/marketingskills/tree/52e78c716af775e50b80f72025413872aa0b09b5/skills/copy-editing
   license: MIT
 
+humanizer:
+  title: Voz humana (anti-tics de IA)
+  group: writing
+  what: Elimina fórmulas robóticas, contrastes artificiales y relleno para que el guion suene hablado por ti.
+  by: blader (adaptado para EverLoop)
+  url: https://github.com/blader/humanizer
+  license: MIT
+
+audiovisual-packaging:
+  title: Empaque audiovisual (Reels y YouTube)
+  group: writing
+  what: Estructura los 3 ganchos de 3 segundos, ritmo de retención, thumbnails, comentario fijado y techo anti-perfeccionismo.
+  by: Charlie Hills (adaptado para EverLoop)
+  url: https://github.com/charlie947/social-media-skills
+  license: MIT
+
+longform-research-writer:
+  title: Ensayo largo investigado (YouTube)
+  group: writing
+  what: Teje fuentes reales, capítulos con mini-ganchos y ritmo Estudio + Voice Over en guiones de 10 a 60+ minutos.
+  by: ComposioHQ (adaptado para EverLoop)
+  url: https://github.com/ComposioHQ/awesome-claude-skills
+  license: MIT
+
+narrative-psychology:
+  title: Psicología narrativa (Dos Niveles)
+  group: writing
+  what: Conecta anécdotas cotidianas (Nivel 1) con sesgos cognitivos y fenómenos humanos (Nivel 2) sin clickbait.
+  by: Corey Haines (adaptado para EverLoop)
+  url: https://github.com/coreyhaines31/marketingskills
+  license: MIT
+
+socratic-brainstorming:
+  title: Preguntas socráticas (Modo Psicólogo)
+  group: writing
+  what: Destraba semillas crudas con 3 a 5 preguntas directas para responder en una sola nota de voz.
+  by: Jesse Vincent (adaptado para EverLoop)
+  url: https://github.com/obra/superpowers
+  license: MIT
+
 content-strategy:
   title: Estrategia de contenido
   group: writing
@@ -71,6 +111,14 @@ scientific-critical-thinking:
   what: Evalúa si la evidencia real sostiene una afirmación (antídoto contra mitos y humo).
   by: K-Dense
   url: https://github.com/K-Dense-AI/scientific-agent-skills/tree/e4e38c16181e688f379e7fbe287a9fae882b447d/skills/scientific-critical-thinking
+  license: MIT
+
+recent-radar:
+  title: Radar de últimos 30 días y ángulos libres
+  group: research
+  what: Rastrea qué se conversa hoy en Reddit, YouTube, X y foros, y detecta ángulos quemados vs. huecos libres.
+  by: Matt Van Horn & Corey Haines (adaptado para EverLoop)
+  url: https://github.com/mvanhorn/last30days-skill
   license: MIT
 
 experimental-design:
@@ -184,6 +232,14 @@ break-ui:
   by: Emil Kowalski
   url: https://github.com/emilkowalski/skills/tree/82d613b20ae1ef6e8c1951232d8f8edabf784f95/skills/break-ui
   license: MIT
+
+cold-viewer-audit:
+  title: Auditoría de espectador nuevo (Pez Dorado)
+  group: testing
+  what: Evalúa el guion primero con memoria cero (¿se entiende en 5s?) y luego frente a tu Biblia con techo anti-perfeccionismo.
+  by: Google EGM (adaptado para EverLoop)
+  url: https://github.com/google/elephant-goldfish-model
+  license: Apache-2.0
 
 web-design-guidelines:
   title: Guía de interfaz web

@@ -79,3 +79,22 @@ export function playPurr(): void {
   osc.start(now);
   osc.stop(now + 0.27);
 }
+
+/** Acorde táctil de 3 notas estilo RPG indie al subir una misión de etapa o marcarla como Principal. */
+export function playQuestAdvance(): void {
+  const c = audio();
+  if (!c) return;
+  const now = c.currentTime;
+  [523.25, 659.25, 783.99].forEach((freq, i) => {
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+    osc.type = i === 2 ? "triangle" : "sine";
+    const start = now + i * 0.052;
+    osc.frequency.setValueAtTime(freq, start);
+    gain.gain.setValueAtTime(0.048, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + 0.19);
+    osc.connect(gain).connect(c.destination);
+    osc.start(start);
+    osc.stop(start + 0.2);
+  });
+}

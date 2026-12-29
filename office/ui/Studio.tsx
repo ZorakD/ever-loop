@@ -8,7 +8,7 @@ import { useOffice } from "./context.ts";
 import { CoverSketchBox } from "./CoverSketch.tsx";
 import { Confirm, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
-import { playClick } from "./sound.ts";
+import { playClick, playQuestAdvance } from "./sound.ts";
 import { SuggestionsBox } from "./SuggestionsBox.tsx";
 
 /**
@@ -717,7 +717,11 @@ function IdeaDetail({
                 data-done={done}
                 data-current={current}
                 disabled={busy}
-                onClick={() => (playClick(), void patch({ stage: s.id }))}
+                onClick={() => {
+                  if (idx > currentStageIdx) playQuestAdvance();
+                  else playClick();
+                  void patch({ stage: s.id });
+                }}
               >
                 <span className="phase-num" aria-hidden>{done ? "✓" : idx + 1}</span>
                 <span className="phase-label">{s.short}</span>

@@ -31,7 +31,7 @@ import { useOffice, type View } from "./context.ts";
 import { CoverSketchBox } from "./CoverSketch.tsx";
 import { useFlipContainer } from "./flip.ts";
 import { MicButton } from "./Mic.tsx";
-import { playClick } from "./sound.ts";
+import { playClick, playQuestAdvance } from "./sound.ts";
 import { SuggestionsBox } from "./SuggestionsBox.tsx";
 
 export interface PinBoardHudProps {
@@ -805,6 +805,15 @@ function PostItNote({
   const ch = item.channels ?? [];
   const chTag = ch.length >= 2 ? "Ambos" : ch[0] ? (CHANNEL_LABEL[ch[0]] ?? ch[0]) : "Por definir";
   const qCount = item.questions?.length ?? 0;
+  const stageStepMap: Record<ContentStage, number> = {
+    idea: 1,
+    premise: 2,
+    script: 3,
+    rundown: 4,
+    edit: 5,
+    published: 5,
+  };
+  const stepNum = stageStepMap[item.stage] ?? 1;
 
   return (
     <article
@@ -849,7 +858,10 @@ function PostItNote({
               type="button"
               disabled={busy}
               title={colKind === "main" ? "Cambiar a Secundaria (azul)" : "Marcar como Principal (dorada)"}
-              onClick={onToggleTier}
+              onClick={() => {
+                if (colKind !== "main") playQuestAdvance();
+                onToggleTier();
+              }}
             >
               {colKind === "main" ? "◇" : "◆"}
             </button>
@@ -869,6 +881,15 @@ function PostItNote({
         <b>{item.title}</b>
         <p>{noteText ? (noteText.length > 110 ? `${noteText.slice(0, 110)}…` : noteText) : "En blanco · clic para darle un empujón o hablarle"}</p>
       </button>
+
+      {colKind !== "seed" && (
+        <div className="postit-progress" aria-label={`Etapa ${stepNum} de 5`}>
+          {Array.from({ length: 5 }, (_, i) => {
+            const s = i + 1;
+            return <i key={s} data-done={s < stepNum} data-now={s === stepNum} />;
+          })}
+        </div>
+      )}
     </article>
   );
 }
