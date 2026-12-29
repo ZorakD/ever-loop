@@ -22,12 +22,13 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type DragEvent } from "react";
 import type { ContentStage, ContentStatus, QuestPriority, StudioItem } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
 import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
 import { useOffice, type View } from "./context.ts";
+import { useFlipContainer } from "./flip.ts";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
 import { SuggestionsBox } from "./SuggestionsBox.tsx";
@@ -141,9 +142,84 @@ function nextStepSummary(item: StudioItem): { label: string; cta: string; kind: 
   };
 }
 
+function applyOptimisticColReorder(
+  list: readonly StudioItem[],
+  id: string,
+  col: "main" | "secondary" | "seed" | "discarded",
+  beforeId: string | null,
+): StudioItem[] {
+  const items = list.map((x) => ({ ...x }));
+  const idx = items.findIndex((i) => i.id === id);
+  if (idx < 0) return items;
+  const prev = items[idx]!;
+  const targetStatus: ContentStatus = col === "seed" ? "seed" : col === "discarded" ? "discarded" : "pipeline";
+  const targetPriority: QuestPriority | undefined = col === "main" ? "main" : col === "secondary" ? "secondary" : undefined;
+  const prevIsActive = prev.status === "pipeline" || prev.status === "filmed";
+  const prevPriority = itemPriorityUi(prev, items);
+
+  const effectiveStatus: ContentStatus =
+    targetPriority && prev.status === "filmed" && targetStatus === "pipeline" ? "filmed" : targetStatus;
+  const nextPriority: QuestPriority | undefined =
+    effectiveStatus === "pipeline" || effectiveStatus === "filmed" ? (targetPriority ?? prevPriority) : prev.priority;
+
+  const inCol = (it: StudioItem): boolean => {
+    if (targetPriority !== undefined && (effectiveStatus === "pipeline" || effectiveStatus === "filmed")) {
+      return (it.status === "pipeline" || it.status === "filmed") && itemPriorityUi(it, items) === targetPriority;
+    }
+    return it.status === effectiveStatus;
+  };
+
+  const sameCol =
+    targetPriority !== undefined ? prevIsActive && prevPriority === targetPriority : prev.status === effectiveStatus;
+
+  const otherVisual = sortByTrajectory(items.filter((it) => it.id !== id && inCol(it)));
+  const slots = otherVisual.map((it) => it.touchedAt ?? 0);
+  if (sameCol) slots.push(prev.touchedAt ?? 0);
+
+  const moved: StudioItem = {
+    ...prev,
+    status: effectiveStatus,
+    ...(nextPriority ? { priority: nextPriority } : {}),
+  };
+
+  const ordered = [...otherVisual];
+  if (beforeId && beforeId !== id) {
+    const bIdx = ordered.findIndex((it) => it.id === beforeId);
+    if (bIdx >= 0) ordered.splice(bIdx, 0, moved);
+    else ordered.push(moved);
+  } else {
+    ordered.push(moved);
+  }
+
+  if (!sameCol) {
+    const maxBoardTs = items.reduce((m, it) => Math.max(m, it.touchedAt ?? 0), 0);
+    const minColTs = slots.length ? Math.min(...slots) : Date.now();
+    const landedIdx = ordered.findIndex((it) => it.id === moved.id);
+    if (landedIdx <= 0) slots.push(Math.max(Date.now(), maxBoardTs + 10));
+    else if (landedIdx >= ordered.length - 1) slots.push(Math.max(1, minColTs - 10));
+    else slots.push(([...slots].sort((a, b) => b - a)[landedIdx - 1] ?? Date.now()) - 1);
+  }
+
+  const sortedDesc = [...slots].sort((a, b) => b - a);
+  let ceiling = sortedDesc[0] || Date.now();
+  for (let i = 0; i < ordered.length; i++) {
+    const candidate = sortedDesc[i] ?? ceiling - 10;
+    const assigned = i === 0 ? Math.max(candidate, 100) : Math.min(candidate, ceiling - 1);
+    ordered[i]!.touchedAt = assigned;
+    ceiling = assigned;
+  }
+
+  const colSet = new Set(ordered.map((it) => it.id));
+  const rest = items.filter((it) => it.id !== id && !colSet.has(it.id));
+  return [...ordered, ...rest];
+}
+
 export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) {
-  const { act, busy } = useOffice();
+  const { act, actOptimistic, busy } = useOffice();
   const board = useLoaded(() => readList("studio", { topic }), `pinboard ${topic}`);
+  const flip = useFlipContainer<HTMLElement>();
+  const [optimisticItems, setOptimisticItems] = useState<StudioItem[] | null>(null);
+  const inFlightReorders = useRef(0);
   const [channelFilter, setChannelFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [quickTitle, setQuickTitle] = useState("");
@@ -154,6 +230,16 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [voiceDraft, setVoiceDraft] = useState("");
   const [compartment, setCompartment] = useState<"board" | "suggestions">("board");
+
+  useEffect(() => {
+    if (inFlightReorders.current === 0) {
+      setOptimisticItems(null);
+    }
+  }, [board.value]);
+
+  useLayoutEffect(() => {
+    flip.play();
+  }, [optimisticItems, board.value, flip]);
 
   const addQuickPostIt = async (target: "seed" | "main" | "secondary") => {
     const t = quickTitle.trim();
@@ -172,11 +258,26 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
     setDraggingId(null);
     setOverZone(null);
     setCardDrop(null);
+    const baseItems = optimisticItems ?? board.value?.items ?? null;
+    if (baseItems) {
+      flip.snapshot();
+      setOptimisticItems(applyOptimisticColReorder(baseItems, id, col, beforeId));
+    }
+    if (col === "discarded" && selectedId === id) setSelectedId(null);
+
     const status: ContentStatus = col === "seed" ? "seed" : col === "discarded" ? "discarded" : "pipeline";
     const priority: QuestPriority | undefined = col === "main" ? "main" : col === "secondary" ? "secondary" : undefined;
-    if (await act({ action: "reorder-idea", topic, id, status, beforeId, priority }, "stay")) {
-      if (col === "discarded" && selectedId === id) setSelectedId(null);
+
+    inFlightReorders.current += 1;
+    const ok = await actOptimistic({ action: "reorder-idea", topic, id, status, beforeId, priority });
+    inFlightReorders.current = Math.max(0, inFlightReorders.current - 1);
+
+    if (ok) {
       board.again();
+    } else if (baseItems) {
+      // Si el guardado falló por algún error, anima suavemente el post-it de vuelta a su posición anterior
+      flip.snapshot();
+      setOptimisticItems(baseItems);
     }
   };
 
@@ -224,7 +325,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
         }
       }}
     >
-      <section className="pinboard-cork" aria-label="Muro interactivo de Post-its">
+      <section ref={flip.ref} className="pinboard-cork" aria-label="Muro interactivo de Post-its">
         <header className="pinboard-head">
           <div className="pinboard-title">
             <div className="pinboard-compartment-row">
@@ -306,8 +407,9 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             {compartment === "board" && (
               <Loaded from={board}>
                 {(data) => {
-                  const flagged = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
-                  const blankCount = data.items.filter(isBlankSeedUi).length;
+                  const liveItems = optimisticItems ?? data.items;
+                  const flagged = liveItems.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
+                  const blankCount = liveItems.filter(isBlankSeedUi).length;
                   const autoOn = data.autoNudge !== false;
                   return (
                     <>
@@ -451,12 +553,13 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
               return true;
             };
 
-            const activeItems = data.items.filter(matches);
+            const liveItems = optimisticItems ?? data.items;
+            const activeItems = liveItems.filter(matches);
             const activeQuestPool = activeItems.filter((i) => i.status === "pipeline" || i.status === "filmed");
-            const mainItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, data.items) === "main"));
-            const secondaryItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, data.items) === "secondary"));
+            const mainItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, liveItems) === "main"));
+            const secondaryItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, liveItems) === "secondary"));
             const seedItems = sortByTrajectory(activeItems.filter((i) => i.status === "seed"));
-            const selected = selectedId ? data.items.find((i) => i.id === selectedId) ?? null : null;
+            const selected = selectedId ? liveItems.find((i) => i.id === selectedId) ?? null : null;
 
             const renderOrderedCard = (item: StudioItem, idx: number, colList: StudioItem[], colKind: "main" | "secondary" | "seed") => {
               const dropState = cardDrop?.id === item.id ? cardDrop.pos : null;
@@ -648,7 +751,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     currentPriority={
                       selected.status === "seed"
                         ? "seed"
-                        : itemPriorityUi(selected, data.items)
+                        : itemPriorityUi(selected, liveItems)
                     }
                     voiceDraft={voiceDraft}
                     setVoiceDraft={setVoiceDraft}
@@ -711,6 +814,7 @@ function PostItNote({
   return (
     <article
       className="postit-card"
+      data-flip-id={item.id}
       data-paper={paper}
       data-top={colKind === "main"}
       data-dragging={dragging}

@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Compass,
   FileText,
+  GripVertical,
   HelpCircle,
   MapPin,
   Pause,
@@ -15,11 +16,12 @@ import {
   StickyNote,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import type { OfficeState, QuestLogEntry } from "../server/types.ts";
 import type { Stage } from "../world/stage.ts";
 import { nameOf, usd } from "./bits.tsx";
 import { useOffice, type View } from "./context.ts";
+import { useFlipContainer } from "./flip.ts";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
 
@@ -40,14 +42,101 @@ interface GuideReply {
 }
 
 export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView }: QuestHudProps) {
-  const { act, busy } = useOffice();
+  const { act, actOptimistic, busy } = useOffice();
   const topic = state.topic?.name ?? "oiga-esto";
-  const quests = state.quests ?? [];
+  const serverQuests = state.quests ?? [];
+  const flip = useFlipContainer<HTMLUListElement>();
+  const [optimisticQuests, setOptimisticQuests] = useState<QuestLogEntry[] | null>(null);
+  const inFlightRef = useRef(0);
+  const [draggingIdeaId, setDraggingIdeaId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ ideaId: string; pos: "before" | "after" } | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [quickCtx, setQuickCtx] = useState("");
 
+  useEffect(() => {
+    if (inFlightRef.current === 0) {
+      setOptimisticQuests(null);
+    }
+  }, [state.quests]);
+
+  const quests = optimisticQuests ?? serverQuests;
+
+  useLayoutEffect(() => {
+    flip.play();
+  }, [quests, flip]);
+
   if (!quests.length) return null;
+
+  const reorderQuestRow = async (ideaId: string, beforeIdeaId: string | null) => {
+    setDraggingIdeaId(null);
+    setDropTarget(null);
+    const baseList = optimisticQuests ?? serverQuests;
+    const activeRows = baseList.filter((q) => Boolean(q.ideaId));
+    const tertiaryRows = baseList.filter((q) => !q.ideaId);
+    const moving = activeRows.find((q) => q.ideaId === ideaId);
+    if (!moving) return;
+
+    const others = activeRows.filter((q) => q.ideaId !== ideaId);
+    if (beforeIdeaId && beforeIdeaId !== ideaId) {
+      const bIdx = others.findIndex((q) => q.ideaId === beforeIdeaId);
+      if (bIdx >= 0) others.splice(bIdx, 0, moving);
+      else others.push(moving);
+    } else {
+      others.push(moving);
+    }
+
+    const nextActive = others.map((q, idx) => ({
+      ...q,
+      isMostRecent: idx === 0 && others.length > 1,
+    }));
+    const nextAll = [...nextActive, ...tertiaryRows];
+
+    flip.snapshot();
+    setOptimisticQuests(nextAll);
+
+    inFlightRef.current += 1;
+    const ok = await actOptimistic({
+      action: "reorder-idea",
+      topic,
+      id: ideaId,
+      status: moving.status ?? "pipeline",
+      beforeId: beforeIdeaId,
+      unifiedActive: true,
+    });
+    inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+
+    if (!ok) {
+      flip.snapshot();
+      setOptimisticQuests(baseList);
+    }
+  };
+
+  const toggleQuestTierFast = async (q: QuestLogEntry) => {
+    if (!q.ideaId || (q.tier !== "main" && q.tier !== "secondary")) return;
+    const nextPriority = q.tier === "main" ? "secondary" : "main";
+    const baseList = optimisticQuests ?? serverQuests;
+    setOptimisticQuests(
+      baseList.map((row) =>
+        row.id === q.id
+          ? {
+              ...row,
+              tier: nextPriority,
+              tierLabel: nextPriority === "main" ? "Principal" : "Secundaria",
+            }
+          : row,
+      ),
+    );
+    inFlightRef.current += 1;
+    const ok = await actOptimistic({
+      action: "update-idea",
+      topic,
+      id: q.ideaId,
+      priority: nextPriority,
+    });
+    inFlightRef.current = Math.max(0, inFlightRef.current - 1);
+    if (!ok) setOptimisticQuests(baseList);
+  };
 
   const runQuestCta = (q: QuestLogEntry) => {
     playClick();
@@ -124,13 +213,82 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
       </header>
 
       {!collapsed && (
-        <ul className="poe-list">
+        <ul ref={flip.ref} className="poe-list">
           {quests.map((q, idx) => {
             const open = expandedId === q.id;
             const canToggleTier = Boolean(q.ideaId && (q.tier === "main" || q.tier === "secondary"));
+            const activePieceQuests = quests.filter((x) => Boolean(x.ideaId));
+            const activeIdx = q.ideaId ? activePieceQuests.findIndex((x) => x.ideaId === q.ideaId) : -1;
+            const dropPos = q.ideaId && dropTarget?.ideaId === q.ideaId ? dropTarget.pos : undefined;
             return (
-              <li key={q.id} className="poe-item" data-tier={q.tier} data-open={open}>
-                <div className="poe-row-wrap">
+              <li
+                key={q.id}
+                data-flip-id={q.id}
+                className="poe-item"
+                data-tier={q.tier}
+                data-open={open}
+                data-dragging={Boolean(q.ideaId && draggingIdeaId === q.ideaId)}
+                data-drop={dropPos}
+                onDragOver={
+                  q.ideaId
+                    ? (e: DragEvent<HTMLLIElement>) => {
+                        if (!draggingIdeaId || draggingIdeaId === q.ideaId) return;
+                        e.preventDefault();
+                        e.dataTransfer.dropEffect = "move";
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                        if (dropTarget?.ideaId !== q.ideaId || dropTarget?.pos !== pos) {
+                          setDropTarget({ ideaId: q.ideaId!, pos });
+                        }
+                      }
+                    : undefined
+                }
+                onDragLeave={
+                  q.ideaId
+                    ? (e: DragEvent<HTMLLIElement>) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null) && dropTarget?.ideaId === q.ideaId) {
+                          setDropTarget(null);
+                        }
+                      }
+                    : undefined
+                }
+                onDrop={
+                  q.ideaId
+                    ? (e: DragEvent<HTMLLIElement>) => {
+                        e.preventDefault();
+                        const dragged = e.dataTransfer.getData("text/plain") || draggingIdeaId;
+                        if (!dragged || dragged === q.ideaId) {
+                          setDropTarget(null);
+                          return;
+                        }
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                        const beforeIdeaId =
+                          pos === "before"
+                            ? q.ideaId!
+                            : activePieceQuests[activeIdx + 1]?.ideaId ?? null;
+                        void reorderQuestRow(dragged, beforeIdeaId);
+                      }
+                    : undefined
+                }
+              >
+                <div
+                  className="poe-row-wrap"
+                  draggable={Boolean(q.ideaId)}
+                  onDragStart={
+                    q.ideaId
+                      ? (e: DragEvent<HTMLDivElement>) => {
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", q.ideaId!);
+                          setDraggingIdeaId(q.ideaId!);
+                        }
+                      : undefined
+                  }
+                  onDragEnd={() => {
+                    setDraggingIdeaId(null);
+                    setDropTarget(null);
+                  }}
+                >
                   {canToggleTier ? (
                     <button
                       type="button"
@@ -144,15 +302,8 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                       aria-label={q.tier === "main" ? "Cambiar a Misión Secundaria" : "Marcar como Misión Principal"}
                       onClick={(e) => {
                         e.stopPropagation();
-                        void act(
-                          {
-                            action: "update-idea",
-                            topic,
-                            id: q.ideaId!,
-                            priority: q.tier === "main" ? "secondary" : "main",
-                          },
-                          "stay",
-                        );
+                        playClick();
+                        void toggleQuestTierFast(q);
                       }}
                     >
                       {q.tier === "main" ? "◆" : "◇"}
@@ -167,6 +318,7 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                     type="button"
                     className="poe-row"
                     aria-expanded={open}
+                    title={q.ideaId ? "Clic para desplegar o arrastra para cambiar el orden" : undefined}
                     onClick={() => {
                       playClick();
                       setQuickCtx("");
@@ -181,6 +333,11 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                       </div>
                       <small>{q.objective}</small>
                     </div>
+                    {q.ideaId && (
+                      <span className="poe-drag-grip" aria-hidden title="Arrastra para cambiar de orden">
+                        <GripVertical size={12} />
+                      </span>
+                    )}
                   </button>
                 </div>
 
@@ -274,37 +431,20 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
                               ? "Pasar a Misión Secundaria (azul) para trabajar después"
                               : "Sumar a tus Misiones Principales (doradas)"
                           }
-                          onClick={() =>
-                            void act(
-                              {
-                                action: "update-idea",
-                                topic,
-                                id: q.ideaId!,
-                                priority: q.tier === "main" ? "secondary" : "main",
-                              },
-                              "stay",
-                            )
-                          }
+                          onClick={() => (playClick(), void toggleQuestTierFast(q))}
                         >
                           {q.tier === "main" ? "◇ Hacer Secundaria" : "◆ Hacer Principal"}
                         </button>
-                        {idx > 0 && (
+                        {idx > 0 && q.ideaId && (
                           <button
                             type="button"
                             disabled={busy}
                             title="Subir al primer lugar de la lista sin cambiar su color"
-                            onClick={() =>
-                              void act(
-                                {
-                                  action: "update-idea",
-                                  topic,
-                                  id: q.ideaId!,
-                                  status: q.status === "seed" ? "pipeline" : q.status,
-                                  promoteFirst: true,
-                                },
-                                "stay",
-                              )
-                            }
+                            onClick={() => {
+                              playClick();
+                              const firstIdeaId = quests.find((x) => Boolean(x.ideaId))?.ideaId ?? null;
+                              void reorderQuestRow(q.ideaId!, firstIdeaId);
+                            }}
                           >
                             <ArrowUp size={11} aria-hidden />
                             Subir 1.ª

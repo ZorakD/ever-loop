@@ -45,6 +45,8 @@ export interface OfficeTools {
   back(): void;
   /** Send an action and show what happened. Resolves to false when it failed. */
   act(action: Action, after?: "close" | "stay" | "back"): Promise<boolean>;
+  /** Non-blocking background save for instant optimistic drag-and-drop UI (returns false and shows error notice if save fails). */
+  actOptimistic(action: Action): Promise<boolean>;
   busy: boolean;
   watch(session: string): Promise<void>;
   /** Puts the cursor where messages to the team are written. */

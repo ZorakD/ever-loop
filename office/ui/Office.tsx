@@ -251,6 +251,19 @@ export function Office() {
     }
   };
 
+  const actOptimistic = async (action: Action): Promise<boolean> => {
+    try {
+      const said = await send(action);
+      void ask.current();
+      playSave();
+      setNotice({ text: said, wrong: false });
+      return true;
+    } catch (e) {
+      setNotice({ text: (e as Error).message, wrong: true });
+      return false;
+    }
+  };
+
   const switchChannel = (topicId: string) => {
     if (state?.topic?.name === topicId) return;
     setRetroFocus(false);
@@ -432,6 +445,7 @@ export function Office() {
     swap,
     back,
     act,
+    actOptimistic,
     busy,
     watch,
     compose,

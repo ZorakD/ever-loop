@@ -9563,3 +9563,58 @@ img[data-known="false"] {
   margin-top: 2px;
   color: #f4b350;
 }
+
+
+/* --- Reordenamiento arrastrable directo en el Rastreador de Misiones (PoE Tracker) --- */
+
+.poe-item {
+  position: relative;
+}
+
+.poe-row-wrap[draggable="true"] {
+  cursor: grab;
+}
+
+.poe-row-wrap[draggable="true"]:active {
+  cursor: grabbing;
+}
+
+.poe-item[data-dragging="true"] {
+  opacity: 0.42;
+}
+
+.poe-item[data-drop="before"]::before,
+.poe-item[data-drop="after"]::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 3px;
+  border-radius: 999px;
+  background: #ffae42;
+  box-shadow: 0 0 10px #ffae42;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.poe-item[data-drop="before"]::before {
+  top: -2px;
+}
+
+.poe-item[data-drop="after"]::after {
+  bottom: -2px;
+}
+
+.poe-drag-grip {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  color: var(--soft);
+  opacity: 0;
+  margin-left: 4px;
+  transition: opacity 120ms ease;
+}
+
+.poe-row-wrap:hover .poe-drag-grip {
+  opacity: 0.68;
+}

@@ -358,6 +358,7 @@ export function reorderBoardItem(
   targetStatus: ContentStatus,
   beforeId?: string | null,
   targetPriority?: QuestPriority,
+  unifiedActive = false,
 ): StudioItem {
   const idx = board.items.findIndex((i) => i.id === id);
   if (idx < 0) throw new Error("esa idea ya no está en el tablero");
@@ -365,30 +366,43 @@ export function reorderBoardItem(
   const prevIsActive = prev.status === "pipeline" || prev.status === "filmed";
   const prevPriority = resolveItemPriority(prev, board.items);
 
-  // Si ya tenía clips grabados (`filmed`) y se mueve entre Principales y Secundarias, conserva `filmed`!
-  const effectiveStatus: ContentStatus =
-    targetPriority && prev.status === "filmed" && targetStatus === "pipeline" ? "filmed" : targetStatus;
+  // En modo `unifiedActive` (reordenando directo en el Rastreador de Misiones de la derecha),
+  // cada misión conserva intacto tanto su `status` (`pipeline`/`filmed`) como su color (`main`/`secondary`).
+  const effectiveStatus: ContentStatus = unifiedActive
+    ? (prevIsActive ? prev.status : "pipeline")
+    : targetPriority && prev.status === "filmed" && targetStatus === "pipeline"
+      ? "filmed"
+      : targetStatus;
+
   const nextPriority: QuestPriority | undefined =
     effectiveStatus === "pipeline" || effectiveStatus === "filmed"
-      ? (targetPriority ?? prevPriority)
+      ? (unifiedActive ? prevPriority : (targetPriority ?? prevPriority))
       : prev.priority;
 
-  const sameColumn =
-    targetPriority !== undefined
-      ? prevIsActive && prevPriority === targetPriority
-      : prev.status === effectiveStatus;
-
   const inTargetCol = (it: StudioItem): boolean => {
+    if (unifiedActive && (effectiveStatus === "pipeline" || effectiveStatus === "filmed")) {
+      return it.status === "pipeline" || it.status === "filmed";
+    }
     if (targetPriority !== undefined && (effectiveStatus === "pipeline" || effectiveStatus === "filmed")) {
       return (it.status === "pipeline" || it.status === "filmed") && resolveItemPriority(it, board.items) === targetPriority;
     }
     return it.status === effectiveStatus;
   };
 
-  // Captura los slots de tiempo actuales de la columna antes de mover, para no saltar sobre otras columnas al reordenar dentro de la misma
-  const existingSlots = board.items
-    .filter((it) => it.id !== id && inTargetCol(it))
-    .map((it) => it.touchedAt ?? 0);
+  const sameColumn = unifiedActive
+    ? prevIsActive
+    : targetPriority !== undefined
+      ? prevIsActive && prevPriority === targetPriority
+      : prev.status === effectiveStatus;
+
+  // Orden visual actual de los demás ítems en esa columna/lista (`touchedAt` descendente)
+  const otherColVisual = board.items
+    .map((item, i) => ({ item, i }))
+    .filter(({ item }) => item.id !== id && inTargetCol(item))
+    .sort((a, b) => (b.item.touchedAt ?? 0) - (a.item.touchedAt ?? 0) || a.i - b.i)
+    .map((x) => x.item);
+
+  const existingSlots = otherColVisual.map((it) => it.touchedAt ?? 0);
   if (sameColumn) existingSlots.push(prev.touchedAt ?? 0);
 
   const moved: StudioItem = {
@@ -398,47 +412,50 @@ export function reorderBoardItem(
     ...(effectiveStatus === "discarded" && !prev.discardReason ? { discardReason: "Descartada en el Muro de Post-its" } : {}),
     updatedAt: new Date().toISOString().slice(0, 10),
   };
-  board.items.splice(idx, 1);
 
+  const orderedCol = [...otherColVisual];
   if (beforeId && beforeId !== id) {
-    const targetIdx = board.items.findIndex((i) => i.id === beforeId);
-    if (targetIdx >= 0) {
-      board.items.splice(targetIdx, 0, moved);
-    } else {
-      board.items.push(moved);
-    }
+    const bIdx = orderedCol.findIndex((it) => it.id === beforeId);
+    if (bIdx >= 0) orderedCol.splice(bIdx, 0, moved);
+    else orderedCol.push(moved);
   } else {
-    let lastSame = -1;
-    for (let i = 0; i < board.items.length; i++) {
-      if (inTargetCol(board.items[i]!)) lastSame = i;
-    }
-    if (lastSame >= 0) board.items.splice(lastSame + 1, 0, moved);
-    else board.items.unshift(moved);
+    orderedCol.push(moved);
   }
 
-  // Asigna timestamps estrictamente descendentes dentro de la columna destino
-  const colMembers = board.items.filter(inTargetCol);
   if (!sameColumn) {
     const maxBoardTs = board.items.reduce((m, it) => Math.max(m, it.touchedAt ?? 0), 0);
     const minColTs = existingSlots.length ? Math.min(...existingSlots) : Date.now();
-    const landedIdx = colMembers.findIndex((it) => it.id === moved.id);
+    const landedIdx = orderedCol.findIndex((it) => it.id === moved.id);
     if (landedIdx <= 0) {
       existingSlots.push(Math.max(Date.now(), maxBoardTs + 10));
-    } else if (landedIdx >= colMembers.length - 1) {
+    } else if (landedIdx >= orderedCol.length - 1) {
       existingSlots.push(Math.max(1, minColTs - 10));
     } else {
-      const aboveTs = existingSlots.sort((a, b) => b - a)[landedIdx - 1] ?? Date.now();
+      const aboveTs = [...existingSlots].sort((a, b) => b - a)[landedIdx - 1] ?? Date.now();
       existingSlots.push(aboveTs - 1);
     }
   }
 
-  const sortedDesc = existingSlots.sort((a, b) => b - a);
+  const sortedDesc = [...existingSlots].sort((a, b) => b - a);
   let ceiling = sortedDesc[0] || Date.now();
-  for (let i = 0; i < colMembers.length; i++) {
+  for (let i = 0; i < orderedCol.length; i++) {
     const candidate = sortedDesc[i] ?? ceiling - 10;
     const assigned = i === 0 ? Math.max(candidate, 100) : Math.min(candidate, ceiling - 1);
-    colMembers[i]!.touchedAt = assigned;
+    orderedCol[i]!.touchedAt = assigned;
     ceiling = assigned;
+  }
+
+  // Reconstruye `board.items` preservando el orden exacto `orderedCol` para todos los miembros de esa columna
+  const colSet = new Set(orderedCol.map((it) => it.id));
+  const rest = board.items.filter((it) => it.id !== id && !colSet.has(it.id));
+  const firstColPos = board.items.findIndex((it) => colSet.has(it.id) || it.id === id);
+  if (firstColPos < 0) {
+    board.items = [...orderedCol, ...rest];
+  } else {
+    // Inserta el bloque ordenado de la columna manteniendo el resto de ítems intactos
+    const beforeBlock = board.items.slice(0, firstColPos).filter((it) => it.id !== id && !colSet.has(it.id));
+    const afterBlock = board.items.slice(firstColPos).filter((it) => it.id !== id && !colSet.has(it.id));
+    board.items = [...beforeBlock, ...orderedCol, ...afterBlock];
   }
   return moved;
 }
@@ -527,6 +544,8 @@ export function renderIdeaBankMarkdown(board: StudioBoard): string {
   return lines.join("\n") + "\n";
 }
 
+const remoteMemTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 async function writeTopicMarkdown(o: Office, topic: string, board: StudioBoard): Promise<void> {
   const dir = projectDir(o.paths, topic);
   mkdirSync(join(dir, "memory-seed", "state"), { recursive: true });
@@ -537,11 +556,29 @@ async function writeTopicMarkdown(o: Office, topic: string, board: StudioBoard):
   writeAtomic(join(dir, "memory-seed", "ideas", "banco.md"), bankMd);
 
   if (readState(o.paths, topic).memory_store_id) {
-    try {
-      const mem = o.memory(topic);
-      await Promise.all([mem.write("/state/pipeline.md", pipelineMd), mem.write("/ideas/banco.md", bankMd)]);
-    } catch {
-      // Local files stay authoritative even if offline.
+    const pushRemote = async () => {
+      try {
+        const mem = o.memory(topic);
+        await Promise.all([mem.write("/state/pipeline.md", pipelineMd), mem.write("/ideas/banco.md", bankMd)]);
+      } catch {
+        // Local files stay authoritative even if offline.
+      }
+    };
+
+    if (process.env.NODE_TEST_CONTEXT) {
+      await pushRemote();
+    } else {
+      // En vivo: guarda en disco local en <2ms y agrupa los envíos remotos a Anthropic en segundo plano para respuesta instantánea
+      const key = `${o.paths.root}::${topic}`;
+      const existing = remoteMemTimers.get(key);
+      if (existing) clearTimeout(existing);
+      remoteMemTimers.set(
+        key,
+        setTimeout(() => {
+          remoteMemTimers.delete(key);
+          void pushRemote();
+        }, 350),
+      );
     }
   }
 }

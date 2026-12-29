@@ -950,6 +950,23 @@ test("Path of Exile quest tracker supports multiple Principals, preserves each m
   assert.equal(state.quests![2]!.title, "Misión Gamma");
   assert.equal(state.quests![2]!.tier, "secondary");
 
+  // Direct drag-and-drop reorder in the right-side Quest Tracker (unifiedActive: true) moves Gamma above Alfa while preserving EVERY mission's color
+  await act({
+    action: "reorder-idea",
+    topic: "video-upscaling",
+    id: gamma.id,
+    status: "pipeline",
+    beforeId: alfa.id,
+    unifiedActive: true,
+  });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests![0]!.title, "Misión Beta");
+  assert.equal(state.quests![0]!.tier, "secondary");
+  assert.equal(state.quests![1]!.title, "Misión Gamma");
+  assert.equal(state.quests![1]!.tier, "secondary");
+  assert.equal(state.quests![2]!.title, "Misión Alfa");
+  assert.equal(state.quests![2]!.tier, "main");
+
   // Postponing Beta moves it out of active quests into seeds
   await act({ action: "update-idea", topic: "video-upscaling", id: beta.id, status: "seed" });
   state = await o.state({ session: null, seq: 0, screens: 0 });

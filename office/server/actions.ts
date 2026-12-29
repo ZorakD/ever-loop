@@ -99,6 +99,7 @@ export const actionSchema = z.discriminatedUnion("action", [
     status: z.enum(STATUSES),
     beforeId: z.string().max(120).nullable().optional(),
     priority: z.enum(PRIORITIES).optional(),
+    unifiedActive: z.boolean().optional(),
   }),
   z.object({ action: z.literal("nudge-idea"), topic: name, id: z.string().max(120).optional() }),
   z.object({ action: z.literal("set-auto-nudge"), topic: name, enabled: z.boolean() }),
@@ -463,11 +464,12 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "reorder-idea": {
       requireTopic(a.topic, paths);
       const board = readStudio(paths, a.topic);
-      const moved = reorderBoardItem(board, a.id, a.status, a.beforeId, a.priority);
+      const moved = reorderBoardItem(board, a.id, a.status, a.beforeId, a.priority, Boolean(a.unifiedActive));
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
       if (a.status === "discarded") return `Descartada: "${moved.title}".`;
       if (a.status === "seed") return `"${moved.title}" quedó en Semillas.`;
+      if (a.unifiedActive) return `Orden actualizado para "${moved.title}".`;
       if (a.priority === "main") return `"${moved.title}" quedó en tus Misiones Principales (doradas).`;
       if (a.priority === "secondary") return `"${moved.title}" quedó en tus Misiones Secundarias (azules).`;
       return `Orden actualizado para "${moved.title}".`;
