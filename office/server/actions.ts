@@ -649,7 +649,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     }
 
     case "test-gemini-key": {
-      await checkGeminiKey();
+      await checkGeminiKey(undefined, fetch, paths);
       return "Google AI Studio conectada y verificada ($0 consumidos).";
     }
 

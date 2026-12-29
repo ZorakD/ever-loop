@@ -74,7 +74,8 @@ export function isEnvFromFile(key: string): boolean {
   return fromFile.has(key);
 }
 
-const isAllowedEnvKey = (key: string): boolean => key === "ANTHROPIC_API_KEY" || key.startsWith("EVERLOOP_");
+const isAllowedEnvKey = (key: string): boolean =>
+  key === "ANTHROPIC_API_KEY" || key === "GEMINI_API_KEY" || key.startsWith("EVERLOOP_");
 
 /**
  * Read EVERLOOP_* settings and a non-empty ANTHROPIC_API_KEY from the

@@ -245,10 +245,12 @@ test("keys and tokens save to .env without returning secrets to the browser", as
   const saved = {
     ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY,
     EVERLOOP_GITHUB_TOKEN: process.env.EVERLOOP_GITHUB_TOKEN,
+    GEMINI_API_KEY: process.env.GEMINI_API_KEY,
     EVERLOOP_VERCEL_TOKEN: process.env.EVERLOOP_VERCEL_TOKEN,
   };
   delete process.env.ANTHROPIC_API_KEY;
   delete process.env.EVERLOOP_GITHUB_TOKEN;
+  delete process.env.GEMINI_API_KEY;
   delete process.env.EVERLOOP_VERCEL_TOKEN;
   t.after(() => {
     for (const [k, v] of Object.entries(saved)) {
@@ -269,6 +271,11 @@ test("keys and tokens save to .env without returning secrets to the browser", as
   const ghRes = await act({ action: "set-env", name: "EVERLOOP_GITHUB_TOKEN", value: ghSecret });
   assert.equal(ghRes.status, 200);
   assert.equal(process.env.EVERLOOP_GITHUB_TOKEN, ghSecret);
+
+  const geminiSecret = "AIzaSyD_super_secret_gemini_key_7788";
+  const geminiRes = await act({ action: "set-env", name: "GEMINI_API_KEY", value: geminiSecret });
+  assert.equal(geminiRes.status, 200);
+  assert.equal(process.env.GEMINI_API_KEY, geminiSecret);
 
   const list = (await ask("/api/list?name=env")).body as Array<{ name: string; source: string; inFile: boolean; preview: string | null }>;
   assert.deepEqual(list.map((k) => k.name), ["ANTHROPIC_API_KEY", "EVERLOOP_GITHUB_TOKEN", "GEMINI_API_KEY", "EVERLOOP_VERCEL_TOKEN"]);

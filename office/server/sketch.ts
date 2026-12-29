@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { loadEnvFile } from "../../src/cli/commands.ts";
 import type { Paths } from "../../src/paths.ts";
 import { readStudio, saveStudio } from "./content.ts";
 import type { Office } from "./office.ts";
@@ -19,11 +20,13 @@ export const SKETCH_IMAGE_SIZE = "1K";
 export const SKETCH_USD = 0.0336;
 export const SKETCH_ASPECTS = ["9:16", "16:9"] as const satisfies readonly SketchAspect[];
 
-export function hasGeminiKey(): boolean {
+export function hasGeminiKey(paths?: Paths): boolean {
+  if (!process.env.GEMINI_API_KEY?.trim() && paths) loadEnvFile(paths.root);
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 
-function requireGeminiKey(override?: string): string {
+function requireGeminiKey(override?: string, paths?: Paths): string {
+  if (!override && !process.env.GEMINI_API_KEY?.trim() && paths) loadEnvFile(paths.root);
   const key = (override ?? process.env.GEMINI_API_KEY ?? "").trim();
   if (!key) {
     throw new Error("Configura primero tu GEMINI_API_KEY en Equipo y ajustes › Llaves y tokens.");
@@ -67,8 +70,8 @@ async function describeGoogleProblem(res: Response): Promise<Error> {
 }
 
 /** Verifies whether Google AI Studio accepts the configured key. Free ($0): reads `/v1beta/models`. */
-export async function checkGeminiKey(override?: string, fetcher: typeof fetch = fetch): Promise<void> {
-  const key = requireGeminiKey(override);
+export async function checkGeminiKey(override?: string, fetcher: typeof fetch = fetch, paths?: Paths): Promise<void> {
+  const key = requireGeminiKey(override, paths);
   let res: Response;
   try {
     res = await fetcher(`${GEMINI_API_BASE}/models`, {
@@ -130,7 +133,7 @@ function extractImageBuffer(said: unknown): Buffer | null {
 
 export function readCoverSketch(paths: Paths, ideaId: string): SketchView {
   const file = sketchFile(paths, ideaId);
-  const hasKey = hasGeminiKey();
+  const hasKey = hasGeminiKey(paths);
   if (!existsSync(file)) return { exists: false, dataUrl: null, hasKey };
   const bytes = readFileSync(file);
   return {
@@ -145,7 +148,7 @@ export async function generateCoverSketch(
   opts: { topic: string; ideaId: string; aspect: SketchAspect; prompt?: string },
   fetcher: typeof fetch = fetch,
 ): Promise<{ prompt: string; aspect: SketchAspect; bytes: number }> {
-  const key = requireGeminiKey();
+  const key = requireGeminiKey(undefined, o.paths);
   const board = readStudio(o.paths, opts.topic);
   const idx = board.items.findIndex((i) => i.id === opts.ideaId);
   if (idx < 0) throw new Error("esa idea ya no está en el tablero");
