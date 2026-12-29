@@ -99,6 +99,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
   const [font, setFont] = useState("sans-serif");
   const labels = useRef(new Map<string, HTMLElement>());
   const dragging = useRef(false);
+  const movedPx = useRef(0);
   const handledClick = useRef(false);
   const { world, storeys } = stage;
   const inside = stage.lid === 1;
@@ -143,16 +144,27 @@ export const Scene = memo(function Scene(props: SceneProps) {
     else labels.current.delete(name);
   };
 
+  const handleSceneClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.button !== 0 || !(e.target instanceof HTMLCanvasElement) || movedPx.current > 5) return;
+    const wasHandled = handledClick.current;
+    handledClick.current = false;
+    if (!wasHandled) props.onEmptyClick?.();
+  };
+
   return (
-    <div className="scene" data-pointing={hovered !== null || thing !== null || desk !== null || storey !== null}>
+    <div
+      className="scene"
+      data-pointing={hovered !== null || thing !== null || desk !== null || storey !== null}
+      onClick={handleSceneClick}
+    >
       <Canvas
         shadows={{ type: PCFShadowMap }}
         events={pointing}
         gl={{ antialias: false, powerPreference: "high-performance" }}
         dpr={[1, 1.5]}
-        camera={{ fov: 21, near: 4, far: FAR, position: [14, 18, 22] }}
+        camera={{ fov: 21, near: 2, far: FAR, position: [14, 18, 22] }}
       >
-        <Rig {...props} dragging={dragging} handledClick={handledClick} />
+        <Rig {...props} dragging={dragging} movedPx={movedPx} handledClick={handledClick} />
         <Loop {...props} labels={labels} onRedraw={() => redraw((n) => n + 1)} />
         <Lighting inside={props.light} outside={props.daylight} stage={stage} design={props.design} showExterior={showExterior} still={props.still} />
         {showExterior && (
@@ -297,7 +309,9 @@ export const Scene = memo(function Scene(props: SceneProps) {
                   ? "Alejar del tablero"
                   : thing === "ideas" && props.atIdeas
                     ? "Alejar del muro de post-its"
-                    : things[thing]}
+                    : thing === "retro" && props.atRetro
+                      ? "Alejar del rincón gamer"
+                      : things[thing]}
             </span>
           </div>
         )}
@@ -444,9 +458,9 @@ function Loop({ stage, style, insets, still, labels, onRedraw, onChange, onReady
       const [w, h] = [el.offsetWidth, el.offsetHeight];
       let x = (at.x * 0.5 + 0.5) * size.width;
       let y = (0.5 - at.y * 0.5) * size.height;
-      if (a?.bubble) {
+      if (a?.bubble || name.startsWith("thing ") || name.startsWith("desk ")) {
         x = Math.min(Math.max(x, w / 2 + 8), size.width - insets.right - w / 2 - 8);
-        y = Math.max(y, insets.top + h);
+        y = Math.max(y, insets.top + h + 8);
       }
       placed.push({ el, x, y, w, h, z: at.z, front: el.dataset.front === "true" });
     }
@@ -511,11 +525,12 @@ function Rig({
   still,
   home,
   onMoved,
-  onEmptyClick,
   dragging,
+  movedPx,
   handledClick,
-}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atIdeas" | "atRetro" | "still" | "home" | "onMoved" | "onEmptyClick"> & {
+}: Pick<SceneProps, "stage" | "design" | "insets" | "chosen" | "facing" | "atIdeas" | "atRetro" | "still" | "home" | "onMoved"> & {
   dragging: RefObject<boolean>;
+  movedPx: RefObject<number>;
   handledClick: RefObject<boolean>;
 }) {
   const { gl, size } = useThree();
@@ -527,8 +542,6 @@ function Rig({
   const opening = useRef(0);
   const level = useRef(stage.level);
   const lift = useRef(0);
-  const onEmptyRef = useRef(onEmptyClick);
-  onEmptyRef.current = onEmptyClick;
   const { outside } = stage;
 
   useEffect(() => {
@@ -551,7 +564,6 @@ function Rig({
     if (!still) opening.current = 1;
     const el = gl.domElement;
     let down: { x: number; y: number } | null = null;
-    let movedPx = 0;
     const taken = () => {
       const hadAuto = goal.current !== null || opening.current > 0 || lift.current !== 0;
       goal.current = null;
@@ -561,13 +573,13 @@ function Rig({
     };
     const press = (e: PointerEvent) => {
       down = { x: e.clientX, y: e.clientY };
-      movedPx = 0;
+      movedPx.current = 0;
       handledClick.current = false;
     };
     const move = (e: PointerEvent) => {
       if (!down) return;
       const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-      if (dist > movedPx) movedPx = dist;
+      if (dist > movedPx.current) movedPx.current = dist;
       if (dist > 3) {
         dragging.current = true;
         taken();
@@ -577,14 +589,7 @@ function Rig({
       down = null;
       dragging.current = false;
     };
-    const onCanvasClick = (e: MouseEvent) => {
-      if (e.button !== 0 || movedPx > 5) return;
-      queueMicrotask(() => {
-        if (!handledClick.current) onEmptyRef.current?.();
-      });
-    };
     el.addEventListener("pointerdown", press);
-    el.addEventListener("click", onCanvasClick);
     el.addEventListener("wheel", taken, { passive: true });
     addEventListener("pointermove", move);
     addEventListener("pointerup", release);
@@ -594,7 +599,6 @@ function Rig({
     return () => {
       c.dispose();
       el.removeEventListener("pointerdown", press);
-      el.removeEventListener("click", onCanvasClick);
       el.removeEventListener("wheel", taken);
       removeEventListener("pointermove", move);
       removeEventListener("pointerup", release);
@@ -602,7 +606,7 @@ function Rig({
       removeEventListener("blur", release);
       document.removeEventListener("visibilitychange", release);
     };
-  }, [camera, gl, onMoved, dragging, handledClick]);
+  }, [camera, gl, onMoved, dragging, movedPx, handledClick]);
 
   useEffect(() => {
     goal.current = { name: chosen };

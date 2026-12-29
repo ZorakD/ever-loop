@@ -520,6 +520,7 @@ export function OriCat({
         userData={COLLIDER}
         onClick={handleClick}
         onPointerOver={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))}
         onPointerOut={() => onHover(false)}
       >
         <boxGeometry args={[0.44, 0.4, 0.54]} />

@@ -495,8 +495,9 @@ export function Office() {
       setBoardFocus(false);
       setIdeasFocus(false);
       setBoardDossierOpen(false);
-      if (retroFocus && !moved) {
+      if (retroFocus) {
         setRetroFocus(false);
+        setHome((n) => n + 1);
       } else {
         setRetroFocus(true);
         setHome((n) => n + 1);
@@ -638,7 +639,7 @@ export function Office() {
                 }}
               >
                 <Scan size={16} strokeWidth={1.8} aria-hidden />
-                {stage.outside ? "Centrar edificio" : boardFocus ? "Alejar del tablero" : ideasFocus ? "Alejar de post-its" : "Mostrar toda la oficina"}
+                {stage.outside ? "Centrar edificio" : boardFocus ? "Alejar del tablero" : ideasFocus ? "Alejar de post-its" : retroFocus ? "Alejar del rincón gamer" : "Mostrar toda la oficina"}
               </button>
             )}
             {!view && (

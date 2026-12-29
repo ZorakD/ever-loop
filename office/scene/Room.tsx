@@ -414,6 +414,7 @@ function Workplace({ desk, world, on }: { desk: Desk; world: World; on: boolean 
         click();
       }),
     onPointerOver: point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true, e.object))),
+    onPointerMove: point && ((e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), point(true, e.object))),
     onPointerOut: point && ((e: ThreeEvent<PointerEvent>) => point(false, e.object)),
   };
   return (
@@ -1565,10 +1566,8 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
         clearTimeout(hoverTimer.current);
         hoverTimer.current = null;
       }
-      if (currentHover.current !== next) {
-        currentHover.current = next;
-        onHover(next);
-      }
+      currentHover.current = next;
+      onHover(next);
       return;
     }
     if (obj && currentHover.current) {
@@ -1599,10 +1598,8 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
         clearTimeout(deskTimer.current);
         deskTimer.current = null;
       }
-      if (currentDesk.current !== deskId) {
-        currentDesk.current = deskId;
-        onDesk(deskId);
-      }
+      currentDesk.current = deskId;
+      onDesk(deskId);
       return;
     }
     if (obj) {
@@ -1630,6 +1627,7 @@ export const Room = memo(function Room({ world, busy, computers, boardLook, boar
         onThing(name);
       }}
       onPointerOver={(e) => (e.stopPropagation(), setStableHover(name, e.object))}
+      onPointerMove={(e) => (e.stopPropagation(), setStableHover(name, e.object))}
       onPointerOut={(e) => setStableHover(null, e.object)}
     >
       {children}

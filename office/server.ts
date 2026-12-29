@@ -32,6 +32,10 @@ function scheduleAutoShutdown(delayMs: number): void {
   if (shutdownTimer) clearTimeout(shutdownTimer);
   shutdownTimer = setTimeout(() => {
     if (openWindows > 0) return;
+    if (Date.now() - lastBrowserSeenAt < 10_000) {
+      scheduleAutoShutdown(12_000);
+      return;
+    }
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 1_500).unref();
   }, delayMs);
@@ -62,14 +66,18 @@ server.on("request", (req, res) => {
       "X-Accel-Buffering": "no",
     });
     res.write(":ok\n\n");
+    const keepAlive = setInterval(() => {
+      if (!res.writableEnded && !res.destroyed) res.write(":\n\n");
+    }, 25_000);
+    keepAlive.unref();
     let closed = false;
     const onGone = () => {
       if (closed) return;
       closed = true;
+      clearInterval(keepAlive);
       openWindows = Math.max(0, openWindows - 1);
       if (openWindows === 0) scheduleAutoShutdown(12_000);
     };
-    req.on("close", onGone);
     res.on("close", onGone);
     return;
   }

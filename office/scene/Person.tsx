@@ -343,7 +343,13 @@ export function Person({
   return (
     <>
       <primitive object={figure.root} />
-      <mesh ref={hit} onClick={choose} onPointerOver={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))} onPointerOut={() => onHover(false)}>
+      <mesh
+        ref={hit}
+        onClick={choose}
+        onPointerOver={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))}
+        onPointerMove={(e: ThreeEvent<PointerEvent>) => (e.stopPropagation(), onHover(true))}
+        onPointerOut={() => onHover(false)}
+      >
         <cylinderGeometry args={[0.32, 0.34, 1.72, 8]} />
         <meshBasicMaterial visible={false} />
       </mesh>
