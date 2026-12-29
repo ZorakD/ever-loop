@@ -22,7 +22,7 @@ import { scheduleVaultBackup } from "./vault.ts";
 export const STAGES = ["idea", "premise", "script", "rundown", "edit", "published"] as const satisfies readonly ContentStage[];
 export const STATUSES = ["seed", "pipeline", "filmed", "published", "discarded"] as const satisfies readonly ContentStatus[];
 export const PRIORITIES = ["main", "secondary"] as const satisfies readonly QuestPriority[];
-export const PILLAR_IDS = ["curiosity", "tension", "zoom", "pace", "unexpected", "personal", "takeaway"] as const satisfies readonly PillarId[];
+export const PILLAR_IDS = ["curiosity", "tension", "zoom", "pace", "unexpected", "personal", "takeaway", "vocabulary"] as const satisfies readonly PillarId[];
 export const PILLAR_STATES = ["pending", "yes", "skip"] as const satisfies readonly PillarState[];
 
 function cleanPillars(raw: unknown): Partial<Record<PillarId, PillarState>> | undefined {

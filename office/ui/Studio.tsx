@@ -47,6 +47,7 @@ const PILLARS: Array<{ id: PillarId; name: string; hint: string }> = [
   { id: "unexpected", name: "5. Introducir algo inesperado", hint: "Giro o dato contraintuitivo" },
   { id: "personal", name: "6. Usar historias personales", hint: "Anécdota o experiencia real tuya" },
   { id: "takeaway", name: "7. Cerrar con un takeaway", hint: "Reflexión o aprendizaje honesto al final" },
+  { id: "vocabulary", name: "8. Enseñar una palabra precisa (pasivamente)", hint: "Usarla y explicarla de pasada dentro del relato, sin sonar académico ni cerrar con 'la palabra del día'" },
 ];
 
 const NEXT_PILLAR: Record<PillarState, PillarState> = { pending: "yes", yes: "skip", skip: "pending" };
@@ -586,7 +587,7 @@ function IdeaTile({ item, shared, spotlight, onOpen }: { item: StudioItem; share
               {ch.label}
             </span>
           )}
-          {yesCount > 0 && <span className="pillar-mini">{yesCount}/7</span>}
+          {yesCount > 0 && <span className="pillar-mini">{yesCount}/{PILLARS.length}</span>}
           {qCount > 0 && <span className="question-mini">🧠 {qCount}</span>}
           {item.needsQuestions && qCount === 0 && <span className="question-mini">❓ Pide preg.</span>}
         </span>
@@ -996,13 +997,13 @@ function IdeaDetail({
       {/* Opciones avanzadas plegadas para mantener la ficha minimalista y sin abrumar */}
       {!deleting && !discarding && (
         <details className="studio-advanced" open={Boolean(dates.script || dates.shoot || dates.edit || dates.publish || includedCount > 0)}>
-          <summary>Opciones avanzadas de la pieza (Fechas en calendario y checklist de 7 Pilares)</summary>
+          <summary>Opciones avanzadas de la pieza (Fechas en calendario y checklist de {PILLARS.length} Pilares)</summary>
           <div className="studio-advanced-body">
             <div className="studio-card pillars-card">
               <div className="pillars-head">
-                <h4>Checklist consciente: 7 Pilares</h4>
+                <h4>Checklist consciente: {PILLARS.length} Pilares</h4>
                 <small>
-                  {includedCount} incluidos · {skippedCount} omitidos a propósito · {7 - includedCount - skippedCount} pendientes
+                  {includedCount} incluidos · {skippedCount} omitidos a propósito · {PILLARS.length - includedCount - skippedCount} pendientes
                 </small>
               </div>
               <p className="pillars-tip">Haz clic en cada pilar para alternar: <b>Incluido</b> → <b>Omitido a propósito</b> (por tiempo o temática) → <b>Pendiente</b>.</p>

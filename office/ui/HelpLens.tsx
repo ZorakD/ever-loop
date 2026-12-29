@@ -147,7 +147,7 @@ export function describeCurrentContext(opts: {
         return {
           where: "Banco de ideas (Vista de lista)",
           doing:
-            "Estás viendo todas tus ideas agrupadas por categoría o editando la ficha detallada (fechas, 7 pilares y notas de voz) de una pieza. Todo cambio local aquí cuesta $0.",
+            "Estás viendo todas tus ideas agrupadas por categoría o editando la ficha detallada (fechas, 8 pilares y notas de voz) de una pieza. Todo cambio local aquí cuesta $0.",
         };
       case "pipeline":
         return {
@@ -744,7 +744,7 @@ export function inspectTargetAt(rawTarget: EventTarget | null): InspectedTarget 
           costLabel: "Ver ficha: Gratis · $0",
           costKind: "free",
           summary:
-            "Aterriza los 3 caminos, los ganchos, el guion hablado en tu tono natural colombiano y la escaleta A/V aplicando los 7 pilares de retención.",
+            "Aterriza los 3 caminos, los ganchos, el guion hablado en tu tono natural colombiano y la escaleta A/V aplicando los 8 pilares de narrativa y retención.",
         },
       };
     }

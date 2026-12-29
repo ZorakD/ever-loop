@@ -282,7 +282,7 @@ export interface EnvKeyInfo {
 
 export type ContentStage = "idea" | "premise" | "script" | "rundown" | "edit" | "published";
 export type ContentStatus = "seed" | "pipeline" | "filmed" | "published" | "discarded";
-export type PillarId = "curiosity" | "tension" | "zoom" | "pace" | "unexpected" | "personal" | "takeaway";
+export type PillarId = "curiosity" | "tension" | "zoom" | "pace" | "unexpected" | "personal" | "takeaway" | "vocabulary";
 export type PillarState = "pending" | "yes" | "skip";
 
 export interface ContentDates {
@@ -299,7 +299,7 @@ export interface StudioItem {
   group: string;
   /** Channels this idea belongs to (e.g. ["oiga-esto"], ["zorak-d"], both, or [] for "Por definir"). */
   channels?: string[];
-  /** Conscious 7-pillar storytelling checklist (included vs intentionally skipped). */
+  /** Conscious 8-pillar storytelling checklist (included vs intentionally skipped). */
   pillars?: Partial<Record<PillarId, PillarState>>;
   /** Open clarifying questions from the Showrunner/Writer for the creator. */
   questions?: string[];
