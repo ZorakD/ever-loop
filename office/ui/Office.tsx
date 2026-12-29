@@ -22,6 +22,7 @@ import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 import { PinBoardHud } from "./PinBoardHud.tsx";
 import { PoEQuestTracker, StudioGuideNpc } from "./QuestHud.tsx";
+import { SITE } from "./site.ts";
 import { isSoundOn, playClick, playPurr, playSave, setSoundOn } from "./sound.ts";
 
 const ACTIVE_POLL_MS = 3_000;
@@ -120,6 +121,13 @@ export function Office() {
   const enter = useCallback(() => stage.open(), [stage]);
   const entered = useCallback(() => setEntrance(false), []);
   const ask = useRef<() => Promise<void>>(async () => {});
+
+  // Keep a 0-traffic presence connection open so `--auto-close` shuts down `node.exe` cleanly 12s after the window closes (never while minimized).
+  useEffect(() => {
+    if (SITE || typeof EventSource === "undefined") return;
+    const es = new EventSource("/api/presence");
+    return () => es.close();
+  }, []);
 
   // Ask what is new, faster while a jornada runs and gentler while resting.
   useEffect(() => {

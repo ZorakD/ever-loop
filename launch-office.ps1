@@ -27,9 +27,9 @@ if (-not (Test-OfficePort)) {
     & $npmCmd install --prefix $officeDir | Out-Null
   }
 
-  $nextBuild = Join-Path $officeDir ".next\BUILD_ID"
-  if (Test-Path $nextBuild) {
-    Start-Process -FilePath $nodeExe -ArgumentList "server.ts" -WorkingDirectory $officeDir -WindowStyle Hidden
+  $nextBuild = (Test-Path (Join-Path $officeDir ".next\BUILD_ID")) -or (Test-Path (Join-Path $officeDir ".next\prerender-manifest.json"))
+  if ($nextBuild) {
+    Start-Process -FilePath $nodeExe -ArgumentList "server.ts", "--auto-close" -WorkingDirectory $officeDir -WindowStyle Hidden
   } else {
     Start-Process -FilePath $npmCmd -ArgumentList "--prefix", "office", "start" -WorkingDirectory $root -WindowStyle Hidden
   }
