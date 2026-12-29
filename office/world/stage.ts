@@ -1,4 +1,4 @@
-import type { FeedItem, FloorInfo, OfficeState, Person, ScreenItem, SessionInfo, Story } from "../server/types.ts";
+import type { FeedItem, FloorInfo, OfficeState, Person, Role, ScreenItem, SessionInfo, Story } from "../server/types.ts";
 import { DESKS } from "./plan.ts";
 import { World, type Wanted } from "./world.ts";
 
@@ -70,6 +70,7 @@ export class Stage {
   #cachedStoreys: { version: number; value: FloorInfo[] } | null = null;
   #cachedLevel: { version: number; value: number } | null = null;
   #cachedNews: { version: number; replayAt: number; value: News } | null = null;
+  #localBubbles = new Map<string, { id: string; left: number }>();
 
   constructor(world = new World()) {
     this.world = world;
@@ -194,6 +195,29 @@ export class Stage {
   }
 
   /** The opening curtain finishes: the office resumes smoothly where everyone already is. */
+  /** Brief local 3D speech bubble from an idle/resting team member without triggering cloud session state. */
+  nudgeAgent(role: Role, text: string, durationSec = 7.8): void {
+    if (this.replay) return;
+    const candidate =
+      [...this.world.actors.values()].find((a) => a.role === role && !a.bubble) ??
+      [...this.world.actors.values()].find((a) => a.role === role && a.bubble?.id.startsWith("local:")) ??
+      [...this.world.actors.values()].find((a) => !a.bubble);
+    if (!candidate) return;
+    const id = `local:${Date.now()}:${Math.random().toString(36).slice(2, 6)}`;
+    candidate.bubble = { id, text, owner: false };
+    this.#localBubbles.set(candidate.name, { id, left: durationSec });
+    this.version++;
+  }
+
+  dismissLocalBubble(actorName: string): void {
+    const actor = this.world.actors.get(actorName);
+    if (actor?.bubble?.id.startsWith("local:")) {
+      actor.bubble = null;
+      this.#localBubbles.delete(actorName);
+      this.version++;
+    }
+  }
+
   open(): void {
     if (!this.shut) return;
     this.shut = false;
@@ -301,6 +325,22 @@ export class Stage {
       const step = this.world.still ? 1 : Math.min(seconds, 0.05) / LID_SECONDS;
       this.lid = targetLid ? Math.min(1, this.lid + step) : Math.max(0, this.lid - step);
       if (this.lid === 0 || this.lid === 1) this.version++;
+    }
+    if (this.#localBubbles.size > 0) {
+      const dt = Math.min(seconds, 0.1);
+      for (const [actorName, entry] of this.#localBubbles) {
+        const actor = this.world.actors.get(actorName);
+        if (!actor || actor.bubble?.id !== entry.id) {
+          this.#localBubbles.delete(actorName);
+          continue;
+        }
+        entry.left -= dt;
+        if (entry.left <= 0) {
+          actor.bubble = null;
+          this.#localBubbles.delete(actorName);
+          this.version++;
+        }
+      }
     }
     if (this.shut) return;
     const r = this.replay;

@@ -19,6 +19,7 @@ import { ENV_KEYS, writeEnvKey } from "./env.ts";
 import { renameStudioFloor, setFloorArchived } from "./floors.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
 import { checkGeminiKey, generateCoverSketch, SKETCH_ASPECTS } from "./sketch.ts";
+import { evaluateIdeaUpdateMomentum, evaluatePromotionMomentum, evaluateSessionStartMomentum, setPendingMomentum } from "./momentum.ts";
 import { updateTeamMember } from "./team.ts";
 import { backupPrivateVault, restorePrivateVault, scheduleVaultBackup, vaultStatus } from "./vault.ts";
 import type { Office } from "./office.ts";
@@ -212,6 +213,12 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         } catch {
           // Non-blocking trajectory touch.
         }
+      }
+      try {
+        const board = readStudio(paths, a.topic);
+        setPendingMomentum(evaluateSessionStartMomentum(board));
+      } catch {
+        // Ignore non-content topics.
       }
       if (!process.env.NODE_TEST_CONTEXT) {
         void nudgeRawSeeds(o, a.topic, 50).catch(() => {});
@@ -459,6 +466,18 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       }
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
+      const addedContext = Boolean(
+        (a.appendNote && a.appendNote.trim().length >= 12) ||
+          (a.note !== undefined && a.note.trim().length >= 36 && a.note.trim() !== prev.note.trim()),
+      );
+      const addedDate = Boolean(
+        a.dates &&
+          ((a.dates.script && a.dates.script !== prev.dates.script) ||
+            (a.dates.shoot && a.dates.shoot !== prev.dates.shoot) ||
+            (a.dates.edit && a.dates.edit !== prev.dates.edit) ||
+            (a.dates.publish && a.dates.publish !== prev.dates.publish)),
+      );
+      setPendingMomentum(evaluateIdeaUpdateMomentum(board, prev, updatedItem, { addedContext, addedDate }));
       if (a.priority !== undefined && !shouldTouch) {
         return a.priority === "main"
           ? `"${updatedItem.title}" marcada como Misión Principal (dorada).`
@@ -485,9 +504,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "reorder-idea": {
       requireTopic(a.topic, paths);
       const board = readStudio(paths, a.topic);
+      const prevStatus = board.items.find((i) => i.id === a.id)?.status;
       const moved = reorderBoardItem(board, a.id, a.status, a.beforeId, a.priority, Boolean(a.unifiedActive));
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
+      if (prevStatus === "seed" && (moved.status === "pipeline" || moved.status === "filmed")) {
+        setPendingMomentum(evaluatePromotionMomentum(board));
+      }
       if (a.status === "discarded") return `Descartada: "${moved.title}".`;
       if (a.status === "seed") return `"${moved.title}" quedó en Semillas.`;
       if (a.unifiedActive) return `Orden actualizado para "${moved.title}".`;
@@ -535,6 +558,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       const item = acceptBoardSuggestion(board, a.id, { toPipeline: a.toPipeline, channels: a.channels });
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
+      if (a.toPipeline) setPendingMomentum(evaluatePromotionMomentum(board));
       return a.toPipeline
         ? `"${item.title}" pasó a tu columna En foco.`
         : `"${item.title}" quedó guardada en tus Semillas.`;

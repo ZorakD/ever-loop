@@ -1429,3 +1429,56 @@ test("Google Calendar key parser supports Desktop keys locally and Web OAuth key
   assert.throws(() => parseDesktopKey(desktopJson, "https://mi-estudio.vercel.app"), /Aplicación web/);
   assert.throws(() => parseDesktopKey(webJson, "https://otro-dominio.vercel.app"), /dirección de retorno autorizada/);
 });
+
+test("evidence-based momentum cues fire on major stage leaps and throttle minor steps without diminutives", async () => {
+  const { evaluateIdeaUpdateMomentum, evaluatePromotionMomentum, resetMomentumStateForTests } = await import("../server/momentum.ts");
+  resetMomentumStateForTests();
+
+  const baseItem = {
+    id: "fake-it",
+    title: "Fake it until you make it",
+    note: "Conversación con mi hermana en Estados Unidos y mi tío sobre proyectar seguridad total.",
+    group: "Psicología y curiosidades",
+    status: "pipeline" as const,
+    stage: "idea" as const,
+    dates: {},
+    updatedAt: "2026-12-29",
+  };
+  const board = {
+    topic: "oiga-esto",
+    shared: true,
+    channels: [{ id: "oiga-esto", label: "Oiga esto", active: true }],
+    cadence: { current: "1/mes", target: "1/sem", horizon: "4 meses" },
+    items: [baseItem],
+    pendingNudges: 0,
+    autoNudge: true,
+    suggestions: [],
+  };
+
+  // Major stage advance always fires an advance cue with concrete evidence
+  const scriptCue = evaluateIdeaUpdateMomentum(
+    board,
+    baseItem,
+    { ...baseItem, stage: "script" },
+    { addedContext: false, addedDate: false, now: 1_000 },
+  );
+  assert.ok(scriptCue);
+  assert.equal(scriptCue.advance, true);
+  assert.equal(scriptCue.role, "designer");
+  assert.doesNotMatch(scriptCue.text, /\b(poquito|cosita|empujoncito|ahorita|pequeñito)\b/i);
+
+  // Minor steps fire on 1st step, then throttle on 2nd and 3rd, and respect 45s cooldown
+  const minor1 = evaluatePromotionMomentum(board, 10_000);
+  assert.ok(minor1);
+  assert.equal(minor1.advance, false);
+  assert.equal(evaluatePromotionMomentum(board, 20_000), null);
+  assert.equal(evaluatePromotionMomentum(board, 30_000), null);
+  // 4th call (index 4 => 4 % 3 === 1) within 45s cooldown is still throttled
+  assert.equal(evaluatePromotionMomentum(board, 40_000), null);
+  // Next cycle after >45s cooldown fires cleanly
+  assert.equal(evaluatePromotionMomentum(board, 100_000), null);
+  assert.equal(evaluatePromotionMomentum(board, 110_000), null);
+  const minorNext = evaluatePromotionMomentum(board, 120_000);
+  assert.ok(minorNext);
+  assert.doesNotMatch(minorNext.text, /\b(poquito|cosita|empujoncito|ahorita|pequeñito)\b/i);
+});

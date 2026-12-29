@@ -10,7 +10,7 @@ import type { FeedItem, OfficeState, SessionInfo } from "../server/types.ts";
 import { boardOf, designOf, styleOf, type BoardId, type DesignId, type StyleId } from "../world/designs.ts";
 import { hourIn, isDark, lightAt, MIDNIGHT, NOON } from "../world/light.ts";
 import { Stage, type Replay, type Seen } from "../world/stage.ts";
-import { readState, readStory, send } from "./api.ts";
+import { readState, readStory, send, subscribeMomentum, type MomentumCue } from "./api.ts";
 import { clock, day, minutes, Portrait, RoleIcon, usd, usdShort } from "./bits.tsx";
 import { ROLE_COLORS } from "../world/look.ts";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
@@ -23,7 +23,7 @@ import { Panel, titleOf } from "./Panel.tsx";
 import { PinBoardHud } from "./PinBoardHud.tsx";
 import { PoEQuestTracker, StudioGuideNpc } from "./QuestHud.tsx";
 import { SITE } from "./site.ts";
-import { isSoundOn, playClick, playPurr, playSave, setSoundOn } from "./sound.ts";
+import { isSoundOn, playClick, playPurr, playQuestAdvance, playSave, setSoundOn } from "./sound.ts";
 
 const ACTIVE_POLL_MS = 3_000;
 const IDLE_POLL_MS = 8_000;
@@ -98,7 +98,8 @@ export function Office() {
     setSound(next);
     if (next) playClick();
   };
-  const [notice, setNotice] = useState<{ text: string; wrong: boolean } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; wrong: boolean; momentum?: MomentumCue } | null>(null);
+  const lastMomentum = useRef<MomentumCue | null>(null);
   const [offline, setOffline] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [moved, setMoved] = useState(false);
@@ -128,6 +129,15 @@ export function Office() {
     const es = new EventSource("/api/presence");
     return () => es.close();
   }, []);
+
+  useEffect(
+    () =>
+      subscribeMomentum((cue) => {
+        lastMomentum.current = cue;
+        stage.nudgeAgent(cue.role, cue.text);
+      }),
+    [stage],
+  );
 
   // Ask what is new, faster while a jornada runs and gentler while resting.
   useEffect(() => {
@@ -244,10 +254,14 @@ export function Office() {
     setBusy(true);
     setNotice(null);
     try {
+      lastMomentum.current = null;
       const said = await send(action);
+      const cue = lastMomentum.current as MomentumCue | null;
+      lastMomentum.current = null;
       await ask.current();
-      playSave();
-      setNotice({ text: said, wrong: false });
+      if (cue?.advance) playQuestAdvance();
+      else playSave();
+      setNotice({ text: said, wrong: false, ...(cue ? { momentum: cue } : {}) });
       if (after === "close") setViews([]);
       if (after === "back") back();
       return true;
@@ -261,10 +275,14 @@ export function Office() {
 
   const actOptimistic = async (action: Action): Promise<boolean> => {
     try {
+      lastMomentum.current = null;
       const said = await send(action);
+      const cue = lastMomentum.current as MomentumCue | null;
+      lastMomentum.current = null;
       void ask.current();
-      playSave();
-      setNotice({ text: said, wrong: false });
+      if (cue?.advance) playQuestAdvance();
+      else playSave();
+      setNotice({ text: said, wrong: false, ...(cue ? { momentum: cue } : {}) });
       return true;
     } catch (e) {
       setNotice({ text: (e as Error).message, wrong: true });
@@ -873,8 +891,28 @@ export function Office() {
           )}
 
           {(notice || offline || state.problem) && (
-            <div className="notice" data-wrong={notice?.wrong ?? true} role="status">
-              <p>{notice?.text ?? offline ?? state.problem}</p>
+            <div className="notice" data-wrong={notice?.wrong ?? true} data-has-momentum={Boolean(notice?.momentum)} role="status">
+              <div className="notice-stack">
+                <p>{notice?.text ?? offline ?? state.problem}</p>
+                {notice?.momentum && (
+                  <p className="notice-momentum" style={{ "--role": ROLE_COLORS[notice.momentum.role] } as CSSProperties}>
+                    <span className="notice-role-dot" aria-hidden>
+                      <RoleIcon role={notice.momentum.role} size={11} />
+                    </span>
+                    <b>
+                      {notice.momentum.role === "manager"
+                        ? "Showrunner"
+                        : notice.momentum.role === "researcher"
+                          ? "Investigador"
+                          : notice.momentum.role === "designer"
+                            ? "Guionista"
+                            : "Director Creativo"}
+                      :
+                    </b>{" "}
+                    {notice.momentum.text}
+                  </p>
+                )}
+              </div>
               {notice && (
                 <button type="button" className="plain" aria-label="Cerrar este mensaje" onClick={() => setNotice(null)}>
                   <X size={18} aria-hidden />

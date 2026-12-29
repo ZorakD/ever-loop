@@ -1,7 +1,19 @@
 import type { Action } from "../server/actions.ts";
+import type { MomentumCue } from "../server/momentum.ts";
 import type { Lists } from "../server/reads.ts";
 import type { OfficeState, Page, Story } from "../server/types.ts";
 import { SITE } from "./site.ts";
+
+export type { MomentumCue };
+
+const momentumListeners = new Set<(cue: MomentumCue) => void>();
+
+export function subscribeMomentum(listener: (cue: MomentumCue) => void): () => void {
+  momentumListeners.add(listener);
+  return () => {
+    momentumListeners.delete(listener);
+  };
+}
 
 async function reach(url: string, init: RequestInit = {}): Promise<Response> {
   try {
@@ -38,5 +50,9 @@ export const readList = <K extends keyof Lists>(name: K, query: Record<string, s
 /** Do something. Resolves to a sentence that says what happened. */
 export async function send(action: Action): Promise<string> {
   const r = await reach("/api/do", { method: "POST", headers: { "Content-Type": "application/json", "X-EverLoop": "office" }, body: JSON.stringify(action) });
-  return (await answer<{ said: string }>(r)).said;
+  const out = await answer<{ said: string; momentum?: MomentumCue }>(r);
+  if (out.momentum) {
+    for (const fn of momentumListeners) fn(out.momentum);
+  }
+  return out.said;
 }

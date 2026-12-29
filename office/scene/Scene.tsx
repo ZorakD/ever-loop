@@ -245,8 +245,9 @@ export const Scene = memo(function Scene(props: SceneProps) {
             </div>
           ))}
         {people.map((a) => {
-          const msg = a.bubble ? stage.history.find((f) => f.id === a.bubble!.id) : undefined;
-          const internal = Boolean(a.bubble && !a.bubble.owner && msg?.to);
+          const localBubble = Boolean(a.bubble?.id.startsWith("local:"));
+          const msg = a.bubble && !localBubble ? stage.history.find((f) => f.id === a.bubble!.id) : undefined;
+          const internal = Boolean(a.bubble && !localBubble && !a.bubble.owner && msg?.to);
           return (
             <div key={a.name} ref={label(a.name)} className="label" data-front={hovered === a.name || a.name === chosen || a.bubble !== null} data-quiet={a.state === "done" && world.actors.size > CROWD}>
               {a.bubble ? (
@@ -255,13 +256,14 @@ export const Scene = memo(function Scene(props: SceneProps) {
                   className="bubble"
                   data-owner={a.bubble.owner}
                   data-internal={internal}
-                  onClick={() => onMessage(a.bubble!.id)}
+                  data-local={localBubble}
+                  onClick={() => (localBubble ? stage.dismissLocalBubble(a.name) : onMessage(a.bubble!.id))}
                 >
                   <strong style={{ "--role": ROLE_COLORS[a.role] } as React.CSSProperties}>
                     {a.bubble.owner ? "Tú" : internal && msg?.to ? `${personNameEs(a.name)} → ${personNameEs(msg.to)}` : personNameEs(a.name)}
                   </strong>
-                  <span>{shortBubbleText(a.bubble.text, internal ? 58 : 96)}</span>
-                  {!internal && !a.bubble.owner && <i>Leer →</i>}
+                  <span>{shortBubbleText(a.bubble.text, internal ? 58 : localBubble ? 124 : 96)}</span>
+                  {!internal && !localBubble && !a.bubble.owner && <i>Leer →</i>}
                 </button>
               ) : (
                 <button

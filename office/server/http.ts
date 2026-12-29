@@ -2,6 +2,7 @@ import type { IncomingMessage, RequestListener, ServerResponse } from "node:http
 import { describeApiError } from "../../src/anthropic/client.ts";
 import { act, actionSchema } from "./actions.ts";
 import { startGCalSignIn } from "./gcal.ts";
+import { consumePendingMomentum, setPendingMomentum } from "./momentum.ts";
 import type { Office } from "./office.ts";
 import { readList, readPage } from "./reads.ts";
 
@@ -77,14 +78,16 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, { said: await act(office, parsed.data) });
       }
       const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "reorder-idea", "nudge-idea", "set-auto-nudge", "set-cadence", "apply-curation", "gcal-sync", "save-creator-bible", "append-creator-bible", "generate-sketch", "rename-floor", "archive-floor"].includes(parsed.data.action);
-      const said = await inTurn(async () => {
+      const out = await inTurn(async () => {
+        setPendingMomentum(null);
         try {
-          return await act(office, parsed.data);
+          const said = await act(office, parsed.data);
+          return { said, momentum: consumePendingMomentum() };
         } finally {
           await office.reload(localFast);
         }
       });
-      return send(res, 200, { said });
+      return send(res, 200, out.momentum ? { said: out.said, momentum: out.momentum } : { said: out.said });
     }
     if (req.method !== "GET") return send(res, 405, { error: "Método no permitido" });
     switch (url.pathname) {

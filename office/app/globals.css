@@ -1337,7 +1337,7 @@ input[type="radio"]:checked::before {
 .notice {
   bottom: calc(var(--dock) + 26px);
   left: calc(50% + 150px);
-  z-index: 5;
+  z-index: 18;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -1351,6 +1351,40 @@ input[type="radio"]:checked::before {
   overflow: auto;
   white-space: pre-line;
   transform: translateX(-50%);
+}
+
+.notice-stack {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+
+.notice-momentum {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 5px;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  color: color-mix(in srgb, var(--ink) 88%, var(--soft));
+  font-size: 13px;
+  line-height: 1.42;
+}
+
+.notice-momentum b {
+  color: var(--role, #f2a24c);
+  font-weight: 660;
+}
+
+.notice-role-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--role, #f2a24c) 18%, transparent);
+  color: var(--role, #f2a24c);
+  transform: translateY(2px);
 }
 
 .office[data-panel="true"] .notice {
