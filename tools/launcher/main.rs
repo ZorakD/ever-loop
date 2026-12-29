@@ -9,7 +9,6 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const DETACHED_PROCESS: u32 = 0x0000_0008;
 const PORT: u16 = 4310;
 const URL: &str = "http://localhost:4310";
 
@@ -82,6 +81,7 @@ fn start_office_server(root: &Path) {
     }
 
     let node = find_node();
+    // Win32 spec: pass CREATE_NO_WINDOW alone (never combined with DETACHED_PROCESS) so Windows attaches an invisible console inherited by any child process.
     let _ = Command::new(node)
         .args(["server.ts", "--auto-close"])
         .current_dir(&office_dir)
@@ -90,7 +90,7 @@ fn start_office_server(root: &Path) {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW)
         .spawn();
 
     let deadline = Instant::now() + Duration::from_secs(25);
@@ -143,9 +143,13 @@ fn main() {
         None => return,
     };
 
+    let server_only = env::args().any(|a| a == "--server-only");
+
     if !is_port_open(PORT) {
         start_office_server(&root);
     }
 
-    open_app_window();
+    if !server_only {
+        open_app_window();
+    }
 }
