@@ -9754,3 +9754,261 @@ img[data-known="false"] {
   font-size: 12px;
   color: var(--soft);
 }
+
+
+/* Discreet Floor Management inside Estética -> Pisos */
+.floors-tab {
+  display: grid;
+  gap: 16px;
+}
+
+.floors-section {
+  display: grid;
+  gap: 10px;
+}
+
+.floors-section > h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 13.2px;
+  color: var(--soft);
+}
+
+.floors-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.floor-card {
+  display: grid;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.floor-card[data-active="true"] {
+  box-shadow: inset 0 0 0 1.5px rgba(244, 179, 80, 0.55);
+  background: rgba(244, 179, 80, 0.06);
+}
+
+.floor-card[data-archived="true"] {
+  opacity: 0.84;
+}
+
+.floor-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.floor-level-tag {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--soft);
+  margin-bottom: 2px;
+}
+
+.floor-card-head h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.floor-card-head p {
+  margin: 3px 0 0;
+  font-size: 12.6px;
+  color: var(--soft);
+}
+
+.floor-active-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.4px;
+  font-weight: 700;
+  background: rgba(244, 179, 80, 0.18);
+  color: #f4b350;
+  box-shadow: inset 0 0 0 1px rgba(244, 179, 80, 0.36);
+}
+
+/* AI Cover / Thumbnail Sketch Box (Google AI Studio) */
+.sketch-box {
+  border-radius: 13px;
+  background: var(--fill);
+  box-shadow: inset 0 0 0 1px var(--line);
+  overflow: hidden;
+}
+
+.sketch-box > summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 13px;
+  user-select: none;
+}
+
+.sketch-box > summary::-webkit-details-marker {
+  display: none;
+}
+
+.sketch-summary-title {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+}
+
+.sketch-summary-title svg {
+  color: #f4b350;
+}
+
+.sketch-summary-title small {
+  font-size: 11.5px;
+  color: var(--soft);
+  font-weight: 500;
+}
+
+.sketch-ready-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 11.2px;
+  font-weight: 700;
+  background: rgba(94, 211, 147, 0.16);
+  color: #6ce0a1;
+  box-shadow: inset 0 0 0 1px rgba(94, 211, 147, 0.34);
+}
+
+.sketch-body {
+  display: grid;
+  gap: 10px;
+  padding: 0 13px 13px;
+  border-top: 1px solid var(--line);
+  padding-top: 11px;
+}
+
+.sketch-missing-key {
+  display: grid;
+  gap: 9px;
+  font-size: 12.6px;
+  color: var(--soft);
+}
+
+.sketch-missing-key p {
+  margin: 0;
+  line-height: 1.45;
+}
+
+.sketch-missing-key button {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sketch-aspect-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sketch-aspect-bar button {
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 620;
+  background: rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sketch-aspect-bar button[aria-pressed="true"] {
+  background: rgba(244, 179, 80, 0.18);
+  color: #f4b350;
+  box-shadow: inset 0 0 0 1px rgba(244, 179, 80, 0.45);
+}
+
+.sketch-prompt-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sketch-body textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 68px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.18);
+  color: var(--ink);
+  font: 450 12.8px/1.45 inherit;
+}
+
+.sketch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.sketch-download-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 12.6px;
+  font-weight: 620;
+  text-decoration: none;
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.sketch-download-btn:hover {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.sketch-preview-wrap {
+  border-radius: 11px;
+  overflow: hidden;
+  background: #0f0d0c;
+  box-shadow: inset 0 0 0 1px var(--line);
+  display: grid;
+  place-items: center;
+}
+
+.sketch-preview-wrap[data-aspect="9:16"] .sketch-preview {
+  max-height: 320px;
+  width: auto;
+  max-width: 100%;
+}
+
+.sketch-preview-wrap[data-aspect="16:9"] .sketch-preview {
+  width: 100%;
+  max-height: 260px;
+  object-fit: contain;
+}

@@ -1,13 +1,18 @@
 import type { Action } from "../server/actions.ts";
 import type { Lists } from "../server/reads.ts";
 import type { OfficeState, Page, Story } from "../server/types.ts";
+import { SITE } from "./site.ts";
 
 async function reach(url: string, init: RequestInit = {}): Promise<Response> {
   try {
     return await fetch(url, init);
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new Error("La oficina en este computador no responde. Vuelve a iniciarla con launch-office o npm start.");
+    throw new Error(
+      SITE
+        ? "El estudio no responde en esta pestaña. Recarga la página."
+        : "La oficina en este computador no responde. Vuelve a iniciarla con launch-office o npm start.",
+    );
   }
 }
 

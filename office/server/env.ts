@@ -15,6 +15,7 @@ import type { EnvKeyInfo, EnvKeyName } from "./types.ts";
 export const ENV_KEYS = [
   "ANTHROPIC_API_KEY",
   "EVERLOOP_GITHUB_TOKEN",
+  "GEMINI_API_KEY",
   "EVERLOOP_VERCEL_TOKEN",
 ] as const;
 
@@ -49,6 +50,16 @@ const SPECS: readonly EnvSpec[] = [
     placeholder: "github_pat_...",
     helpLabel: "Crear token fine-grained en GitHub",
     helpUrl: "https://github.com/settings/personal-access-tokens/new?name=EverLoop+results&expires_in=90&contents=write",
+  },
+  {
+    name: "GEMINI_API_KEY",
+    label: "Google AI Studio key (Bocetos de portada IA)",
+    secret: true,
+    required: false,
+    about: "Opcional. Permite generar bocetos visuales de portada o thumbnail (~$0.03 por imagen 1K) dentro de la ficha de cualquier idea usando Google AI Studio.",
+    placeholder: "AIza...",
+    helpLabel: "Obtener llave en Google AI Studio",
+    helpUrl: "https://aistudio.google.com/apikey",
   },
   {
     name: "EVERLOOP_VERCEL_TOKEN",

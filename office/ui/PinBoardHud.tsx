@@ -28,6 +28,7 @@ import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
 import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
 import { useOffice, type View } from "./context.ts";
+import { CoverSketchBox } from "./CoverSketch.tsx";
 import { useFlipContainer } from "./flip.ts";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
@@ -1133,6 +1134,13 @@ function PostItInspector({
             </>
           )}
         </div>
+
+        <CoverSketchBox
+          topic={topic}
+          item={item}
+          onChanged={onChanged}
+          onOpenKeys={() => onOpenView({ at: "keys" })}
+        />
 
         <footer className="postit-modal-foot">
           <button type="button" onClick={() => onOpenView({ at: "idea-bank", ideaId: item.id })}>

@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 import { listTopics, readLab } from "../../src/config/load.ts";
 import type { Paths } from "../../src/paths.ts";
+import { returnTo, siteOf } from "../../src/site.ts";
 import { activeTopic } from "../../src/topics.ts";
 import { pushMobileAgenda, readStudio, saveStudio } from "./content.ts";
 import type { Office } from "./office.ts";
@@ -108,20 +109,30 @@ function labTimeZone(paths: Paths): string {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "America/Bogota";
 }
 
-export function parseDesktopKey(text: string): DesktopGoogleKey {
-  let file: { installed?: Record<string, unknown>; web?: unknown; type?: unknown };
+export function parseDesktopKey(text: string, site = siteOf()): DesktopGoogleKey {
+  let file: { installed?: Record<string, unknown>; web?: Record<string, unknown>; type?: unknown };
   try {
     file = JSON.parse(text) as typeof file;
   } catch {
     throw new Error("Ese archivo no es el JSON descargado de Google (su nombre empieza por client_secret y termina en .json).");
   }
-  if (file?.web) {
-    throw new Error('Esa llave es de tipo "Aplicación web". Crea una eligiendo "Aplicación de escritorio" (Desktop app).');
+  if (site) {
+    if (file?.installed) {
+      throw new Error('Esa llave es de tipo "Aplicación de escritorio". En la versión web (Vercel), crea una eligiendo "Aplicación web" (Web application).');
+    }
+    if (file?.type === "service_account") {
+      throw new Error('Esa llave es de una cuenta de servicio. Crea un cliente OAuth de tipo "Aplicación web" (Web application).');
+    }
+  } else {
+    if (file?.web) {
+      throw new Error('Esa llave es de tipo "Aplicación web". Crea una eligiendo "Aplicación de escritorio" (Desktop app).');
+    }
+    if (file?.type === "service_account") {
+      throw new Error('Esa llave es de una cuenta de servicio. Crea un cliente OAuth de tipo "Aplicación de escritorio" (Desktop app).');
+    }
   }
-  if (file?.type === "service_account") {
-    throw new Error('Esa llave es de una cuenta de servicio. Crea un cliente OAuth de tipo "Aplicación de escritorio" (Desktop app).');
-  }
-  const { client_id: id, client_secret: secret, project_id: project } = file?.installed ?? {};
+  const block = site ? file?.web : file?.installed;
+  const { client_id: id, client_secret: secret, project_id: project, redirect_uris: uris } = block ?? {};
   if (
     typeof id !== "string" ||
     !/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id) ||
@@ -131,6 +142,12 @@ export function parseDesktopKey(text: string): DesktopGoogleKey {
     !/^[a-z0-9:.-]+$/i.test(project)
   ) {
     throw new Error("Al archivo JSON le faltan datos del cliente OAuth. Descárgalo de nuevo desde Google Cloud.");
+  }
+  if (site) {
+    const expectedUri = returnTo(site);
+    if (!Array.isArray(uris) || !uris.includes(expectedUri)) {
+      throw new Error(`A esa llave le falta la dirección de retorno autorizada (${expectedUri}) en Google Cloud.`);
+    }
   }
   return { id, secret, project };
 }
@@ -224,11 +241,13 @@ export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<str
   if (activeSignIn) return activeSignIn.url;
 
   const key = cur.key;
+  const site = siteOf();
   const stateToken = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   const server = createServer();
   await new Promise<void>((ready, fail) => server.once("error", fail).listen(0, "127.0.0.1", ready));
-  const redirectUri = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const redirectUri = site ? returnTo(site) : `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const expectedHost = new URL(redirectUri).host;
 
   const closeAll = () => {
     clearTimeout(timer);
@@ -252,7 +271,7 @@ export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<str
         })
         .end(callbackHtml(title, text));
 
-    if (req.method !== "GET" || req.headers.host !== redirectUri.slice(7) || q.get("state") !== stateToken) {
+    if (req.method !== "GET" || req.headers.host !== expectedHost || q.get("state") !== stateToken) {
       return void reply(404, "Enlace inválido", "Vuelve a EverLoop Studio.");
     }
     const code = q.get("code");

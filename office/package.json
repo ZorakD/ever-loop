@@ -8,6 +8,8 @@
   "scripts": {
     "dev": "node server.ts --dev",
     "start": "next build && node server.ts",
+    "web": "node web/build.ts",
+    "web:start": "node web/serve.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test tests",
     "check": "npm run typecheck && npm test"
@@ -25,11 +27,15 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@noble/hashes": "^2.5.1",
     "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@types/three": "^0.188.0",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "readable-stream": "^4.8.0",
     "typescript": "^7.1.2"
   }
 }

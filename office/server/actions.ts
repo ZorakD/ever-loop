@@ -16,7 +16,9 @@ import { acceptBoardSuggestion, appendCreatorBibleNote, applyCuration, autoCateg
 import { nudgeRawSeeds, nudgeSingleIdea, suggestIdeasBatch } from "./nudge.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
+import { renameStudioFloor, setFloorArchived } from "./floors.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
+import { checkGeminiKey, generateCoverSketch, SKETCH_ASPECTS } from "./sketch.ts";
 import { updateTeamMember } from "./team.ts";
 import { backupPrivateVault, restorePrivateVault, scheduleVaultBackup, vaultStatus } from "./vault.ts";
 import type { Office } from "./office.ts";
@@ -142,6 +144,25 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("gcal-key"), file: z.string().min(1).max(40_000) }),
   z.object({ action: z.literal("gcal-sync"), topic: name }),
   z.object({ action: z.literal("gcal-disconnect") }),
+  z.object({ action: z.literal("test-gemini-key") }),
+  z.object({
+    action: z.literal("generate-sketch"),
+    topic: name,
+    id: z.string().min(1).max(80),
+    aspect: z.enum(SKETCH_ASPECTS),
+    prompt: text(2000).optional(),
+  }),
+  z.object({
+    action: z.literal("rename-floor"),
+    topic: name,
+    label: text(36).min(2, "escribe un nombre corto de al menos 2 letras"),
+    title: text(120).min(2, "escribe un título de al menos 2 letras"),
+  }),
+  z.object({
+    action: z.literal("archive-floor"),
+    topic: name,
+    archived: z.boolean(),
+  }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -625,6 +646,29 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "gcal-disconnect": {
       await disconnectGCal(paths);
       return "Google Calendar desconectado de este PC. El calendario secundario en tu cuenta de Google permanece intacto.";
+    }
+
+    case "test-gemini-key": {
+      await checkGeminiKey();
+      return "Google AI Studio conectada y verificada ($0 consumidos).";
+    }
+
+    case "generate-sketch": {
+      requireTopic(a.topic, paths);
+      const r = await generateCoverSketch(o, { topic: a.topic, ideaId: a.id, aspect: a.aspect, prompt: a.prompt });
+      return `Boceto visual ${r.aspect} generado y guardado en tu ficha (~$0.03).`;
+    }
+
+    case "rename-floor": {
+      const r = renameStudioFloor(paths, a.topic, { label: a.label, title: a.title });
+      return `Piso actualizado: "${r.label}" (${r.title}).`;
+    }
+
+    case "archive-floor": {
+      const r = setFloorArchived(paths, a.topic, a.archived);
+      return a.archived
+        ? `Piso "${r.label}" ocultado del edificio (sus archivos siguen intactos; puedes restaurarlo en Estética › Pisos).`
+        : `Piso "${r.label}" restaurado en el edificio.`;
     }
   }
 }

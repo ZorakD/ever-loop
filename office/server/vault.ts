@@ -76,14 +76,32 @@ export function isSafeVaultRelPath(rel: string): boolean {
     return true;
   }
   if (parts[0] === ".everloop") {
-    if (rel === ".everloop/active-topic" || rel === ".everloop/mobile-app.json" || rel === ".everloop/skills.json") return true;
+    if (
+      rel === ".everloop/active-topic" ||
+      rel === ".everloop/mobile-app.json" ||
+      rel === ".everloop/skills.json" ||
+      rel === ".everloop/floors.json"
+    ) {
+      return true;
+    }
     if (parts.length === 4 && parts[1] === "topics" && /^[\w-]+$/.test(parts[2]!) && parts[3] === "state.json") return true;
     return false;
   }
   return false;
 }
 
-function collectLocalVaultFiles(root: string): Array<{ rel: string; content: string }> {
+function isBinaryVaultPath(rel: string): boolean {
+  return /\.(jpe?g|png|webp)$/i.test(rel);
+}
+
+interface LocalVaultFile {
+  rel: string;
+  binary: boolean;
+  text?: string;
+  bytes: Buffer;
+}
+
+function collectLocalVaultFiles(root: string): LocalVaultFile[] {
   const candidates: string[] = [];
   const walk = (dir: string) => {
     if (!existsSync(dir)) return;
@@ -98,31 +116,39 @@ function collectLocalVaultFiles(root: string): Array<{ rel: string; content: str
   if (existsSync(join(root, "BIBLIA-CONCEPTUAL.md"))) candidates.push(join(root, "BIBLIA-CONCEPTUAL.md"));
   walk(join(root, "topics"));
   walk(join(root, "rules"));
-  for (const meta of ["active-topic", "mobile-app.json", "skills.json"]) {
+  for (const meta of ["active-topic", "mobile-app.json", "skills.json", "floors.json"]) {
     const f = join(root, ".everloop", meta);
     if (existsSync(f)) candidates.push(f);
   }
   walk(join(root, ".everloop", "topics"));
 
-  const out: Array<{ rel: string; content: string }> = [];
+  const out: LocalVaultFile[] = [];
   for (const full of candidates) {
     const rel = relative(root, full).replace(/\\/g, "/");
     if (!isSafeVaultRelPath(rel)) continue;
-    const content = readFileSync(full, "utf8").replace(/\r\n/g, "\n");
-    out.push({ rel, content });
+    if (isBinaryVaultPath(rel)) {
+      out.push({ rel, binary: true, bytes: readFileSync(full) });
+    } else {
+      const text = readFileSync(full, "utf8").replace(/\r\n/g, "\n");
+      out.push({ rel, binary: false, text, bytes: Buffer.from(text, "utf8") });
+    }
   }
   return out.sort((a, b) => a.rel.localeCompare(b.rel));
 }
 
-export function gitBlobSha(utf8Content: string): string {
-  const buf = Buffer.from(utf8Content, "utf8");
+export function gitBlobShaBuffer(buf: Buffer): string {
   return createHash("sha1").update(`blob ${buf.length}\0`).update(buf).digest("hex");
 }
 
-function writeAtomic(file: string, content: string): void {
+export function gitBlobSha(utf8Content: string): string {
+  return gitBlobShaBuffer(Buffer.from(utf8Content, "utf8"));
+}
+
+function writeAtomic(file: string, content: string | Buffer): void {
   mkdirSync(dirname(file), { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, content, "utf8");
+  if (typeof content === "string") writeFileSync(tmp, content, "utf8");
+  else writeFileSync(tmp, content);
   renameSync(tmp, file);
 }
 
@@ -195,7 +221,7 @@ export async function backupPrivateVault(
   for (const file of localFiles) {
     const vaultPath = `${VAULT_PREFIX}${file.rel}`;
     localVaultPaths.add(vaultPath);
-    const expectedSha = gitBlobSha(file.content);
+    const expectedSha = gitBlobShaBuffer(file.bytes);
     const needsVaultUpdate = remoteShas.get(vaultPath) !== expectedSha;
     const needsRootBibleUpdate = file.rel === "BIBLIA-CONCEPTUAL.md" && remoteShas.get("BIBLIA-CONCEPTUAL.md") !== expectedSha;
 
@@ -204,7 +230,14 @@ export async function backupPrivateVault(
     const blob = await ghJson<{ sha: string }>(
       `${baseApi}/git/blobs`,
       headers,
-      { method: "POST", body: JSON.stringify({ content: file.content, encoding: "utf-8" }) },
+      {
+        method: "POST",
+        body: JSON.stringify(
+          file.binary
+            ? { content: file.bytes.toString("base64"), encoding: "base64" }
+            : { content: file.text ?? "", encoding: "utf-8" },
+        ),
+      },
       fetcher,
     );
     if (needsVaultUpdate) {
@@ -308,11 +341,19 @@ export async function restorePrivateVault(
           undefined,
           fetcher,
         );
-        const text =
-          blob.encoding === "base64"
-            ? Buffer.from((blob.content ?? "").replace(/\s+/g, ""), "base64").toString("utf8")
-            : (blob.content ?? "");
-        writeAtomic(join(paths.root, entry.rel), text);
+        if (isBinaryVaultPath(entry.rel)) {
+          const buf =
+            blob.encoding === "base64"
+              ? Buffer.from((blob.content ?? "").replace(/\s+/g, ""), "base64")
+              : Buffer.from(blob.content ?? "", "utf8");
+          writeAtomic(join(paths.root, entry.rel), buf);
+        } else {
+          const text =
+            blob.encoding === "base64"
+              ? Buffer.from((blob.content ?? "").replace(/\s+/g, ""), "base64").toString("utf8")
+              : (blob.content ?? "");
+          writeAtomic(join(paths.root, entry.rel), text);
+        }
       }),
     );
   }

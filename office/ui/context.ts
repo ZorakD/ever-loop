@@ -4,7 +4,7 @@ import type { OfficeState, SessionInfo } from "../server/types.ts";
 import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
 
-export type AppearanceTab = "building" | "team" | "board";
+export type AppearanceTab = "building" | "team" | "board" | "floors";
 export type SessionPreset = "psychologist-batch" | "profile-bank" | "choose-path" | "publish-kit";
 
 /** What the panel on the right can show. */

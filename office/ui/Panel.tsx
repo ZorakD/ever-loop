@@ -1,11 +1,11 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Plus, RefreshCw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, Eye, EyeOff, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Layers, Lightbulb, ListChecks,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Pencil, Plus, RefreshCw, RotateCcw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Change } from "../../src/anthropic/changes.ts";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
-import type { EnvKeyInfo, FeedItem, Role } from "../server/types.ts";
+import type { EnvKeyInfo, FeedItem, FloorManageRow, Role } from "../server/types.ts";
 import { BOARDS, DESIGNS, STYLES, type BoardId } from "../world/designs.ts";
 import { pictureAt, readList, readPage } from "./api.ts";
 import { clock, day, Loaded, Menu, minutes, nameOf, Portrait, Prose, Sections, usd, useLoaded } from "./bits.tsx";
@@ -821,6 +821,7 @@ const APPEARANCE_TABS: Record<AppearanceTab, string> = {
   building: "Edificio",
   team: "Personajes",
   board: "Tablero",
+  floors: "Pisos",
 };
 
 function Appearance({ tab }: { tab: AppearanceTab }) {
@@ -835,7 +836,7 @@ function Appearance({ tab }: { tab: AppearanceTab }) {
             aria-pressed={id === tab}
             onClick={() => {
               if (id === "building") stage.setOutside(true);
-              else if (stage.outside) stage.setOutside(false);
+              else if (id !== "floors" && stage.outside) stage.setOutside(false);
               swap({ at: "appearance", tab: id });
             }}
           >
@@ -869,9 +870,189 @@ function Appearance({ tab }: { tab: AppearanceTab }) {
         <Looks key={tab} all={DESIGNS} pictures="buildings" chosen={design} onChoose={(to) => (stage.setOutside(true), setDesign(to))} label="Estilo del edificio y exterior" />
       ) : tab === "team" ? (
         <Looks key={tab} all={STYLES} pictures="people" chosen={style} onChoose={(to) => (stage.setOutside(false), setStyle(to))} label="Estilo de los personajes" />
-      ) : (
+      ) : tab === "board" ? (
         <Looks key={tab} all={BOARDS} pictures="boards" chosen={boardLook} onChoose={(to) => (stage.setOutside(false), setBoardLook(to))} label="Estilo del tablero en la pared" />
+      ) : (
+        <FloorsAppearanceTab />
       )}
+    </div>
+  );
+}
+
+function FloorsAppearanceTab() {
+  const { act, go, busy } = useOffice();
+  const floors = useLoaded(() => readList("floors"), "floors");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [label, setLabel] = useState("");
+  const [title, setTitle] = useState("");
+
+  const beginEdit = (row: FloorManageRow) => {
+    setEditingId(row.id);
+    setLabel(row.label);
+    setTitle(row.title);
+  };
+
+  const saveEdit = async (topicId: string) => {
+    if (
+      await act(
+        {
+          action: "rename-floor",
+          topic: topicId,
+          label: label.trim(),
+          title: title.trim(),
+        },
+        "stay",
+      )
+    ) {
+      setEditingId(null);
+      floors.again();
+    }
+  };
+
+  const toggleArchive = async (topicId: string, archived: boolean) => {
+    if (await act({ action: "archive-floor", topic: topicId, archived }, "stay")) {
+      floors.again();
+    }
+  };
+
+  return (
+    <div className="floors-tab">
+      <p className="note">
+        Administra los pisos visibles de tu edificio sin borrar archivos. Si ocultas un piso que no estés usando ahora, conserva toda su memoria y puedes restaurarlo en 1 clic.
+      </p>
+
+      <Loaded from={floors}>
+        {(rows) => {
+          const visible = rows.filter((r) => !r.archived);
+          const hidden = rows.filter((r) => r.archived);
+          const canHideMore = visible.length > 1;
+
+          return (
+            <>
+              <div className="floors-section">
+                <h3>
+                  <Layers size={15} aria-hidden />
+                  Pisos visibles en el edificio ({visible.length})
+                </h3>
+                <ul className="floors-list">
+                  {visible.map((row, idx) => (
+                    <li key={row.id} className="floor-card" data-active={row.active}>
+                      {editingId === row.id ? (
+                        <form
+                          className="form"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void saveEdit(row.id);
+                          }}
+                        >
+                          <TextField
+                            label="Nombre corto (barra superior y fachada)"
+                            value={label}
+                            onChange={setLabel}
+                          />
+                          <TextField
+                            label="Título descriptivo del piso"
+                            value={title}
+                            onChange={setTitle}
+                          />
+                          <div className="buttons">
+                            <button type="button" onClick={() => setEditingId(null)}>
+                              Cancelar
+                            </button>
+                            <button
+                              type="submit"
+                              className="primary"
+                              disabled={busy || label.trim().length < 2 || title.trim().length < 2}
+                            >
+                              Guardar nombre
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <>
+                          <div className="floor-card-head">
+                            <div>
+                              <span className="floor-level-tag">Piso {idx + 1} · {row.id}</span>
+                              <h4>{row.label}</h4>
+                              <p>{row.title}</p>
+                            </div>
+                            {row.active && (
+                              <span className="floor-active-pill">
+                                <Check size={12} aria-hidden />
+                                Activo
+                              </span>
+                            )}
+                          </div>
+                          <div className="buttons">
+                            {!row.active && (
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => void act({ action: "switch-topic", topic: row.id }, "stay").then(floors.again)}
+                              >
+                                <Eye size={14} aria-hidden />
+                                Ir a este piso
+                              </button>
+                            )}
+                            <button type="button" disabled={busy} onClick={() => beginEdit(row)}>
+                              <Pencil size={14} aria-hidden />
+                              Renombrar
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy || !canHideMore}
+                              title={canHideMore ? "Ocultar del edificio sin borrar archivos" : "Debe quedar al menos un piso visible"}
+                              onClick={() => void toggleArchive(row.id, true)}
+                            >
+                              <EyeOff size={14} aria-hidden />
+                              Ocultar piso
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {hidden.length > 0 && (
+                <div className="floors-section">
+                  <h3>Pisos ocultos · archivos intactos ({hidden.length})</h3>
+                  <ul className="floors-list">
+                    {hidden.map((row) => (
+                      <li key={row.id} className="floor-card" data-archived="true">
+                        <div className="floor-card-head">
+                          <div>
+                            <span className="floor-level-tag">{row.id}</span>
+                            <h4>{row.label}</h4>
+                            <p>{row.title}</p>
+                          </div>
+                        </div>
+                        <div className="buttons">
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={busy}
+                            onClick={() => void toggleArchive(row.id, false)}
+                          >
+                            <RotateCcw size={14} aria-hidden />
+                            Restaurar piso
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              <button type="button" className="wide" onClick={() => go({ at: "new-topic" })}>
+                <Plus size={15} aria-hidden />
+                Crear nuevo piso / canal
+              </button>
+            </>
+          );
+        }}
+      </Loaded>
     </div>
   );
 }
@@ -1610,6 +1791,11 @@ function KeyRow({ item, again, autoEdit = false }: { item: EnvKeyInfo; again(): 
           <button type="button" disabled={busy} onClick={() => setEditing(true)}>
             {item.inFile ? "Reemplazar" : "Agregar"}
           </button>
+          {item.name === "GEMINI_API_KEY" && item.source !== "missing" && (
+            <button type="button" disabled={busy} onClick={() => void act({ action: "test-gemini-key" }, "stay")}>
+              Probar llave ($0)
+            </button>
+          )}
           {item.inFile && (
             <button type="button" disabled={busy} onClick={() => setRemoving(true)}>
               Eliminar

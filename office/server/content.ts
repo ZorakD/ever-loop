@@ -8,6 +8,7 @@ import { projectDir, type Paths } from "../../src/paths.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
+import { floorShortLabel, visibleContentChannels } from "./floors.ts";
 import { scheduleGCalPush } from "./gcal.ts";
 import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestPriority, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
@@ -238,13 +239,7 @@ function ensureSharedItems(paths: Paths): StudioItem[] {
 export function readStudio(paths: Paths, topic: string): StudioBoard {
   const local = readLocalBoard(paths, topic);
   if (!isSharedContentTopic(paths, topic)) return local;
-  const channels = contentTopics(paths).map((id) => {
-    let title: string | undefined;
-    try {
-      title = loadProject(paths, id).config.title;
-    } catch {}
-    return { id, label: channelLabel(id), ...(title ? { title } : {}) };
-  });
+  const channels = visibleContentChannels(paths);
   const sharedStore = readSharedStore(paths);
   return {
     topic,
@@ -977,7 +972,7 @@ export async function pushMobileAgenda(o: Office, topic: string, fetcher: typeof
 
   const payload = {
     updatedAt: new Date().toISOString(),
-    channels: board.availableChannels ?? [{ id: topic, label: channelLabel(topic) }],
+    channels: board.availableChannels ?? [{ id: topic, label: floorShortLabel(o.paths, topic) }],
     items,
   };
   const encoded = Buffer.from(JSON.stringify(payload, null, 2) + "\n", "utf8").toString("base64");

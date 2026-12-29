@@ -5,6 +5,7 @@ import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
 import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
 import { useOffice } from "./context.ts";
+import { CoverSketchBox } from "./CoverSketch.tsx";
 import { Confirm, TextField } from "./forms.tsx";
 import { MicButton } from "./Mic.tsx";
 import { playClick } from "./sound.ts";
@@ -992,6 +993,15 @@ function IdeaDetail({
             </button>
           </div>
         </form>
+      )}
+
+      {!deleting && !discarding && item.status !== "discarded" && (
+        <CoverSketchBox
+          topic={topic}
+          item={item}
+          onChanged={onChanged}
+          onOpenKeys={() => go({ at: "keys" })}
+        />
       )}
 
       {/* Opciones avanzadas plegadas para mantener la ficha minimalista y sin abrumar */}

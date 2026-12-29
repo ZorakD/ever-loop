@@ -1,13 +1,15 @@
-import { CalendarCheck2, Check, ExternalLink, FileDown, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
+import { CalendarCheck2, Check, Copy, ExternalLink, FileDown, RefreshCw, ShieldCheck, Unplug } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { GCalInfo } from "../server/types.ts";
 import { readList, send } from "./api.ts";
 import { Loaded, useLoaded } from "./bits.tsx";
 import { useOffice } from "./context.ts";
 import { Confirm } from "./forms.tsx";
+import { RETURN_TO, SITE } from "./site.ts";
 import { playClick } from "./sound.ts";
 
 const PERSONAL_DESKTOP_KEY_URL = "https://console.cloud.google.com/auth/overview/personal?clientType=desktop";
+const WEB_CLIENT_KEY_URL = "https://console.cloud.google.com/auth/clients/create";
 const SIGN_IN_HREF = "/api/google?for=gcal";
 
 export function GoogleCalendarPanel() {
@@ -17,6 +19,7 @@ export function GoogleCalendarPanel() {
   const [localError, setLocalError] = useState<string | null>(null);
   const [over, setOver] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [copiedUri, setCopiedUri] = useState(false);
 
   // Poll quietly ONLY while waiting for browser sign-in or Google Calendar API activation; stop polling once ready.
   useEffect(() => {
@@ -163,17 +166,49 @@ export function GoogleCalendarPanel() {
                       </p>
                     ) : (
                       <div className="gcal-step-body">
-                        <p>Es gratis y queda solo en tu PC. Abre el asistente rápido de Google y descarga el archivo JSON:</p>
-                        <a className="primary wide gcal-cta-link" href={PERSONAL_DESKTOP_KEY_URL} target="_blank" rel="noreferrer noopener">
-                          Abrir página rápida de Google
-                          <ExternalLink size={15} aria-hidden />
-                        </a>
-                        <ol className="gcal-substeps">
-                          <li>Inicia sesión con tu cuenta de Google donde usas Google Calendar.</li>
-                          <li>Si pide proyecto, elige <b>Create a new project</b> (Google lo crea solo).</li>
-                          <li>Verifica que esté elegido <b>Desktop app</b> (deja vacía la casilla de AI agents) y acepta.</li>
-                          <li>Haz clic en <b>Download JSON</b> antes de cerrar esa ventana.</li>
-                        </ol>
+                        {SITE ? (
+                          <>
+                            <p>Es gratis y queda guardada únicamente en este navegador. Crea un cliente OAuth web en Google Cloud y descarga el JSON:</p>
+                            <a className="primary wide gcal-cta-link" href={WEB_CLIENT_KEY_URL} target="_blank" rel="noreferrer noopener">
+                              Abrir Google Cloud OAuth
+                              <ExternalLink size={15} aria-hidden />
+                            </a>
+                            <ol className="gcal-substeps">
+                              <li>Si pide proyecto, elige <b>Create a new project</b> y completa el nombre de la aplicación si aparece la pantalla de consentimiento.</li>
+                              <li>En tipo de aplicación elige <b>Web application (Aplicación web)</b>.</li>
+                              <li>
+                                En <b>Authorized redirect URIs</b> agrega exactamente:{" "}
+                                <code>{RETURN_TO}</code>{" "}
+                                <button
+                                  type="button"
+                                  className="link-inline"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(RETURN_TO);
+                                    setCopiedUri(true);
+                                    setTimeout(() => setCopiedUri(false), 2500);
+                                  }}
+                                >
+                                  <Copy size={12} aria-hidden /> {copiedUri ? "Copiada ✓" : "Copiar"}
+                                </button>
+                              </li>
+                              <li>Haz clic en <b>Create</b> y luego en <b>Download JSON</b>.</li>
+                            </ol>
+                          </>
+                        ) : (
+                          <>
+                            <p>Es gratis y queda solo en tu PC. Abre el asistente rápido de Google y descarga el archivo JSON:</p>
+                            <a className="primary wide gcal-cta-link" href={PERSONAL_DESKTOP_KEY_URL} target="_blank" rel="noreferrer noopener">
+                              Abrir página rápida de Google
+                              <ExternalLink size={15} aria-hidden />
+                            </a>
+                            <ol className="gcal-substeps">
+                              <li>Inicia sesión con tu cuenta de Google donde usas Google Calendar.</li>
+                              <li>Si pide proyecto, elige <b>Create a new project</b> (Google lo crea solo).</li>
+                              <li>Verifica que esté elegido <b>Desktop app</b> (deja vacía la casilla de AI agents) y acepta.</li>
+                              <li>Haz clic en <b>Download JSON</b> antes de cerrar esa ventana.</li>
+                            </ol>
+                          </>
+                        )}
                         <label className="gcal-drop" data-over={over}>
                           <FileDown size={21} strokeWidth={1.7} aria-hidden />
                           <span>

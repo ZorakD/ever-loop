@@ -260,7 +260,7 @@ export interface Ready {
   scheduledUsd: number | null;
 }
 
-export type EnvKeyName = "ANTHROPIC_API_KEY" | "EVERLOOP_GITHUB_TOKEN" | "EVERLOOP_VERCEL_TOKEN";
+export type EnvKeyName = "ANTHROPIC_API_KEY" | "EVERLOOP_GITHUB_TOKEN" | "GEMINI_API_KEY" | "EVERLOOP_VERCEL_TOKEN";
 
 /** Metadata for one local .env setting. Secret values are never returned in full. */
 export interface EnvKeyInfo {
@@ -284,6 +284,7 @@ export type ContentStage = "idea" | "premise" | "script" | "rundown" | "edit" | 
 export type ContentStatus = "seed" | "pipeline" | "filmed" | "published" | "discarded";
 export type PillarId = "curiosity" | "tension" | "zoom" | "pace" | "unexpected" | "personal" | "takeaway" | "vocabulary";
 export type PillarState = "pending" | "yes" | "skip";
+export type SketchAspect = "16:9" | "9:16";
 
 export interface ContentDates {
   script?: string;
@@ -313,6 +314,10 @@ export interface StudioItem {
   priority?: QuestPriority;
   /** True once this idea has received its lightweight 2-line Haiku nudge (angle + trigger question). */
   nudged?: boolean;
+  /** Epoch ms when an AI cover/thumbnail sketch was generated for this piece. */
+  sketchAt?: number;
+  sketchAspect?: SketchAspect;
+  sketchPrompt?: string;
   dates: ContentDates;
   nextStep?: string;
   discardReason?: string;
@@ -451,6 +456,21 @@ export interface SkillOption {
   what: string;
   programs: boolean;
   problem: string | null;
+}
+
+export interface SketchView {
+  exists: boolean;
+  dataUrl: string | null;
+  hasKey: boolean;
+}
+
+export interface FloorManageRow {
+  id: string;
+  label: string;
+  title: string;
+  mode: Mode;
+  active: boolean;
+  archived: boolean;
 }
 
 export interface TeamConfigView {

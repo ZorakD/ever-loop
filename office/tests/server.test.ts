@@ -15,8 +15,10 @@ import { copyWorkspace } from "../../tests/helpers.ts";
 import { handler } from "../server/http.ts";
 import { appendCreatorBibleNote, applyCuration, autoCategorize, CREATOR_BIBLE_MEMORY_PATH, parseMobileInbox, pushMobileAgenda, readCreatorBible, readStudio, renderIdeaBankMarkdown, syncMobileCommands, syncMobileInbox } from "../server/content.ts";
 import { GCAL_SCOPE, parseDesktopKey, saveGCalKey, syncGoogleCalendar } from "../server/gcal.ts";
+import { listStudioFloors, renameStudioFloor, setFloorArchived, visibleContentChannels } from "../server/floors.ts";
 import { Office } from "../server/office.ts";
-import { backupPrivateVault, gitBlobSha, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
+import { checkGeminiKey, generateCoverSketch, readCoverSketch, SKETCH_MODEL } from "../server/sketch.ts";
+import { backupPrivateVault, gitBlobSha, gitBlobShaBuffer, isSafeVaultRelPath, restorePrivateVault, vaultStatus } from "../server/vault.ts";
 import { cleanMemoryPath, extractMemoryDocs, normalizeVoiceTranscript, stepTextEs } from "../ui/es.ts";
 import type { Action } from "../server/actions.ts";
 import type { OfficeState } from "../server/types.ts";
@@ -269,7 +271,7 @@ test("keys and tokens save to .env without returning secrets to the browser", as
   assert.equal(process.env.EVERLOOP_GITHUB_TOKEN, ghSecret);
 
   const list = (await ask("/api/list?name=env")).body as Array<{ name: string; source: string; inFile: boolean; preview: string | null }>;
-  assert.deepEqual(list.map((k) => k.name), ["ANTHROPIC_API_KEY", "EVERLOOP_GITHUB_TOKEN", "EVERLOOP_VERCEL_TOKEN"]);
+  assert.deepEqual(list.map((k) => k.name), ["ANTHROPIC_API_KEY", "EVERLOOP_GITHUB_TOKEN", "GEMINI_API_KEY", "EVERLOOP_VERCEL_TOKEN"]);
   const api = list.find((k) => k.name === "ANTHROPIC_API_KEY")!;
   const gh = list.find((k) => k.name === "EVERLOOP_GITHUB_TOKEN")!;
   assert.deepEqual([api.source, api.inFile, api.preview], ["file", true, "••••9876"]);
@@ -1223,4 +1225,200 @@ test("isolated team suggestions drawer blends Creator Bible and Idea Bank themes
   await act({ action: "generate-suggestions", topic: "video-upscaling" });
   board = readStudio(p, "video-upscaling");
   assert.equal(board.suggestions?.length, 0);
+});
+
+test("Google AI Studio cover sketch checks key at $0, generates 9:16/16:9 JPEG via Interactions API, and round-trips through private binary vault", async (t) => {
+  const savedGemini = process.env.GEMINI_API_KEY;
+  const savedGh = process.env.EVERLOOP_GITHUB_TOKEN;
+  process.env.GEMINI_API_KEY = "AIzaSyTestGoogleAiStudioKey";
+  process.env.EVERLOOP_GITHUB_TOKEN = "ghp_test_binary_vault";
+  t.after(() => {
+    if (savedGemini === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedGemini;
+    if (savedGh === undefined) delete process.env.EVERLOOP_GITHUB_TOKEN;
+    else process.env.EVERLOOP_GITHUB_TOKEN = savedGh;
+  });
+
+  const { o, p, act } = await office(t);
+  await act({
+    action: "add-idea",
+    topic: "video-upscaling",
+    title: "Portada de prueba con contraste",
+    note: "Plano cerrado sobre escritorio con luz lateral cálida",
+    group: "Tecnología",
+  });
+  const item = readStudio(p, "video-upscaling").items[0]!;
+
+  // Fake JPEG binary bytes with non-UTF8 bytes (0xFF 0xD8 0xFF 0xE0 ... 0xFF 0xD9) to prove binary safety!
+  const fakeJpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x80, 0xfe, 0xff, 0xd9]);
+  const calls: Array<{ url: string; method: string; headers: Record<string, string>; body?: any }> = [];
+
+  const geminiMockFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    const headers = Object.fromEntries(new Headers(init?.headers).entries());
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    calls.push({ url, method, headers, body });
+
+    if (url.endsWith("/v1beta/models") && method === "GET") {
+      assert.equal(headers["x-goog-api-key"], "AIzaSyTestGoogleAiStudioKey");
+      return new Response(JSON.stringify({ models: [{ name: "models/gemini-nano-banana-3" }] }), { status: 200 });
+    }
+    if (url.endsWith("/v1beta/interactions") && method === "POST") {
+      assert.equal(headers["x-goog-api-key"], "AIzaSyTestGoogleAiStudioKey");
+      assert.equal(headers["api-revision"], "2026-05-20");
+      assert.equal(body.model, SKETCH_MODEL);
+      assert.equal(body.response_format.type, "image");
+      assert.equal(body.response_format.mime_type, "image/jpeg");
+      assert.equal(body.response_format.aspect_ratio, "16:9");
+      assert.equal(body.response_format.image_size, "1K");
+      return new Response(
+        JSON.stringify({
+          steps: [
+            {
+              type: "model_output",
+              content: [{ type: "image", data: fakeJpeg.toString("base64") }],
+            },
+          ],
+        }),
+        { status: 200 },
+      );
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  await checkGeminiKey(undefined, geminiMockFetch);
+  const generated = await generateCoverSketch(
+    o,
+    { topic: "video-upscaling", ideaId: item.id, aspect: "16:9" },
+    geminiMockFetch,
+  );
+  assert.equal(generated.aspect, "16:9");
+  assert.equal(generated.bytes, fakeJpeg.length);
+
+  const view = readCoverSketch(p, item.id);
+  assert.equal(view.exists, true);
+  assert.equal(view.hasKey, true);
+  assert.equal(view.dataUrl, `data:image/jpeg;base64,${fakeJpeg.toString("base64")}`);
+
+  // Verify binary JPEG survives private vault backup + restore byte-for-byte without UTF-8 corruption!
+  appendFileSync(
+    join(p.root, "lab.yaml"),
+    "\nresults_repository:\n  url: https://github.com/ZorakD/ever-loop-results\n  branch: main\n  token_env: EVERLOOP_GITHUB_TOKEN\n",
+  );
+  const blobs = new Map<string, { content: string; encoding: string }>();
+  let currentTree: Array<{ path: string; mode: string; type: string; sha: string }> = [];
+  let blobCounter = 1;
+  const vaultFetch = (async (url: string, init?: RequestInit) => {
+    const method = init?.method ?? "GET";
+    if (url.endsWith("/repos/ZorakD/ever-loop-results") && method === "GET") {
+      return new Response(JSON.stringify({ private: true }), { status: 200 });
+    }
+    if (url.includes("/git/ref/heads/main")) {
+      return new Response(JSON.stringify({ object: { sha: "commit_1" } }), { status: 200 });
+    }
+    if (url.endsWith("/git/commits/commit_1")) {
+      return new Response(JSON.stringify({ tree: { sha: "tree_1" } }), { status: 200 });
+    }
+    if (url.includes("/git/trees/tree_1")) {
+      return new Response(JSON.stringify({ tree: currentTree }), { status: 200 });
+    }
+    if (url.endsWith("/git/blobs") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { content: string; encoding: string };
+      const raw = body.encoding === "base64" ? Buffer.from(body.content, "base64") : Buffer.from(body.content, "utf8");
+      const sha = `${gitBlobShaBuffer(raw)}_${blobCounter++}`;
+      blobs.set(sha, body);
+      return new Response(JSON.stringify({ sha }), { status: 201 });
+    }
+    if (url.includes("/git/blobs/") && method === "GET") {
+      const sha = url.split("/git/blobs/")[1]!;
+      const stored = blobs.get(sha)!;
+      const b64 =
+        stored.encoding === "base64" ? stored.content : Buffer.from(stored.content, "utf8").toString("base64");
+      return new Response(JSON.stringify({ content: b64, encoding: "base64" }), { status: 200 });
+    }
+    if (url.endsWith("/git/trees") && method === "POST") {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { tree: Array<{ path: string; mode: string; type: string; sha: string }> };
+      currentTree = body.tree.filter((e) => Boolean(e.sha));
+      return new Response(JSON.stringify({ sha: "tree_1" }), { status: 201 });
+    }
+    if (url.endsWith("/git/commits") && method === "POST") {
+      return new Response(JSON.stringify({ sha: "commit_2" }), { status: 201 });
+    }
+    if (method === "PATCH") {
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }
+    return new Response("Not found", { status: 404 });
+  }) as unknown as typeof fetch;
+
+  await backupPrivateVault(p, vaultFetch);
+  const sketchDiskPath = join(p.topics, "sketches", `${item.id}.jpg`);
+  rmSync(sketchDiskPath);
+  assert.equal(existsSync(sketchDiskPath), false);
+
+  await restorePrivateVault(p, vaultFetch);
+  assert.equal(existsSync(sketchDiskPath), true);
+  assert.deepEqual(readFileSync(sketchDiskPath), fakeJpeg);
+});
+
+test("discreet floor management renames floors, hides inactive floors non-destructively with 1-click restore, and protects last floor", async (t) => {
+  const { p } = await office(t);
+  assert.equal(isSafeVaultRelPath(".everloop/floors.json"), true);
+
+  // Convert first topic to content mode and create a second content floor
+  const yaml1 = join(p.topics, "video-upscaling", "everloop.yaml");
+  appendFileSync(yaml1, "\nmode: content\n");
+  const dir2 = join(p.topics, "segundo-piso");
+  mkdirSync(dir2, { recursive: true });
+  writeFileSync(join(dir2, "everloop.yaml"), readFileSync(yaml1, "utf8").replace("name: video-upscaling", "name: segundo-piso"));
+
+  const renamed = renameStudioFloor(p, "segundo-piso", { label: "ZorakD", title: "ZorakD — Ensayos largos" });
+  assert.equal(renamed.label, "ZorakD");
+  assert.equal(loadProject(p, "segundo-piso").config.title, "ZorakD — Ensayos largos");
+
+  assert.equal(visibleContentChannels(p).length, 2);
+  setActiveTopic(p, "segundo-piso");
+
+  // Hiding the active floor switches active topic to the remaining visible floor and keeps files intact
+  const hidden = setFloorArchived(p, "segundo-piso", true);
+  assert.equal(hidden.switchedTo, "video-upscaling");
+  assert.equal(existsSync(join(dir2, "everloop.yaml")), true);
+  assert.deepEqual(
+    visibleContentChannels(p).map((c) => c.id),
+    ["video-upscaling"],
+  );
+
+  // Refuses to hide the last visible floor
+  assert.throws(() => setFloorArchived(p, "video-upscaling", true), /al menos un piso/);
+
+  // 1-click restore brings the floor right back
+  setFloorArchived(p, "segundo-piso", false);
+  assert.equal(visibleContentChannels(p).length, 2);
+  assert.equal(listStudioFloors(p).find((f) => f.id === "segundo-piso")?.archived, false);
+});
+
+test("Google Calendar key parser supports Desktop keys locally and Web OAuth keys with /google redirect URI on Vercel", () => {
+  const desktopJson = JSON.stringify({
+    installed: {
+      client_id: "123456-abc.apps.googleusercontent.com",
+      client_secret: "GOCSPX-desktop",
+      project_id: "everloop-local",
+    },
+  });
+  const webJson = JSON.stringify({
+    web: {
+      client_id: "123456-web.apps.googleusercontent.com",
+      client_secret: "GOCSPX-web",
+      project_id: "everloop-vercel",
+      redirect_uris: ["https://mi-estudio.vercel.app/google"],
+    },
+  });
+
+  // Local PC mode (site = undefined)
+  assert.equal(parseDesktopKey(desktopJson, undefined).project, "everloop-local");
+  assert.throws(() => parseDesktopKey(webJson, undefined), /Aplicación de escritorio/);
+
+  // Vercel web mode (site = "https://mi-estudio.vercel.app")
+  assert.equal(parseDesktopKey(webJson, "https://mi-estudio.vercel.app").project, "everloop-vercel");
+  assert.throws(() => parseDesktopKey(desktopJson, "https://mi-estudio.vercel.app"), /Aplicación web/);
+  assert.throws(() => parseDesktopKey(webJson, "https://otro-dominio.vercel.app"), /dirección de retorno autorizada/);
 });

@@ -16,7 +16,9 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, EXPLORATION_TOPIC, FEEDBACK_PATH, IDEAS_PATH, orderIdeas, parseIdeas, parseMarks, readDirection } from "../../src/topics.ts";
 import { mobileAppUrl, mobileInboxUrl, readCreatorBible, readCuration, readStudio, syncMobileInbox } from "./content.ts";
 import { readEnvSettings } from "./env.ts";
+import { listStudioFloors } from "./floors.ts";
 import { isGCalReady, readGCalStatus, syncGoogleCalendar } from "./gcal.ts";
+import { readCoverSketch } from "./sketch.ts";
 import { readTeamConfig } from "./team.ts";
 import type { Office } from "./office.ts";
 import type { BuildInfo, BuildRow, IdeaRow, Page } from "./types.ts";
@@ -245,6 +247,8 @@ const LISTS = {
   ready: async (o: Office, q: Query) => o.ready(need(q, "topic")),
   changes: async (o: Office, q: Query) => changesSince(o.client, o.paths, loadProject(o.paths, need(q, "topic")), need(q, "session")),
   env: async (o: Office) => readEnvSettings(o.paths.root),
+  floors: async (o: Office) => listStudioFloors(o.paths),
+  sketch: async (o: Office, q: Query) => readCoverSketch(o.paths, need(q, "id")),
   gcal: async (o: Office) => readGCalStatus(o),
   team: async (o: Office, q: Query) => {
     const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
