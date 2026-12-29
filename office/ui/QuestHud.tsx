@@ -356,9 +356,34 @@ const PRESET_QUESTIONS: ReadonlyArray<{ id: Exclude<GuideTopicId, "custom">; lab
   { id: "mobile", label: "📱 Avanzar desde el celular" },
 ];
 
-export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpenView }: QuestHudProps) {
+export interface StudioGuideProps extends QuestHudProps {
+  open?: boolean;
+  onOpenChange?(open: boolean): void;
+  hideTrigger?: boolean;
+  hasRightPanel?: boolean;
+  currentScreen?: { where: string; doing: string };
+}
+
+export function StudioGuideNpc({
+  stage,
+  state,
+  onZoomPostIts,
+  onZoomBoard,
+  onOpenView,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+  hasRightPanel = false,
+  currentScreen,
+}: StudioGuideProps) {
   const { act, busy } = useOffice();
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const val = typeof next === "function" ? next(open) : next;
+    setInternalOpen(val);
+    onOpenChange?.(val);
+  };
   const [picked, setPicked] = useState<GuideTopicId>("now");
   const [askedText, setAskedText] = useState("");
   const [customQuery, setCustomQuery] = useState("");
@@ -615,7 +640,7 @@ export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpe
   };
 
   return (
-    <div className="npc-guide-root">
+    <div className="npc-guide-root" data-panel-open={hasRightPanel}>
       {open && (
         <section className="npc-dialog" role="dialog" aria-label="Guía local del estudio">
           <header className="npc-head">
@@ -632,6 +657,14 @@ export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpe
               <X size={17} aria-hidden />
             </button>
           </header>
+
+          {currentScreen && (
+            <div className="npc-where-box">
+              <small>📍 Dónde estás ahora mismo</small>
+              <b>{currentScreen.where}</b>
+              <p>{currentScreen.doing}</p>
+            </div>
+          )}
 
           <div className="npc-bubble">
             <h4>{reply.heading}</h4>
@@ -696,17 +729,19 @@ export function StudioGuideNpc({ stage, state, onZoomPostIts, onZoomBoard, onOpe
         </section>
       )}
 
-      <button
-        type="button"
-        className="npc-trigger"
-        data-open={open}
-        aria-expanded={open}
-        title="Tu guía local en $0: te dice qué paso sigue sin gastar saldo (Atajo: tecla ?)"
-        onClick={() => (playClick(), setOpen((v) => !v))}
-      >
-        <Compass size={16} strokeWidth={2} aria-hidden />
-        <span>{open ? "Cerrar guía" : "¿Qué sigue?"}</span>
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          className="npc-trigger"
+          data-open={open}
+          aria-expanded={open}
+          title="Tu guía local en $0: te dice qué paso sigue sin gastar saldo (Atajo: tecla ?)"
+          onClick={() => (playClick(), setOpen((v) => !v))}
+        >
+          <Compass size={16} strokeWidth={2} aria-hidden />
+          <span>{open ? "Cerrar guía" : "¿Qué sigue?"}</span>
+        </button>
+      )}
     </div>
   );
 }

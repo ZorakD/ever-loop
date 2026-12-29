@@ -16,6 +16,7 @@ import { ROLE_COLORS } from "../world/look.ts";
 import { OfficeProvider, useOffice, type OfficeTools, type View } from "./context.ts";
 import { personNameEs, stepTextEs, t } from "./es.ts";
 import { BoardHud } from "./BoardHud.tsx";
+import { describeCurrentContext, HelpLens } from "./HelpLens.tsx";
 import { MicButton } from "./Mic.tsx";
 import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
@@ -105,6 +106,8 @@ export function Office() {
   const [ideasFocus, setIdeasFocus] = useState(false);
   const [boardMessageId, setBoardMessageId] = useState<string | null>(null);
   const [boardDossierOpen, setBoardDossierOpen] = useState(false);
+  const [helpLens, setHelpLens] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
   const [home, setHome] = useState(0);
   const small = useMedia("(max-width: 820px)");
   const narrow = useMedia("(max-width: 1180px)");
@@ -279,6 +282,16 @@ export function Office() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (helpLens) {
+          playClick();
+          setHelpLens(false);
+          return;
+        }
+        if (guideOpen) {
+          playClick();
+          setGuideOpen(false);
+          return;
+        }
         if (boardDossierOpen) {
           playClick();
           setBoardDossierOpen(false);
@@ -293,6 +306,13 @@ export function Office() {
           setBoardMessageId(null);
           setHome((n) => n + 1);
         }
+        return;
+      }
+      if (e.key === "F1") {
+        e.preventDefault();
+        playClick();
+        setGuideOpen(false);
+        setHelpLens((v) => !v);
         return;
       }
       if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -316,7 +336,7 @@ export function Office() {
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [back, toggle, zoomToPostIts, views.length, boardFocus, ideasFocus, boardDossierOpen, retroFocus]);
+  }, [back, toggle, zoomToPostIts, views.length, boardFocus, ideasFocus, boardDossierOpen, retroFocus, helpLens, guideOpen]);
 
   const view = views.at(-1) ?? null;
   const studioWide = view?.at === "idea-bank" || view?.at === "pipeline";
@@ -526,7 +546,7 @@ export function Office() {
   return (
     <>
       <OfficeProvider value={tools}>
-        <main className="office" data-panel={view !== null} style={{ "--dock": `${dock}px`, "--panel-w": view ? `${panelWidth + 18}px` : "0px" } as CSSProperties}>
+        <main className="office" data-panel={view !== null} data-help-lens={helpLens} style={{ "--dock": `${dock}px`, "--panel-w": view ? `${panelWidth + 18}px` : "0px" } as CSSProperties}>
           <NoPicture>
             <Scene
               stage={stage}
@@ -720,14 +740,48 @@ export function Office() {
             />
           )}
 
-          {!view && !atBoard && !atIdeas && !stage.replay && (
-            <StudioGuideNpc
-              stage={stage}
-              state={state}
-              onZoomPostIts={zoomToPostIts}
-              onZoomBoard={zoomToBoard}
-              onOpenView={open}
-            />
+          {!stage.replay && (
+            <>
+              <StudioGuideNpc
+                stage={stage}
+                state={state}
+                open={guideOpen}
+                onOpenChange={(next) => {
+                  if (next) setHelpLens(false);
+                  setGuideOpen(next);
+                }}
+                hideTrigger
+                hasRightPanel={view !== null}
+                currentScreen={describeCurrentContext({
+                  view,
+                  atIdeas,
+                  atBoard,
+                  atRetro: retroFocus && !view,
+                  outside: stage.outside,
+                  state,
+                })}
+                onZoomPostIts={zoomToPostIts}
+                onZoomBoard={zoomToBoard}
+                onOpenView={open}
+              />
+              <HelpLens
+                active={helpLens}
+                onToggle={() => {
+                  setGuideOpen(false);
+                  setHelpLens((v) => !v);
+                }}
+                view={view}
+                atIdeas={atIdeas}
+                atBoard={atBoard}
+                atRetro={retroFocus && !view}
+                outside={stage.outside}
+                state={state}
+                onOpenGuide={() => {
+                  setHelpLens(false);
+                  setGuideOpen((g) => !g);
+                }}
+              />
+            </>
           )}
 
           {atIdeas ? (
