@@ -1120,8 +1120,25 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
   assert.match(enriched.note, /💡 /);
   assert.match(enriched.note, /❓ /);
   assert.ok(!/Capturada desde el celular/i.test(enriched.note));
+  assert.equal(enriched.nudged, true);
   assert.equal(enriched.group, "Tecnología");
   assert.equal(enriched.questions?.length, 1);
+
+  // Batch nudge drains ALL remaining un-nudged ideas (including ones that already have a creator note!) and resets pendingNudges to 0
+  let stBeforeBatch = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.ok((stBeforeBatch.questStats?.pendingNudges ?? 0) >= 3);
+
+  const batchRes = await act({ action: "nudge-idea", topic: "video-upscaling" });
+  assert.equal(batchRes.status, 200);
+
+  const stAfterBatch = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(stAfterBatch.questStats?.pendingNudges, 0);
+
+  // Preserved original note on Misión Uno while appending the 2-line Haiku nudge!
+  const m1After = readStudio(p, "video-upscaling").items.find((i) => i.id === m1.id)!;
+  assert.match(m1After.note, /Contexto detallado para la misión principal número uno/);
+  assert.match(m1After.note, /💡 /);
+  assert.equal(m1After.nudged, true);
 });
 
 test("isolated team suggestions drawer blends Creator Bible and Idea Bank themes without polluting active quests until accepted", async (t) => {

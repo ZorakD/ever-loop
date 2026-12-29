@@ -172,8 +172,8 @@ export interface OfficeState {
   quest?: ActiveQuest | null;
   /** Path-of-Exile style multi-tier quest log (Principal, Secundaria, Terciaria) sorted by creator trajectory. */
   quests?: QuestLogEntry[];
-  /** Quick counts for the local $0 NPC Studio Guide. */
-  questStats?: { seeds: number; rawSeeds: number; inFocus: number; filmed: number };
+  /** Quick counts for the local $0 NPC Studio Guide and global pending Nudge queue. */
+  questStats?: { seeds: number; rawSeeds: number; inFocus: number; filmed: number; pendingNudges?: number };
   /** Private GitHub studio vault status for fresh-PC auto-restore and cloud backup. */
   vault?: VaultStatus | null;
 }
@@ -311,6 +311,8 @@ export interface StudioItem {
   stage: ContentStage;
   /** Creator-chosen mission tier ("main" = gold Principal, "secondary" = cyan Secundaria). Color never changes when another mission is worked on. */
   priority?: QuestPriority;
+  /** True once this idea has received its lightweight 2-line Haiku nudge (angle + trigger question). */
+  nudged?: boolean;
   dates: ContentDates;
   nextStep?: string;
   discardReason?: string;

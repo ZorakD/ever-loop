@@ -1,19 +1,14 @@
 import { loadProject } from "../../src/config/load.ts";
 import type { Office } from "./office.ts";
-import { autoCategorize, pushMobileAgenda, readCreatorBible, readStudio, saveStudio } from "./content.ts";
+import { autoCategorize, needsIdeaNudge, pushMobileAgenda, readCreatorBible, readStudio, saveStudio } from "./content.ts";
 import type { StudioItem, StudioSuggestion } from "./types.ts";
 
 const NUDGE_MODEL = "claude-haiku-5-5";
 const DEFAULT_SUGGEST_MODEL = "claude-sonnet-5-6";
+const BATCH_CONCURRENCY = 5;
+const activeNudgeRuns = new Map<string, Promise<number>>();
 
-export function isBlankSeed(item: StudioItem): boolean {
-  if (item.status === "discarded" || item.status === "published") return false;
-  if (item.stage !== "idea") return false;
-  const n = (item.note ?? "").trim();
-  if (!n || /^capturada desde el celular$/i.test(n)) return true;
-  if (n.includes("💡") || n.includes("Empujón")) return false;
-  return n.length < 28;
-}
+export const isBlankSeed = needsIdeaNudge;
 
 interface NudgePayload {
   spark: string;
@@ -104,6 +99,7 @@ function applyPayloadToItem(prev: StudioItem, payload: NudgePayload, shared: boo
   return {
     ...prev,
     note: nextNote,
+    nudged: true,
     group: keepGroup ? prev.group : autoCategorize(prev.title, nextNote, payload.group),
     ...(shared && !keepChannels && payload.channels.length ? { channels: payload.channels } : {}),
     ...(payload.question && (!prev.questions || prev.questions.length === 0) ? { questions: [payload.question] } : {}),
@@ -130,34 +126,61 @@ export async function nudgeSingleIdea(o: Office, topic: string, ideaId: string):
   return true;
 }
 
-/** Da un empujón corto a hasta `maxCount` semillas crudas que aún no tengan desarrollo. */
-export async function nudgeRawSeeds(o: Office, topic: string, maxCount = 5): Promise<number> {
-  const board = readStudio(o.paths, topic);
-  const targets = board.items.filter(isBlankSeed).slice(0, maxCount);
-  if (!targets.length) return 0;
-  const validChannels = board.availableChannels?.map((c) => c.id) ?? [topic];
+/** Da un empujón corto en paralelo a todas las ideas pendientes en la cola (hasta `maxCount`), sin duplicar ejecuciones concurrentes. */
+export async function nudgeRawSeeds(o: Office, topic: string, maxCount = 50): Promise<number> {
+  const lockKey = o.paths.root;
+  const existing = activeNudgeRuns.get(lockKey);
+  if (existing) return existing;
 
-  const results = new Map<string, NudgePayload>();
-  for (const item of targets) {
-    const payload = await generateSeedNudge(o, topic, item, validChannels);
-    if (payload) results.set(item.id, payload);
-  }
-  if (!results.size) return 0;
+  const run = (async () => {
+    const board = readStudio(o.paths, topic);
+    const targets = board.items.filter(needsIdeaNudge).slice(0, maxCount);
+    if (!targets.length) return 0;
+    const validChannels = board.availableChannels?.map((c) => c.id) ?? [topic];
 
-  const fresh = readStudio(o.paths, topic);
-  let count = 0;
-  fresh.items = fresh.items.map((item) => {
-    const p = results.get(item.id);
-    if (!p) return item;
-    count++;
-    return applyPayloadToItem(item, p, Boolean(fresh.shared));
-  });
-  if (count > 0) {
-    await saveStudio(o, topic, fresh, { skipGCal: true });
-    void pushMobileAgenda(o, topic).catch(() => {});
-    await o.reload(true).catch(() => {});
+    const results = new Map<string, NudgePayload>();
+    for (let i = 0; i < targets.length; i += BATCH_CONCURRENCY) {
+      const chunk = targets.slice(i, i + BATCH_CONCURRENCY);
+      const settled = await Promise.all(
+        chunk.map(async (item) => {
+          try {
+            const payload = await generateSeedNudge(o, topic, item, validChannels);
+            return payload ? ([item.id, payload] as const) : null;
+          } catch (err) {
+            // Si es el primer lote y falló por presupuesto o llave, propaga el error
+            if (i === 0 && results.size === 0) throw err;
+            return null;
+          }
+        }),
+      );
+      for (const pair of settled) {
+        if (pair) results.set(pair[0], pair[1]);
+      }
+    }
+    if (!results.size) return 0;
+
+    const fresh = readStudio(o.paths, topic);
+    let count = 0;
+    fresh.items = fresh.items.map((item) => {
+      const p = results.get(item.id);
+      if (!p) return item;
+      count++;
+      return applyPayloadToItem(item, p, Boolean(fresh.shared));
+    });
+    if (count > 0) {
+      await saveStudio(o, topic, fresh, { skipGCal: true });
+      void pushMobileAgenda(o, topic).catch(() => {});
+      await o.reload(true).catch(() => {});
+    }
+    return count;
+  })();
+
+  activeNudgeRuns.set(lockKey, run);
+  try {
+    return await run;
+  } finally {
+    activeNudgeRuns.delete(lockKey);
   }
-  return count;
 }
 
 // ---------------------------------------------------------------------------

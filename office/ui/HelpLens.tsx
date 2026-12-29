@@ -1,8 +1,8 @@
-import { Compass, Play, Search, Sparkles, X } from "lucide-react";
+import { Check, Compass, Play, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { OfficeState } from "../server/types.ts";
 import { nameOf } from "./bits.tsx";
-import type { View } from "./context.ts";
+import { useOffice, type View } from "./context.ts";
 import { playClick } from "./sound.ts";
 
 export type CostKind = "free" | "prep" | "micro" | "cloud";
@@ -370,15 +370,37 @@ export function inspectTargetAt(rawTarget: EventTarget | null): { el: HTMLElemen
       },
     };
   }
+  if (cls.includes("corner-nudge-btn") || /semillas al d[ií]a/i.test(low)) {
+    const isPending = el.getAttribute("data-pending") === "true";
+    return {
+      el,
+      help: isPending
+        ? {
+            title: "Cola de Dar empujón (Semillas pendientes)",
+            costLabel: "Micro-paso Haiku · ~$0.0003 por idea",
+            costKind: "micro",
+            summary:
+              "Analiza en lote todas las ideas nuevas o semillas pendientes de tu banco usando Haiku 5.5: respeta lo que ya hayas escrito y le suma 2 líneas cortas (💡 un ángulo concreto + ❓ una pregunta disparadora) más sugerencia de canal.",
+            tip: "También se ejecuta solo automáticamente cada vez que inicies o retomes cualquier jornada.",
+          }
+        : {
+            title: "Cola de empujón al día (0 pendientes)",
+            costLabel: "Gratis · $0",
+            costKind: "free",
+            summary:
+              "Aparece en gris tranquilo porque todas tus ideas actuales ya recibieron su empujón inicial. En cuanto agregues una idea nueva (en el PC o desde el celular), se pondrá amarillo mostrando cuántas hay pendientes.",
+          },
+    };
+  }
   if (/dar empuj[oó]n|empujoncito|empujar semillas|empuj[oó]n r[aá]pido/i.test(low)) {
     return {
       el,
       help: {
         title: label || "Dar empujoncito rápido",
-        costLabel: "Micro-paso Haiku · ~$0.001",
+        costLabel: "Micro-paso Haiku · ~$0.0003 por idea",
         costKind: "micro",
         summary:
-          "Toma tus semillas que están vacías y en ~2 segundos les escribe solo 2 líneas cortas (💡 un ángulo atractivo + ❓ una pregunta disparadora) para darte cuerda sin armar un muro de texto.",
+          "Analiza las ideas pendientes en tu cola y en pocos segundos les suma 2 líneas cortas (💡 un ángulo atractivo + ❓ una pregunta disparadora) conservando intacta cualquier nota que ya tuvieras.",
       },
     };
   }
@@ -938,9 +960,27 @@ function explain3dTag(tagText: string): ElementHelp {
 }
 
 export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, outside, state, onOpenGuide }: HelpLensProps) {
+  const { act, busy } = useOffice();
   const [hovered, setHovered] = useState<{ el: HTMLElement; help: ElementHelp; rect: DOMRect } | null>(null);
   const [pinned, setPinned] = useState<{ el: HTMLElement; help: ElementHelp; rect: DOMRect } | null>(null);
+  const [nudging, setNudging] = useState(false);
   const bypassClick = useRef(false);
+  const topic = state.topic?.name ?? "oiga-esto";
+  const pendingNudges = state.questStats?.pendingNudges ?? 0;
+
+  const runPendingNudges = async () => {
+    if (nudging || pendingNudges <= 0) return;
+    playClick();
+    setNudging(true);
+    try {
+      const ok = await act({ action: "nudge-idea", topic }, "stay");
+      if (ok && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("everloop:studio-changed"));
+      }
+    } finally {
+      setNudging(false);
+    }
+  };
 
   useEffect(() => {
     if (!active) {
@@ -1120,34 +1160,67 @@ export function HelpLens({ active, onToggle, view, atIdeas, atBoard, atRetro, ou
         </aside>
       )}
 
-      <div className="help-corner-bar" data-help-lens-ui="true" data-panel-open={view !== null}>
-        <button
-          type="button"
-          className="lens-trigger"
-          data-active={active}
-          aria-pressed={active}
-          title={
-            active
-              ? "Salir del Modo Lupita (Esc)"
-              : "Lupita de ayuda: apunta a cualquier botón para saber qué hace y cuánto cuesta sin activarlo por error"
-          }
-          onClick={() => (playClick(), onToggle())}
-        >
-          <Search size={15} strokeWidth={2.2} aria-hidden />
-          <span>{active ? "Salir de lupita" : "Lupita"}</span>
-        </button>
-
-        {!active && (
+      <div className="help-corner-stack" data-panel-open={view !== null}>
+        {state.questStats !== undefined && (
           <button
             type="button"
-            className="guide-trigger-mini"
-            title="¿Qué estoy haciendo o qué paso sigue? (Guía local en $0 · Atajo: tecla ?)"
-            onClick={() => (playClick(), onOpenGuide())}
+            className="corner-nudge-btn"
+            data-pending={pendingNudges > 0}
+            aria-disabled={pendingNudges === 0 && !nudging}
+            disabled={!active && (busy || nudging || pendingNudges === 0)}
+            title={
+              pendingNudges > 0
+                ? `Dar empujón rápido (~$0.0003 c/u) a tus ${pendingNudges} ideas pendientes (también corre solo al iniciar cualquier jornada)`
+                : "Todas tus ideas actuales ya recibieron su empujón inicial"
+            }
+            onClick={() => void runPendingNudges()}
           >
-            <Compass size={15} strokeWidth={2} aria-hidden />
-            <span>¿Qué sigue?</span>
+            {nudging ? (
+              <RefreshCw size={13} className="spin-icon" aria-hidden />
+            ) : pendingNudges > 0 ? (
+              <Sparkles size={13} aria-hidden />
+            ) : (
+              <Check size={13} aria-hidden />
+            )}
+            <span>
+              {nudging
+                ? `Analizando semillas (${pendingNudges})...`
+                : pendingNudges > 0
+                  ? `Dar empujón · ${pendingNudges} pendiente${pendingNudges === 1 ? "" : "s"}`
+                  : "Semillas al día"}
+            </span>
           </button>
         )}
+
+        <div className="help-corner-bar" data-help-lens-ui="true">
+          <button
+            type="button"
+            className="lens-trigger"
+            data-active={active}
+            aria-pressed={active}
+            title={
+              active
+                ? "Salir del Modo Lupita (Esc)"
+                : "Lupita de ayuda: apunta a cualquier botón para saber qué hace y cuánto cuesta sin activarlo por error"
+            }
+            onClick={() => (playClick(), onToggle())}
+          >
+            <Search size={15} strokeWidth={2.2} aria-hidden />
+            <span>{active ? "Salir de lupita" : "Lupita"}</span>
+          </button>
+
+          {!active && (
+            <button
+              type="button"
+              className="guide-trigger-mini"
+              title="¿Qué estoy haciendo o qué paso sigue? (Guía local en $0 · Atajo: tecla ?)"
+              onClick={() => (playClick(), onOpenGuide())}
+            >
+              <Compass size={15} strokeWidth={2} aria-hidden />
+              <span>¿Qué sigue?</span>
+            </button>
+          )}
+        </div>
       </div>
     </>
   );

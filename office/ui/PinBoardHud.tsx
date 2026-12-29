@@ -68,10 +68,10 @@ function cleanNote(raw: string | undefined): string {
 
 function isBlankSeedUi(item: StudioItem): boolean {
   if (item.status === "discarded" || item.status === "published" || item.stage !== "idea") return false;
+  if (item.nudged) return false;
   const n = cleanNote(item.note);
-  if (!n) return true;
-  if (n.includes("💡") || n.includes("Empujón")) return false;
-  return n.length < 28;
+  if (n.includes("💡")) return false;
+  return true;
 }
 
 function sortByTrajectory(list: StudioItem[]): StudioItem[] {
@@ -236,6 +236,12 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
       setOptimisticItems(null);
     }
   }, [board.value]);
+
+  useEffect(() => {
+    const onChanged = () => board.again();
+    window.addEventListener("everloop:studio-changed", onChanged);
+    return () => window.removeEventListener("everloop:studio-changed", onChanged);
+  }, [board]);
 
   useLayoutEffect(() => {
     flip.play();
@@ -410,7 +416,6 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                   const liveItems = optimisticItems ?? data.items;
                   const flagged = liveItems.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
                   const blankCount = liveItems.filter(isBlankSeedUi).length;
-                  const autoOn = data.autoNudge !== false;
                   return (
                     <>
                       {blankCount > 0 && (
@@ -419,23 +424,12 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                           className="pinboard-tool accent"
                           disabled={busy}
                           onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(() => board.again())}
-                          title="Da un empujón cortico de 2 líneas a tus semillas en blanco"
+                          title="Da un empujón cortico de 2 líneas a todas las ideas pendientes en tu cola"
                         >
                           <Sparkles size={13} aria-hidden />
-                          Dar empujón ({Math.min(5, blankCount)})
+                          Dar empujón ({blankCount})
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="pinboard-tool"
-                        aria-pressed={autoOn}
-                        disabled={busy}
-                        onClick={() => void act({ action: "set-auto-nudge", topic, enabled: !autoOn }, "stay").then(() => board.again())}
-                        title="Cuando está activo, cada idea nueva que agregues recibe automáticamente 2 líneas cortas de enfoque y 1 pregunta"
-                      >
-                        <Zap size={13} aria-hidden />
-                        Auto-empujón: {autoOn ? "ON" : "OFF"}
-                      </button>
                       <button
                         type="button"
                         className="pinboard-tool"
@@ -490,7 +484,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
           >
             <input
               type="text"
-              placeholder="Pegar nuevo post-it rápido (recibe un empujón corto automático si Auto-empujón está ON)..."
+              placeholder="Pegar nuevo post-it rápido (se suma a tu cola de Dar empujón)..."
               value={quickTitle}
               onChange={(e) => setQuickTitle(e.target.value)}
             />

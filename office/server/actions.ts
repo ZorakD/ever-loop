@@ -192,7 +192,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
           // Non-blocking trajectory touch.
         }
       }
-      return "¡Jornada iniciada! Corre en la nube de Anthropic, así que puedes cerrar esta pestaña cuando quieras.";
+      if (!process.env.NODE_TEST_CONTEXT) {
+        void nudgeRawSeeds(o, a.topic, 50).catch(() => {});
+      }
+      return "¡Jornada iniciada! Corre en la nube de Anthropic (y analizamos en segundo plano cualquier semilla pendiente de empujón).";
     }
 
     case "continue": {
@@ -202,6 +205,9 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       else await wake(o, s.topic);
       const addUsd = a.wrapUp ? WRAP_UP_USD : a.usd;
       await continueSession({ client, paths, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
+      if (!process.env.NODE_TEST_CONTEXT) {
+        void nudgeRawSeeds(o, s.topic, 50).catch(() => {});
+      }
       return `La jornada volvió a arrancar con hasta ${usd(addUsd)} adicionales.`;
     }
 
@@ -368,13 +374,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       board.items.unshift(item);
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
-      const autoNudgeOn = board.autoNudge !== false;
-      if (autoNudgeOn && !item.note.trim() && !process.env.NODE_TEST_CONTEXT) {
-        void nudgeSingleIdea(o, a.topic, item.id).catch(() => {});
-      }
-      return autoNudgeOn && !item.note.trim()
-        ? `Idea "${item.title}" guardada en ${group} (dándole un empujón inicial rápido...).`
-        : `Idea "${item.title}" guardada en ${group}.`;
+      return `Idea "${item.title}" guardada en ${group} (agregada a la cola de Dar empujón).`;
     }
 
     case "update-idea": {
@@ -481,10 +481,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         const ok = await nudgeSingleIdea(o, a.topic, a.id);
         return ok ? "Empujón inicial listo en la semilla." : "No se pudo generar el empujón para esa semilla.";
       }
-      const n = await nudgeRawSeeds(o, a.topic, 5);
+      const n = await nudgeRawSeeds(o, a.topic, 50);
       return n > 0
-        ? `Listo: ${n} semilla${n === 1 ? "" : "s"} nueva${n === 1 ? "" : "s"} recibieron un empujón corto para arrancar.`
-        : "Todas tus semillas actuales ya tienen un punto de partida.";
+        ? `Listo: ${n} idea${n === 1 ? "" : "s"} pendiente${n === 1 ? "" : "s"} recibieron su empujón inicial.`
+        : "Todas tus ideas actuales ya tienen su empujón inicial.";
     }
 
     case "set-auto-nudge": {
@@ -543,9 +543,6 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "sync-mobile": {
       requireTopic(a.topic, paths);
       const r = await syncAllMobile(o, a.topic);
-      if (r.added > 0 && readStudio(paths, a.topic).autoNudge !== false && !process.env.NODE_TEST_CONTEXT) {
-        void nudgeRawSeeds(o, a.topic, Math.min(5, r.added)).catch(() => {});
-      }
       if (isGCalReady(paths) && !process.env.NODE_TEST_CONTEXT) {
         await syncGoogleCalendar(o, a.topic).catch(() => {});
       }

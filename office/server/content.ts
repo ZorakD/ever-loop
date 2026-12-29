@@ -288,6 +288,7 @@ export function acceptBoardSuggestion(
     status: opts.toPipeline ? "pipeline" : "seed",
     stage: "idea",
     ...(opts.toPipeline ? { priority: "secondary" as const } : {}),
+    nudged: true,
     dates: {},
     updatedAt: new Date().toISOString().slice(0, 10),
     touchedAt: Math.max(Date.now(), maxTs + 1),
@@ -333,6 +334,16 @@ export function setAutoNudgePref(paths: Paths, topic: string, enabled: boolean):
   const file = boardFile(paths, topic);
   const prev = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : readLocalBoard(paths, topic);
   writeAtomic(file, JSON.stringify({ ...prev, autoNudge: enabled }, null, 2) + "\n");
+}
+
+/** True para cualquier idea en etapa inicial que aún no haya recibido su empujón rápido (💡 ángulo + ❓ pregunta). */
+export function needsIdeaNudge(item: StudioItem): boolean {
+  if (item.status === "discarded" || item.status === "published") return false;
+  if (item.stage !== "idea") return false;
+  if (item.nudged) return false;
+  const n = (item.note ?? "").trim();
+  if (n.includes("💡")) return false;
+  return true;
 }
 
 /** Resuelve la prioridad efectiva ("main" dorada vs "secondary" azul) respetando siempre la elección del creador. */
@@ -1336,7 +1347,7 @@ export function computeActiveQuest(
   channels: Array<{ id: string; label: string; title?: string }>;
   quest: ActiveQuest | null;
   quests: QuestLogEntry[];
-  questStats: { seeds: number; rawSeeds: number; inFocus: number; filmed: number };
+  questStats: { seeds: number; rawSeeds: number; inFocus: number; filmed: number; pendingNudges: number };
 } | null {
   if (!isSharedContentTopic(paths, topic)) return null;
   const board = readStudio(paths, topic);
@@ -1464,6 +1475,8 @@ export function computeActiveQuest(
     };
   }
 
+  const pendingNudges = board.items.filter(needsIdeaNudge).length;
+
   return {
     channels,
     quest,
@@ -1473,6 +1486,7 @@ export function computeActiveQuest(
       rawSeeds: rawSeeds.length,
       inFocus: inFocusList.length,
       filmed: filmedList.length,
+      pendingNudges,
     },
   };
 }

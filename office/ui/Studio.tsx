@@ -1,5 +1,5 @@
 import { ArrowLeft, Brain, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Flame, GitBranch, HelpCircle, Lightbulb, Play, Plus, QrCode, RefreshCw, Search, Smartphone, Sparkles, Trash2, X } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, StudioBoard, StudioItem } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
@@ -110,6 +110,12 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
   const [selectedId, setSelectedId] = useState<string | null>(initialIdeaId ?? null);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [compartment, setCompartment] = useState<"bank" | "suggestions">("bank");
+
+  useEffect(() => {
+    const onChanged = () => board.again();
+    window.addEventListener("everloop:studio-changed", onChanged);
+    return () => window.removeEventListener("everloop:studio-changed", onChanged);
+  }, [board]);
 
   const quickAdd = async () => {
     const trimmed = quickTitle.trim();
