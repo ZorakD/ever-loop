@@ -102,6 +102,7 @@ export interface ActiveQuest {
 }
 
 export type QuestTier = "main" | "secondary" | "tertiary";
+export type QuestPriority = "main" | "secondary";
 
 export type QuestActionKind =
   | "context"
@@ -131,6 +132,8 @@ export interface QuestLogEntry {
   hasContext?: boolean;
   hasQuestions?: boolean;
   overdueLabel?: string;
+  /** True on the top entry when >= 2 active piece quests exist, indicating the last mission touched. */
+  isMostRecent?: boolean;
 }
 
 export interface VaultStatus {
@@ -306,6 +309,8 @@ export interface StudioItem {
   parentId?: string;
   status: ContentStatus;
   stage: ContentStage;
+  /** Creator-chosen mission tier ("main" = gold Principal, "secondary" = cyan Secundaria). Color never changes when another mission is worked on. */
+  priority?: QuestPriority;
   dates: ContentDates;
   nextStep?: string;
   discardReason?: string;

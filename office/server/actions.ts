@@ -12,7 +12,7 @@ import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts"
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
-import { acceptBoardSuggestion, appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, dismissBoardSuggestion, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, reorderBoardItem, saveCreatorBible, saveStudio, setAutoNudgePref, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { acceptBoardSuggestion, appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, dismissBoardSuggestion, PILLAR_IDS, PILLAR_STATES, PRIORITIES, pushMobileAgenda, readStudio, reorderBoardItem, resolveItemPriority, saveCreatorBible, saveStudio, setAutoNudgePref, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
 import { nudgeRawSeeds, nudgeSingleIdea, suggestIdeasBatch } from "./nudge.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
@@ -69,7 +69,7 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("schema") }),
   z.object({ action: z.literal("set-env"), name: z.enum(ENV_KEYS), value: z.string().trim().min(1, "escribe un valor primero").max(2000) }),
   z.object({ action: z.literal("clear-env"), name: z.enum(ENV_KEYS) }),
-  z.object({ action: z.literal("add-idea"), topic: name, title: text(200).min(2, "escribe un título primero"), note: text(2000).default(""), group: text(80).default(""), channels: z.array(name).max(4).optional(), parentId: z.string().max(64).optional(), toPipeline: z.boolean().default(false) }),
+  z.object({ action: z.literal("add-idea"), topic: name, title: text(200).min(2, "escribe un título primero"), note: text(2000).default(""), group: text(80).default(""), channels: z.array(name).max(4).optional(), parentId: z.string().max(64).optional(), toPipeline: z.boolean().default(false), priority: z.enum(PRIORITIES).optional() }),
   z.object({
     action: z.literal("update-idea"),
     topic: name,
@@ -84,6 +84,7 @@ export const actionSchema = z.discriminatedUnion("action", [
     needsQuestions: z.boolean().optional(),
     status: z.enum(STATUSES).optional(),
     stage: z.enum(STAGES).optional(),
+    priority: z.enum(PRIORITIES).optional(),
     dates: datesSchema,
     nextStep: text(400).optional(),
     discardReason: text(400).optional(),
@@ -97,6 +98,7 @@ export const actionSchema = z.discriminatedUnion("action", [
     id: z.string().min(1),
     status: z.enum(STATUSES),
     beforeId: z.string().max(120).nullable().optional(),
+    priority: z.enum(PRIORITIES).optional(),
   }),
   z.object({ action: z.literal("nudge-idea"), topic: name, id: z.string().max(120).optional() }),
   z.object({ action: z.literal("set-auto-nudge"), topic: name, enabled: z.boolean() }),
@@ -343,6 +345,11 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       requireTopic(a.topic, paths);
       const board = readStudio(paths, a.topic);
       const group = autoCategorize(a.title, a.note, a.group);
+      const hasAnyMain = board.items.some(
+        (i) => (i.status === "pipeline" || i.status === "filmed") && resolveItemPriority(i, board.items) === "main",
+      );
+      const defaultPriority = a.priority ?? (a.toPipeline ? (hasAnyMain ? "secondary" : "main") : undefined);
+      const maxBoardTs = board.items.reduce((m, i) => Math.max(m, i.touchedAt ?? 0), 0);
       const item = {
         id: slugId(a.title, board.items),
         title: a.title,
@@ -352,9 +359,10 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         ...(a.parentId ? { parentId: a.parentId } : {}),
         status: a.toPipeline ? ("pipeline" as const) : ("seed" as const),
         stage: "idea" as const,
+        ...(defaultPriority ? { priority: defaultPriority } : {}),
         dates: {},
         updatedAt: new Date().toISOString().slice(0, 10),
-        touchedAt: Date.now(),
+        touchedAt: Math.max(Date.now(), maxBoardTs + 1),
       };
       board.items.unshift(item);
       await saveStudio(o, a.topic, board);
@@ -390,10 +398,19 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         Boolean(a.touch) ||
         Boolean(a.promoteFirst) ||
         computedNote !== undefined ||
-        (a.status !== undefined && a.status !== "seed" && a.status !== "discarded") ||
+        a.dates !== undefined ||
+        a.pillars !== undefined ||
+        (a.status !== undefined && a.status !== prev.status && a.status !== "seed" && a.status !== "discarded") ||
         (a.stage !== undefined && a.stage !== prev.stage);
       const maxBoardTs = board.items.reduce((m, i) => Math.max(m, i.touchedAt ?? 0), 0);
       const nextTouchTs = Math.max(Date.now(), maxBoardTs + 1);
+      // Preserva siempre la prioridad existente salvo que el creador la cambie explícitamente con `a.priority`
+      const resolvedPrevPriority =
+        prev.status === "pipeline" || prev.status === "filmed" ? resolveItemPriority(prev, board.items) : prev.priority;
+      const nextPriority =
+        a.priority !== undefined
+          ? a.priority
+          : resolvedPrevPriority ?? (nextStatus === "pipeline" || nextStatus === "filmed" ? "secondary" : undefined);
       const updatedItem = {
         ...prev,
         ...(a.title !== undefined ? { title: a.title } : {}),
@@ -405,6 +422,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         ...(a.needsQuestions !== undefined ? { needsQuestions: a.needsQuestions } : {}),
         status: nextStatus,
         stage: nextStage,
+        ...(nextPriority ? { priority: nextPriority } : {}),
         ...(a.dates !== undefined ? { dates: cleanDates({ ...prev.dates, ...a.dates }) } : {}),
         ...(a.nextStep !== undefined ? { nextStep: a.nextStep } : {}),
         ...(a.discardReason !== undefined ? { discardReason: a.discardReason } : {}),
@@ -419,8 +437,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       }
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
+      if (a.priority !== undefined && !shouldTouch) {
+        return a.priority === "main"
+          ? `"${updatedItem.title}" marcada como Misión Principal (dorada).`
+          : `"${updatedItem.title}" marcada como Misión Secundaria (azul).`;
+      }
       return a.promoteFirst
-        ? `"${updatedItem.title}" quedó de primera como tu Misión Principal.`
+        ? `"${updatedItem.title}" subió al primer lugar de la lista.`
         : a.status === "seed" && prev.status !== "seed"
           ? `"${updatedItem.title}" quedó pospuesta en Semillas.`
           : `Actualizado: "${updatedItem.title}".`;
@@ -440,15 +463,14 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "reorder-idea": {
       requireTopic(a.topic, paths);
       const board = readStudio(paths, a.topic);
-      const moved = reorderBoardItem(board, a.id, a.status, a.beforeId);
+      const moved = reorderBoardItem(board, a.id, a.status, a.beforeId, a.priority);
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
       if (a.status === "discarded") return `Descartada: "${moved.title}".`;
       if (a.status === "seed") return `"${moved.title}" quedó en Semillas.`;
-      const firstFocus = board.items.find((i) => i.status === "pipeline");
-      return firstFocus?.id === moved.id
-        ? `"${moved.title}" quedó de primera como tu Misión #1.`
-        : `Orden actualizado para "${moved.title}".`;
+      if (a.priority === "main") return `"${moved.title}" quedó en tus Misiones Principales (doradas).`;
+      if (a.priority === "secondary") return `"${moved.title}" quedó en tus Misiones Secundarias (azules).`;
+      return `Orden actualizado para "${moved.title}".`;
     }
 
     case "nudge-idea": {

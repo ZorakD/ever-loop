@@ -23,7 +23,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type DragEvent } from "react";
-import type { ContentStage, ContentStatus, StudioItem } from "../server/types.ts";
+import type { ContentStage, ContentStatus, QuestPriority, StudioItem } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
 import { VOICE_CONTEXT_GUIDES } from "./builds.tsx";
@@ -38,11 +38,11 @@ export interface PinBoardHudProps {
   onOpenView(view: View): void;
 }
 
-type DropZone = "top-main" | "pipeline" | "filmed" | "seed" | "discarded";
+type DropZone = "main" | "secondary" | "seed" | "discarded";
 
 interface CardDropTarget {
   id: string;
-  status: ContentStatus;
+  col: "main" | "secondary" | "seed";
   pos: "before" | "after";
 }
 
@@ -80,8 +80,17 @@ function sortByTrajectory(list: StudioItem[]): StudioItem[] {
     .map((x) => x.item);
 }
 
-function postItPaperKind(item: StudioItem, isTopMain: boolean): string {
-  if (isTopMain) return "gold";
+function itemPriorityUi(item: StudioItem, allItems: readonly StudioItem[]): QuestPriority {
+  if (item.priority === "main" || item.priority === "secondary") return item.priority;
+  const anyExplicitMain = allItems.some((i) => (i.status === "pipeline" || i.status === "filmed") && i.priority === "main");
+  if (anyExplicitMain) return "secondary";
+  const firstActive = allItems.find((i) => i.status === "pipeline") ?? allItems.find((i) => i.status === "filmed");
+  return firstActive?.id === item.id ? "main" : "secondary";
+}
+
+function postItPaperKind(item: StudioItem, colKind: "main" | "secondary" | "seed"): string {
+  if (colKind === "main") return "gold";
+  if (colKind === "secondary") return "sky";
   const ch = item.channels ?? [];
   if (ch.length >= 2) return "mint";
   if (ch[0] === "zorak-d") return "sky";
@@ -146,34 +155,33 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
   const [voiceDraft, setVoiceDraft] = useState("");
   const [compartment, setCompartment] = useState<"board" | "suggestions">("board");
 
-  const addQuickPostIt = async (toFocus: boolean) => {
+  const addQuickPostIt = async (target: "seed" | "main" | "secondary") => {
     const t = quickTitle.trim();
     if (t.length < 2) return;
     const channels = quickChannel === "all" ? [] : quickChannel === "both" ? ["oiga-esto", "zorak-d"] : [quickChannel];
-    if (await act({ action: "add-idea", topic, title: t, note: "", group: "", channels, toPipeline: toFocus }, "stay")) {
+    const toPipeline = target !== "seed";
+    const priority = target === "main" ? "main" : target === "secondary" ? "secondary" : undefined;
+    if (await act({ action: "add-idea", topic, title: t, note: "", group: "", channels, toPipeline, priority }, "stay")) {
       setQuickTitle("");
       board.again();
-      // Refresh again after ~2.2s if auto-nudge runs in background.
       setTimeout(() => board.again(), 2400);
     }
   };
 
-  const reorderTo = async (id: string, status: ContentStatus, beforeId: string | null) => {
+  const reorderTo = async (id: string, col: "main" | "secondary" | "seed" | "discarded", beforeId: string | null) => {
     setDraggingId(null);
     setOverZone(null);
     setCardDrop(null);
-    if (await act({ action: "reorder-idea", topic, id, status, beforeId }, "stay")) {
-      if (status === "discarded" && selectedId === id) setSelectedId(null);
+    const status: ContentStatus = col === "seed" ? "seed" : col === "discarded" ? "discarded" : "pipeline";
+    const priority: QuestPriority | undefined = col === "main" ? "main" : col === "secondary" ? "secondary" : undefined;
+    if (await act({ action: "reorder-idea", topic, id, status, beforeId, priority }, "stay")) {
+      if (col === "discarded" && selectedId === id) setSelectedId(null);
       board.again();
     }
   };
 
-  const moveZone = (id: string, zone: DropZone, firstFocusId?: string) => {
-    if (zone === "top-main") return void reorderTo(id, "pipeline", firstFocusId && firstFocusId !== id ? firstFocusId : null);
-    if (zone === "pipeline") return void reorderTo(id, "pipeline", null);
-    if (zone === "filmed") return void reorderTo(id, "filmed", null);
-    if (zone === "seed") return void reorderTo(id, "seed", null);
-    return void reorderTo(id, "discarded", null);
+  const moveZone = (id: string, zone: DropZone) => {
+    return void reorderTo(id, zone, null);
   };
 
   const onDragStart = (e: DragEvent<HTMLElement>, id: string) => {
@@ -188,7 +196,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
     setCardDrop(null);
   };
 
-  const zoneHandlers = (zone: DropZone, firstFocusId?: string) => ({
+  const zoneHandlers = (zone: DropZone) => ({
     onDragOver: (e: DragEvent<HTMLElement>) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
@@ -202,7 +210,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
     onDrop: (e: DragEvent<HTMLElement>) => {
       e.preventDefault();
       const id = e.dataTransfer.getData("text/plain") || draggingId;
-      if (id) moveZone(id, zone, firstFocusId);
+      if (id) moveZone(id, zone);
     },
   });
 
@@ -375,7 +383,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             className="pinboard-quick"
             onSubmit={(e) => {
               e.preventDefault();
-              void addQuickPostIt(false);
+              void addQuickPostIt("seed");
             }}
           >
             <input
@@ -397,16 +405,22 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             </select>
             <button type="submit" disabled={busy || quickTitle.trim().length < 2}>
               <Plus size={14} aria-hidden />
-              Pegar en Semillas
+              En Semillas
+            </button>
+            <button
+              type="button"
+              disabled={busy || quickTitle.trim().length < 2}
+              onClick={() => void addQuickPostIt("secondary")}
+            >
+              ◇ Secundaria
             </button>
             <button
               type="button"
               className="focus-btn"
               disabled={busy || quickTitle.trim().length < 2}
-              onClick={() => void addQuickPostIt(true)}
+              onClick={() => void addQuickPostIt("main")}
             >
-              <Flame size={14} aria-hidden />
-              Pegar En foco #1
+              ◆ Principal
             </button>
           </form>
         )}
@@ -438,19 +452,19 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             };
 
             const activeItems = data.items.filter(matches);
-            const focusItems = sortByTrajectory(activeItems.filter((i) => i.status === "pipeline"));
-            const filmedItems = sortByTrajectory(activeItems.filter((i) => i.status === "filmed"));
+            const activeQuestPool = activeItems.filter((i) => i.status === "pipeline" || i.status === "filmed");
+            const mainItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, data.items) === "main"));
+            const secondaryItems = sortByTrajectory(activeQuestPool.filter((i) => itemPriorityUi(i, data.items) === "secondary"));
             const seedItems = sortByTrajectory(activeItems.filter((i) => i.status === "seed"));
-            const firstFocusId = focusItems[0]?.id;
             const selected = selectedId ? data.items.find((i) => i.id === selectedId) ?? null : null;
 
-            const renderOrderedCard = (item: StudioItem, idx: number, colList: StudioItem[], colStatus: ContentStatus, isTopMain: boolean) => {
+            const renderOrderedCard = (item: StudioItem, idx: number, colList: StudioItem[], colKind: "main" | "secondary" | "seed") => {
               const dropState = cardDrop?.id === item.id ? cardDrop.pos : null;
               return (
                 <PostItNote
                   key={item.id}
                   item={item}
-                  isTopMain={isTopMain}
+                  colKind={colKind}
                   dragging={draggingId === item.id}
                   dropIndicator={dropState}
                   busy={busy}
@@ -465,7 +479,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
                     if (overZone !== null) setOverZone(null);
                     if (cardDrop?.id !== item.id || cardDrop.pos !== pos) {
-                      setCardDrop({ id: item.id, status: colStatus, pos });
+                      setCardDrop({ id: item.id, col: colKind, pos });
                     }
                   }}
                   onCardDrop={(e) => {
@@ -479,17 +493,21 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     const rect = e.currentTarget.getBoundingClientRect();
                     const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
                     const beforeId = pos === "before" ? item.id : colList[idx + 1]?.id ?? null;
-                    void reorderTo(id, colStatus, beforeId);
+                    void reorderTo(id, colKind, beforeId);
                   }}
                   onOpen={() => {
                     playClick();
                     setVoiceDraft("");
                     setSelectedId(item.id);
                   }}
-                  onMoveUp={idx > 0 ? () => void reorderTo(item.id, colStatus, colList[idx - 1]!.id) : undefined}
-                  onMoveDown={idx < colList.length - 1 ? () => void reorderTo(item.id, colStatus, colList[idx + 2]?.id ?? null) : undefined}
-                  onMakeTop={!isTopMain ? () => moveZone(item.id, "top-main", firstFocusId) : undefined}
-                  onPostpone={colStatus !== "seed" ? () => moveZone(item.id, "seed") : undefined}
+                  onMoveUp={idx > 0 ? () => void reorderTo(item.id, colKind, colList[idx - 1]!.id) : undefined}
+                  onMoveDown={idx < colList.length - 1 ? () => void reorderTo(item.id, colKind, colList[idx + 2]?.id ?? null) : undefined}
+                  onToggleTier={
+                    colKind === "main"
+                      ? () => moveZone(item.id, "secondary")
+                      : () => moveZone(item.id, "main")
+                  }
+                  onPostpone={colKind !== "seed" ? () => moveZone(item.id, "seed") : undefined}
                   onDiscard={() => moveZone(item.id, "discarded")}
                 />
               );
@@ -526,61 +544,52 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                 )}
 
                 <div className="pinboard-columns">
-                  {/* COLUMNA 1: EN FOCO / MISIÓN PRINCIPAL */}
+                  {/* COLUMNA 1: MISIONES PRINCIPALES (DORADAS — PUEDES TENER VARIAS) */}
                   <section
                     className="pinboard-col"
                     data-col="focus"
-                    data-over={overZone === "pipeline" || overZone === "top-main"}
-                    {...zoneHandlers("pipeline", firstFocusId)}
+                    data-over={overZone === "main"}
+                    {...zoneHandlers("main")}
                   >
                     <header className="pinboard-col-head">
                       <span>
-                        <Flame size={15} aria-hidden />
-                        <b>En foco (Principales)</b>
+                        <Crown size={15} aria-hidden />
+                        <b>◆ Misiones Principales</b>
                       </span>
-                      <em>{focusItems.length}</em>
+                      <em>{mainItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">Arrastra una tarjeta encima o debajo de otra para cambiar su orden libremente.</p>
-
-                    <div
-                      className="pinboard-top-slot"
-                      data-over={overZone === "top-main"}
-                      {...zoneHandlers("top-main", firstFocusId)}
-                    >
-                      <Crown size={13} aria-hidden />
-                      <span>Suelta aquí para poner de <b>Misión #1</b></span>
-                    </div>
+                    <p className="pinboard-col-tip">Elige una o varias. Conservan siempre su color dorado en el rastreador.</p>
 
                     <div className="postit-stack">
-                      {focusItems.length === 0 ? (
-                        <div className="pinboard-empty">Arrastra una semilla aquí para empezar tu misión paso a paso.</div>
+                      {mainItems.length === 0 ? (
+                        <div className="pinboard-empty">Arrastra aquí las misiones principales que estés priorizando.</div>
                       ) : (
-                        focusItems.map((item, idx) => renderOrderedCard(item, idx, focusItems, "pipeline", idx === 0))
+                        mainItems.map((item, idx) => renderOrderedCard(item, idx, mainItems, "main"))
                       )}
                     </div>
                   </section>
 
-                  {/* COLUMNA 2: CON CLIPS / GRABADAS */}
+                  {/* COLUMNA 2: MISIONES SECUNDARIAS (AZULES — PARA DESPUÉS) */}
                   <section
                     className="pinboard-col"
                     data-col="filmed"
-                    data-over={overZone === "filmed"}
-                    {...zoneHandlers("filmed", firstFocusId)}
+                    data-over={overZone === "secondary"}
+                    {...zoneHandlers("secondary")}
                   >
                     <header className="pinboard-col-head">
                       <span>
-                        <Film size={15} aria-hidden />
-                        <b>Con clips / Grabadas</b>
+                        <Flame size={15} aria-hidden />
+                        <b>◇ Secundarias (Para después)</b>
                       </span>
-                      <em>{filmedItems.length}</em>
+                      <em>{secondaryItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">Ideas de las que ya tienes clips de viaje o material grabado.</p>
+                    <p className="pinboard-col-tip">Si trabajas en una secundaria, sube de 1.ª en tu lista sin cambiar su color azul.</p>
 
                     <div className="postit-stack">
-                      {filmedItems.length === 0 ? (
-                        <div className="pinboard-empty">Suelta aquí un post-it cuando ya tengas clips o material grabado.</div>
+                      {secondaryItems.length === 0 ? (
+                        <div className="pinboard-empty">Suelta aquí las ideas que quieras trabajar después.</div>
                       ) : (
-                        filmedItems.map((item, idx) => renderOrderedCard(item, idx, filmedItems, "filmed", false))
+                        secondaryItems.map((item, idx) => renderOrderedCard(item, idx, secondaryItems, "secondary"))
                       )}
                     </div>
                   </section>
@@ -590,7 +599,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     className="pinboard-col pinboard-col-wide"
                     data-col="seed"
                     data-over={overZone === "seed"}
-                    {...zoneHandlers("seed", firstFocusId)}
+                    {...zoneHandlers("seed")}
                   >
                     <header className="pinboard-col-head">
                       <span>
@@ -599,13 +608,13 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                       </span>
                       <em>{seedItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">Arrastra aquí para posponer o reordena tus semillas favoritas arriba.</p>
+                    <p className="pinboard-col-tip">Banco general en reposo. Arrastra aquí para posponer fuera del rastreador.</p>
 
                     <div className="postit-grid">
                       {seedItems.length === 0 ? (
                         <div className="pinboard-empty">No hay semillas con este filtro.</div>
                       ) : (
-                        seedItems.map((item, idx) => renderOrderedCard(item, idx, seedItems, "seed", false))
+                        seedItems.map((item, idx) => renderOrderedCard(item, idx, seedItems, "seed"))
                       )}
                     </div>
                   </section>
@@ -613,15 +622,19 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
 
                 {/* Bandeja inferior de zonas rápidas al arrastrar */}
                 <footer className="pinboard-dropbar" data-dragging={draggingId !== null}>
-                  <div className="drop-pill" data-zone="top" data-over={overZone === "top-main"} {...zoneHandlers("top-main", firstFocusId)}>
+                  <div className="drop-pill" data-zone="top" data-over={overZone === "main"} {...zoneHandlers("main")}>
                     <Crown size={15} aria-hidden />
-                    <span>Soltar para <b>Misión #1</b></span>
+                    <span>Soltar en <b>◆ Principales (doradas)</b></span>
                   </div>
-                  <div className="drop-pill" data-zone="postpone" data-over={overZone === "seed"} {...zoneHandlers("seed", firstFocusId)}>
+                  <div className="drop-pill" data-zone="secondary" data-over={overZone === "secondary"} {...zoneHandlers("secondary")}>
+                    <Flame size={15} aria-hidden />
+                    <span>Soltar en <b>◇ Secundarias (azules)</b></span>
+                  </div>
+                  <div className="drop-pill" data-zone="postpone" data-over={overZone === "seed"} {...zoneHandlers("seed")}>
                     <Clock size={15} aria-hidden />
-                    <span>Soltar para <b>Posponer a Semillas</b></span>
+                    <span>Soltar en <b>Semillas</b></span>
                   </div>
-                  <div className="drop-pill" data-zone="discard" data-over={overZone === "discarded"} {...zoneHandlers("discarded", firstFocusId)}>
+                  <div className="drop-pill" data-zone="discard" data-over={overZone === "discarded"} {...zoneHandlers("discarded")}>
                     <Trash2 size={15} aria-hidden />
                     <span>Soltar para <b>Descartar</b></span>
                   </div>
@@ -632,14 +645,18 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                   <PostItInspector
                     topic={topic}
                     item={selected}
-                    isTopMain={focusItems[0]?.id === selected.id}
+                    currentPriority={
+                      selected.status === "seed"
+                        ? "seed"
+                        : itemPriorityUi(selected, data.items)
+                    }
                     voiceDraft={voiceDraft}
                     setVoiceDraft={setVoiceDraft}
                     busy={busy}
                     onClose={() => setSelectedId(null)}
                     onChanged={() => board.again()}
                     onOpenView={onOpenView}
-                    onMove={(zone) => moveZone(selected.id, zone, firstFocusId)}
+                    onMove={(zone) => moveZone(selected.id, zone)}
                   />
                 )}
               </>
@@ -653,7 +670,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
 
 function PostItNote({
   item,
-  isTopMain,
+  colKind,
   dragging,
   dropIndicator,
   busy,
@@ -664,12 +681,12 @@ function PostItNote({
   onOpen,
   onMoveUp,
   onMoveDown,
-  onMakeTop,
+  onToggleTier,
   onPostpone,
   onDiscard,
 }: {
   item: StudioItem;
-  isTopMain: boolean;
+  colKind: "main" | "secondary" | "seed";
   dragging: boolean;
   dropIndicator: "before" | "after" | null;
   busy: boolean;
@@ -680,11 +697,11 @@ function PostItNote({
   onOpen(): void;
   onMoveUp?(): void;
   onMoveDown?(): void;
-  onMakeTop?(): void;
+  onToggleTier?(): void;
   onPostpone?(): void;
   onDiscard(): void;
 }) {
-  const paper = postItPaperKind(item, isTopMain);
+  const paper = postItPaperKind(item, colKind);
   const tilt = useMemo(() => tiltAngle(item.id), [item.id]);
   const noteText = cleanNote(item.note);
   const ch = item.channels ?? [];
@@ -695,7 +712,7 @@ function PostItNote({
     <article
       className="postit-card"
       data-paper={paper}
-      data-top={isTopMain}
+      data-top={colKind === "main"}
       data-dragging={dragging}
       data-drop={dropIndicator ?? undefined}
       draggable={!busy}
@@ -709,10 +726,11 @@ function PostItNote({
 
       <div className="postit-top">
         <span className="postit-meta">
-          {isTopMain && <em className="postit-crown">★ Misión #1</em>}
+          {colKind === "main" && <em className="postit-crown">◆ Principal</em>}
+          {colKind === "secondary" && <em className="postit-sec-badge">◇ Secundaria</em>}
           <span className="postit-ch">{chTag}</span>
           <span className="postit-stage">{STAGE_SHORT[item.stage]}</span>
-          {item.status === "filmed" && item.stage === "idea" && <span className="postit-stage">📹 Clips</span>}
+          {item.status === "filmed" && <span className="postit-stage">📹 Clips</span>}
           {qCount > 0 && <span className="postit-q">🧠 {qCount}</span>}
         </span>
 
@@ -727,9 +745,14 @@ function PostItNote({
               <ArrowDown size={11} aria-hidden />
             </button>
           )}
-          {onMakeTop && (
-            <button type="button" disabled={busy} title="Fijar como Misión #1 Principal" onClick={onMakeTop}>
-              ★
+          {onToggleTier && (
+            <button
+              type="button"
+              disabled={busy}
+              title={colKind === "main" ? "Cambiar a Secundaria (azul)" : "Marcar como Principal (dorada)"}
+              onClick={onToggleTier}
+            >
+              {colKind === "main" ? "◇" : "◆"}
             </button>
           )}
           {onPostpone && (
@@ -754,7 +777,7 @@ function PostItNote({
 function PostItInspector({
   topic,
   item,
-  isTopMain,
+  currentPriority,
   voiceDraft,
   setVoiceDraft,
   busy,
@@ -765,7 +788,7 @@ function PostItInspector({
 }: {
   topic: string;
   item: StudioItem;
-  isTopMain: boolean;
+  currentPriority: "main" | "secondary" | "seed";
   voiceDraft: string;
   setVoiceDraft(v: string | ((prev: string) => string)): void;
   busy: boolean;
@@ -785,6 +808,32 @@ function PostItInspector({
     const cur = item.channels ?? [];
     const next = cur.includes(chId) ? cur.filter((x) => x !== chId) : [...cur, chId];
     if (await act({ action: "update-idea", topic, id: item.id, channels: next }, "stay")) onChanged();
+  };
+
+  const setTier = async (target: "main" | "secondary" | "seed") => {
+    if (target === "seed") {
+      onMove("seed");
+      return;
+    }
+    if (
+      await act(
+        {
+          action: "update-idea",
+          topic,
+          id: item.id,
+          status: item.status === "seed" ? "pipeline" : item.status,
+          priority: target,
+        },
+        "stay",
+      )
+    ) {
+      onChanged();
+    }
+  };
+
+  const toggleFilmedClips = async () => {
+    const nextStatus: ContentStatus = item.status === "filmed" ? "pipeline" : "filmed";
+    if (await act({ action: "update-idea", topic, id: item.id, status: nextStatus }, "stay")) onChanged();
   };
 
   const saveContextOnly = async () => {
@@ -838,7 +887,7 @@ function PostItInspector({
         <header className="postit-modal-head">
           <div>
             <span className="postit-modal-kicker">
-              {isTopMain ? "★ Misión #1 · " : ""}
+              {currentPriority === "main" ? "◆ Misión Principal · " : currentPriority === "secondary" ? "◇ Misión Secundaria · " : ""}
               {stepInfo.label}
             </span>
             <h3>{item.title}</h3>
@@ -858,6 +907,46 @@ function PostItInspector({
               </button>
             );
           })}
+          <span className="postit-priority-sep">Prioridad:</span>
+          <button
+            type="button"
+            data-tier-pill="main"
+            aria-pressed={currentPriority === "main"}
+            disabled={busy}
+            onClick={() => void setTier("main")}
+          >
+            ◆ Principal
+          </button>
+          <button
+            type="button"
+            data-tier-pill="secondary"
+            aria-pressed={currentPriority === "secondary"}
+            disabled={busy}
+            onClick={() => void setTier("secondary")}
+          >
+            ◇ Secundaria
+          </button>
+          <button
+            type="button"
+            data-tier-pill="seed"
+            aria-pressed={currentPriority === "seed"}
+            disabled={busy}
+            onClick={() => void setTier("seed")}
+          >
+            Semilla
+          </button>
+          {currentPriority !== "seed" && (
+            <button
+              type="button"
+              data-tier-pill="clips"
+              aria-pressed={item.status === "filmed"}
+              disabled={busy}
+              onClick={() => void toggleFilmedClips()}
+              title="Marca si ya tienes clips o B-roll grabado para esta idea"
+            >
+              📹 Clips
+            </button>
+          )}
         </div>
 
         {/* Nota actual limpia (o botón de empujón de 2 líneas si aún está en blanco) */}
@@ -948,18 +1037,6 @@ function PostItInspector({
         </div>
 
         <footer className="postit-modal-foot">
-          {!isTopMain && (
-            <button type="button" disabled={busy} onClick={() => onMove("top-main")}>
-              <Crown size={13} aria-hidden />
-              Misión #1
-            </button>
-          )}
-          {item.status !== "seed" && (
-            <button type="button" disabled={busy} onClick={() => onMove("seed")}>
-              <Pause size={13} aria-hidden />
-              Posponer
-            </button>
-          )}
           <button type="button" onClick={() => onOpenView({ at: "idea-bank", ideaId: item.id })}>
             <SlidersHorizontal size={13} aria-hidden />
             Fechas y pilares

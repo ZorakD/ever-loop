@@ -9,7 +9,7 @@ import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 import { scheduleGCalPush } from "./gcal.ts";
-import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
+import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, PillarId, PillarState, QuestLogEntry, QuestPriority, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
 /**
@@ -21,6 +21,7 @@ import { scheduleVaultBackup } from "./vault.ts";
 
 export const STAGES = ["idea", "premise", "script", "rundown", "edit", "published"] as const satisfies readonly ContentStage[];
 export const STATUSES = ["seed", "pipeline", "filmed", "published", "discarded"] as const satisfies readonly ContentStatus[];
+export const PRIORITIES = ["main", "secondary"] as const satisfies readonly QuestPriority[];
 export const PILLAR_IDS = ["curiosity", "tension", "zoom", "pace", "unexpected", "personal", "takeaway"] as const satisfies readonly PillarId[];
 export const PILLAR_STATES = ["pending", "yes", "skip"] as const satisfies readonly PillarState[];
 
@@ -286,6 +287,7 @@ export function acceptBoardSuggestion(
     ...(sug.question ? { questions: [sug.question] } : {}),
     status: opts.toPipeline ? "pipeline" : "seed",
     stage: "idea",
+    ...(opts.toPipeline ? { priority: "secondary" as const } : {}),
     dates: {},
     updatedAt: new Date().toISOString().slice(0, 10),
     touchedAt: Math.max(Date.now(), maxTs + 1),
@@ -333,19 +335,67 @@ export function setAutoNudgePref(paths: Paths, topic: string, enabled: boolean):
   writeAtomic(file, JSON.stringify({ ...prev, autoNudge: enabled }, null, 2) + "\n");
 }
 
+/** Resuelve la prioridad efectiva ("main" dorada vs "secondary" azul) respetando siempre la elección del creador. */
+export function resolveItemPriority(item: StudioItem, boardItems: readonly StudioItem[]): QuestPriority {
+  if (item.priority === "main" || item.priority === "secondary") return item.priority;
+  const anyExplicitMain = boardItems.some(
+    (i) => (i.status === "pipeline" || i.status === "filmed") && i.priority === "main",
+  );
+  if (anyExplicitMain) return "secondary";
+  // Compatibilidad con tableros sin `priority` explícito: la primera activa en `pipeline` es main y las demás secondary
+  const firstActive = boardItems.find((i) => i.status === "pipeline") ?? boardItems.find((i) => i.status === "filmed");
+  return firstActive?.id === item.id ? "main" : "secondary";
+}
+
 /**
  * Reordena un post-it a la posición exacta (antes de `beforeId`, o al final de la
- * columna `targetStatus`) y alinea `touchedAt` para que el orden manual elegido se
- * respete 100% en el Muro de Post-its y en el Rastreador de Misiones sin saltar a #1 por accidente.
+ * columna destino) conservando o actualizando su prioridad (`main` / `secondary`)
+ * sin alterar las prioridades ni saltar por encima de otras columnas por accidente.
  */
-export function reorderBoardItem(board: StudioBoard, id: string, targetStatus: ContentStatus, beforeId?: string | null): StudioItem {
+export function reorderBoardItem(
+  board: StudioBoard,
+  id: string,
+  targetStatus: ContentStatus,
+  beforeId?: string | null,
+  targetPriority?: QuestPriority,
+): StudioItem {
   const idx = board.items.findIndex((i) => i.id === id);
   if (idx < 0) throw new Error("esa idea ya no está en el tablero");
   const prev = board.items[idx]!;
+  const prevIsActive = prev.status === "pipeline" || prev.status === "filmed";
+  const prevPriority = resolveItemPriority(prev, board.items);
+
+  // Si ya tenía clips grabados (`filmed`) y se mueve entre Principales y Secundarias, conserva `filmed`!
+  const effectiveStatus: ContentStatus =
+    targetPriority && prev.status === "filmed" && targetStatus === "pipeline" ? "filmed" : targetStatus;
+  const nextPriority: QuestPriority | undefined =
+    effectiveStatus === "pipeline" || effectiveStatus === "filmed"
+      ? (targetPriority ?? prevPriority)
+      : prev.priority;
+
+  const sameColumn =
+    targetPriority !== undefined
+      ? prevIsActive && prevPriority === targetPriority
+      : prev.status === effectiveStatus;
+
+  const inTargetCol = (it: StudioItem): boolean => {
+    if (targetPriority !== undefined && (effectiveStatus === "pipeline" || effectiveStatus === "filmed")) {
+      return (it.status === "pipeline" || it.status === "filmed") && resolveItemPriority(it, board.items) === targetPriority;
+    }
+    return it.status === effectiveStatus;
+  };
+
+  // Captura los slots de tiempo actuales de la columna antes de mover, para no saltar sobre otras columnas al reordenar dentro de la misma
+  const existingSlots = board.items
+    .filter((it) => it.id !== id && inTargetCol(it))
+    .map((it) => it.touchedAt ?? 0);
+  if (sameColumn) existingSlots.push(prev.touchedAt ?? 0);
+
   const moved: StudioItem = {
     ...prev,
-    status: targetStatus,
-    ...(targetStatus === "discarded" && !prev.discardReason ? { discardReason: "Descartada en el Muro de Post-its" } : {}),
+    status: effectiveStatus,
+    ...(nextPriority ? { priority: nextPriority } : {}),
+    ...(effectiveStatus === "discarded" && !prev.discardReason ? { discardReason: "Descartada en el Muro de Post-its" } : {}),
     updatedAt: new Date().toISOString().slice(0, 10),
   };
   board.items.splice(idx, 1);
@@ -358,23 +408,37 @@ export function reorderBoardItem(board: StudioBoard, id: string, targetStatus: C
       board.items.push(moved);
     }
   } else {
-    // Insertar al final de los ítems de `targetStatus` (o al inicio si es el primero de ese estado)
     let lastSame = -1;
     for (let i = 0; i < board.items.length; i++) {
-      if (board.items[i]!.status === targetStatus) lastSame = i;
+      if (inTargetCol(board.items[i]!)) lastSame = i;
     }
     if (lastSame >= 0) board.items.splice(lastSame + 1, 0, moved);
     else board.items.unshift(moved);
   }
 
-  // Alinea `touchedAt` de arriba hacia abajo dentro de `targetStatus` sin adelantar el reloj al futuro
-  const baseTs = Date.now();
-  let rank = 0;
-  for (const it of board.items) {
-    if (it.status === targetStatus) {
-      it.touchedAt = baseTs - rank * 10;
-      rank++;
+  // Asigna timestamps estrictamente descendentes dentro de la columna destino
+  const colMembers = board.items.filter(inTargetCol);
+  if (!sameColumn) {
+    const maxBoardTs = board.items.reduce((m, it) => Math.max(m, it.touchedAt ?? 0), 0);
+    const minColTs = existingSlots.length ? Math.min(...existingSlots) : Date.now();
+    const landedIdx = colMembers.findIndex((it) => it.id === moved.id);
+    if (landedIdx <= 0) {
+      existingSlots.push(Math.max(Date.now(), maxBoardTs + 10));
+    } else if (landedIdx >= colMembers.length - 1) {
+      existingSlots.push(Math.max(1, minColTs - 10));
+    } else {
+      const aboveTs = existingSlots.sort((a, b) => b - a)[landedIdx - 1] ?? Date.now();
+      existingSlots.push(aboveTs - 1);
     }
+  }
+
+  const sortedDesc = existingSlots.sort((a, b) => b - a);
+  let ceiling = sortedDesc[0] || Date.now();
+  for (let i = 0; i < colMembers.length; i++) {
+    const candidate = sortedDesc[i] ?? ceiling - 10;
+    const assigned = i === 0 ? Math.max(candidate, 100) : Math.min(candidate, ceiling - 1);
+    colMembers[i]!.touchedAt = assigned;
+    ceiling = assigned;
   }
   return moved;
 }
@@ -1258,7 +1322,8 @@ export function computeActiveQuest(
   const activePool = [...inFocusList, ...filmedList];
 
   if (activePool.length > 0) {
-    // Sort combined active pool by touchedAt if someone explicitly touched a filmed item most recently, else keep pipeline #1 on top.
+    // Ordena todas las misiones activas (Principales + Secundarias) por último cambio (`touchedAt` descendente).
+    // El color/tier ("main" dorado vs "secondary" azul) es propio de cada misión y NUNCA cambia al trabajar en otra.
     const orderedActive = activePool
       .map((item, idx) => ({ item, idx }))
       .sort((a, b) => {
@@ -1269,29 +1334,51 @@ export function computeActiveQuest(
       })
       .map((x) => x.item);
 
-    const mainItem = orderedActive[0]!;
-    quests.push(buildPieceQuestEntry(mainItem, "main", today));
-
-    for (const sec of orderedActive.slice(1, 5)) {
-      quests.push(buildPieceQuestEntry(sec, "secondary", today));
-    }
+    const visibleActive = orderedActive.slice(0, 7);
+    visibleActive.forEach((item, idx) => {
+      const ownTier: QuestTier = resolveItemPriority(item, board.items);
+      const entry = buildPieceQuestEntry(item, ownTier, today);
+      if (idx === 0 && visibleActive.length > 1) entry.isMostRecent = true;
+      quests.push(entry);
+    });
   } else if (seeds.length > 0) {
     quests.push({
       id: "q-pick-main",
       tier: "main",
       tierLabel: "Principal",
-      title: "Elige tu Misión Principal en el Muro de Post-its",
+      title: "Elige tus Misiones Principales en el Muro de Post-its",
       objective: `Tienes ${seeds.length} semilla${seeds.length === 1 ? "" : "s"} esperando en el corcho`,
       stepNum: 0,
       totalSteps: 5,
-      guide: "Acércate al Muro de Post-its de la pared izquierda y arrastra la idea que más te entusiasme hoy a la columna «En foco» para empezar paso a paso.",
+      guide: "Acércate al Muro de Post-its de la pared izquierda y pasa las ideas que quieras priorizar a «Principales» (doradas) o «Secundarias» (azules).",
       cta: "📌 Abrir Muro de Post-its",
       costTag: "Gratis · $0",
       action: "open-postits",
     });
   }
 
-  // Misiones terciarias opcionales (estilo PoE)
+  // Misiones terciarias del estudio (no dependen de una sola idea: rodajes del día, nutrir semillas, calendario, curaduría)
+  const dueMilestones = activePool.filter((i) => {
+    const shootDue = i.status !== "filmed" && Boolean(i.dates.shoot && i.dates.shoot <= today);
+    const pubDue = Boolean(i.dates.publish && i.dates.publish <= today);
+    return shootDue || pubDue;
+  });
+  if (dueMilestones.length > 0) {
+    quests.push({
+      id: "q-tertiary-due",
+      tier: "tertiary",
+      tierLabel: "Terciaria",
+      title: `Revisar grabaciones / entregas al día (${dueMilestones.length})`,
+      objective: "Tienes fechas de grabación o publicación para hoy o vencidas",
+      stepNum: 0,
+      totalSteps: 0,
+      guide: "Abre tu agenda para marcar como grabada lo que ya filmaste o reprogramar la fecha en 1 clic (se actualiza en Google Calendar y tu celular).",
+      cta: "📅 Revisar Agenda",
+      costTag: "Gratis · $0",
+      action: "open-pipeline",
+    });
+  }
+
   if (rawSeeds.length > 0) {
     quests.push({
       id: "q-tertiary-seeds",
@@ -1318,7 +1405,7 @@ export function computeActiveQuest(
       objective: `${unscheduledActive.length} pieza${unscheduledActive.length === 1 ? "" : "s"} activa${unscheduledActive.length === 1 ? "" : "s"} sin fecha en calendario`,
       stepNum: 0,
       totalSteps: 0,
-      guide: "Ponle fechas tentativas a tu misión activa para que se sincronicen con Google Calendar y los recordatorios 5pm/7am de tu Pixel.",
+      guide: "Ponle fechas tentativas a tus misiones para sincronizarlas con Google Calendar y los recordatorios 5pm/7am de tu Pixel.",
       cta: "📅 Abrir Agenda",
       costTag: "Gratis · $0",
       action: "open-pipeline",

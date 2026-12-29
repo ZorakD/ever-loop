@@ -9174,3 +9174,106 @@ img[data-known="false"] {
   background: rgba(255, 248, 238, 0.08);
   color: var(--ink);
 }
+
+
+/* --- Misiones Principales múltiples (doradas) vs Secundarias (azules) con orden por último cambio --- */
+
+.poe-row-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.poe-row-wrap > .poe-row {
+  flex: 1;
+  min-width: 0;
+  padding-left: 4px;
+}
+
+.poe-glyph-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  margin: 6px 0 0 6px;
+  padding: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 120ms ease, transform 120ms ease;
+}
+
+.poe-item[data-tier="main"] .poe-glyph-btn {
+  color: #f4b350;
+}
+
+.poe-item[data-tier="secondary"] .poe-glyph-btn {
+  color: #6bc6db;
+}
+
+.poe-glyph-btn:hover:not(:disabled) {
+  background: rgba(255, 248, 238, 0.12);
+  transform: scale(1.16);
+}
+
+.poe-row-wrap > .poe-glyph {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 26px;
+  margin: 6px 0 0 6px;
+}
+
+.poe-recent {
+  font-style: normal;
+  font-size: 9.8px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(107, 198, 219, 0.18);
+  color: #9be4f5;
+  box-shadow: inset 0 0 0 1px rgba(107, 198, 219, 0.38);
+}
+
+.postit-sec-badge {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 750;
+  padding: 1.5px 6px;
+  border-radius: 999px;
+  background: rgba(34, 96, 128, 0.16);
+  color: #164863;
+}
+
+.postit-priority-sep {
+  margin-left: 8px;
+}
+
+.postit-modal-channels button[data-tier-pill="main"][aria-pressed="true"] {
+  background: color-mix(in srgb, #e8a33a 28%, rgba(25, 19, 12, 0.85));
+  color: #ffd996;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #f4b350 62%, transparent);
+}
+
+.postit-modal-channels button[data-tier-pill="secondary"][aria-pressed="true"] {
+  background: color-mix(in srgb, #4ca3b5 28%, rgba(12, 20, 24, 0.85));
+  color: #b7eefb;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #6bc6db 62%, transparent);
+}
+
+.postit-modal-channels button[data-tier-pill="clips"][aria-pressed="true"] {
+  background: color-mix(in srgb, #5aa87c 26%, rgba(12, 22, 16, 0.85));
+  color: #c2f5d6;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #5aa87c 58%, transparent);
+}
+
+.drop-pill[data-zone="secondary"][data-over="true"] {
+  background: color-mix(in srgb, #4ca3b5 26%, rgba(16, 22, 26, 0.9));
+  box-shadow: inset 0 0 0 1.5px #6bc6db;
+}

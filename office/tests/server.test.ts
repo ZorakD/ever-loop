@@ -895,43 +895,65 @@ test("accumulative voice context (appendNote) and Psychologist Mode (needsQuesti
   assert.match(item.note, /Además grabé un clip corto/);
 });
 
-test("Path of Exile quest tracker orders missions by trajectory (touchedAt / promoteFirst) and postpones to seeds", async (t) => {
+test("Path of Exile quest tracker supports multiple Principals, preserves each mission's color when a Secondary rises to #1, and postpones to seeds", async (t) => {
   const { o, p, act } = await office(t);
   // Mark video-upscaling as a shared content topic so computeActiveQuest builds PoE quest tiers
   appendFileSync(join(p.topics, "video-upscaling", "everloop.yaml"), "\nmode: content\n");
   await o.reload();
 
-  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Alfa", note: "Contexto amplio de prueba con más de cuarenta y cinco caracteres reales.", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Alfa", note: "Contexto amplio de prueba con más de cuarenta y cinco caracteres reales.", toPipeline: true, priority: "main" });
   await new Promise((r) => setTimeout(r, 5));
-  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Beta", note: "", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Gamma", note: "Segunda misión principal elegida por el creador.", toPipeline: true, priority: "main" });
+  await new Promise((r) => setTimeout(r, 5));
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Beta", note: "", toPipeline: true, priority: "secondary" });
   await act({ action: "add-idea", topic: "video-upscaling", title: "Semilla Cruda", note: "", toPipeline: false });
 
   const items = readStudio(p, "video-upscaling").items;
   const alfa = items.find((i) => i.title === "Misión Alfa")!;
+  const gamma = items.find((i) => i.title === "Misión Gamma")!;
   const beta = items.find((i) => i.title === "Misión Beta")!;
 
-  // Beta was touched most recently, so Beta is #1 Principal (Paso 1/5 context) and Alfa is Secundaria (Paso 2/5 launch)
+  // Beta (Secundaria) was touched most recently: it sits #1 at the top WITHOUT stealing the gold "main" color,
+  // while BOTH Gamma and Alfa keep their gold "main" tier!
   let state = await o.state({ session: null, seq: 0, screens: 0 });
-  assert.ok(state.quests && state.quests.length >= 3);
-  assert.equal(state.quests[0]!.tier, "main");
+  assert.ok(state.quests && state.quests.length >= 4);
   assert.equal(state.quests[0]!.title, "Misión Beta");
+  assert.equal(state.quests[0]!.tier, "secondary");
+  assert.equal(state.quests[0]!.isMostRecent, true);
   assert.equal(state.quests[0]!.stepNum, 1);
-  assert.equal(state.quests[1]!.tier, "secondary");
-  assert.equal(state.quests[1]!.title, "Misión Alfa");
-  assert.equal(state.quests[1]!.stepNum, 2);
+  assert.equal(state.quests[1]!.title, "Misión Gamma");
+  assert.equal(state.quests[1]!.tier, "main");
+  assert.equal(state.quests[2]!.title, "Misión Alfa");
+  assert.equal(state.quests[2]!.tier, "main");
+  assert.equal(state.quests[2]!.stepNum, 2);
   assert.ok(state.quests.some((q) => q.tier === "tertiary"));
 
-  // Promoting Alfa (or adding context to Alfa) automatically elevates Alfa to #1 Principal!
-  await new Promise((r) => setTimeout(r, 5));
+  // Working on Alfa rises Alfa to #1 (still "main"), and then adding context to Beta rises Beta back to #1 STILL keeping "secondary"!
   await act({ action: "update-idea", topic: "video-upscaling", id: alfa.id, promoteFirst: true });
   state = await o.state({ session: null, seq: 0, screens: 0 });
   assert.equal(state.quests![0]!.title, "Misión Alfa");
-  assert.equal(state.quests![1]!.title, "Misión Beta");
+  assert.equal(state.quests![0]!.tier, "main");
 
-  // Postponing Beta moves it out of focus into seeds
+  await act({ action: "update-idea", topic: "video-upscaling", id: beta.id, appendNote: "Nota rápida añadida mientras me dio gana trabajarla." });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests![0]!.title, "Misión Beta");
+  assert.equal(state.quests![0]!.tier, "secondary");
+  assert.equal(state.quests![1]!.title, "Misión Alfa");
+  assert.equal(state.quests![1]!.tier, "main");
+  assert.equal(state.quests![2]!.title, "Misión Gamma");
+  assert.equal(state.quests![2]!.tier, "main");
+
+  // Changing Gamma's priority to secondary flips its color in place without touching recency order
+  await act({ action: "update-idea", topic: "video-upscaling", id: gamma.id, priority: "secondary" });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests![0]!.title, "Misión Beta");
+  assert.equal(state.quests![2]!.title, "Misión Gamma");
+  assert.equal(state.quests![2]!.tier, "secondary");
+
+  // Postponing Beta moves it out of active quests into seeds
   await act({ action: "update-idea", topic: "video-upscaling", id: beta.id, status: "seed" });
   state = await o.state({ session: null, seq: 0, screens: 0 });
-  assert.equal(state.questStats?.inFocus, 1);
+  assert.equal(state.questStats?.inFocus, 2);
   assert.equal(state.questStats?.seeds, 2);
   assert.ok(!state.quests!.some((q) => q.title === "Misión Beta"));
 });
@@ -1001,11 +1023,11 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
   await o.reload();
 
   // Add 3 items in focus: add-idea unshifts, so adding C, then B, then A puts [A, B, C] in order #1, #2, #3
-  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Tres", note: "Contexto detallado para la tercera idea en foco del tablero.", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Tres", note: "Contexto detallado para la tercera idea en foco del tablero.", toPipeline: true, priority: "secondary" });
   await new Promise((r) => setTimeout(r, 5));
-  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Dos", note: "Contexto detallado para la segunda idea en foco del tablero.", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Dos", note: "Contexto detallado para la segunda idea en foco del tablero.", toPipeline: true, priority: "secondary" });
   await new Promise((r) => setTimeout(r, 5));
-  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Uno", note: "Contexto detallado para la misión principal número uno.", toPipeline: true });
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Uno", note: "Contexto detallado para la misión principal número uno.", toPipeline: true, priority: "main" });
 
   let focus = readStudio(p, "video-upscaling").items.filter((i) => i.status === "pipeline");
   assert.deepEqual(focus.map((i) => i.title), ["Misión Uno", "Misión Dos", "Misión Tres"]);
@@ -1013,13 +1035,14 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
   const m2 = focus[1]!;
   const m3 = focus[2]!;
 
-  // 1. Reorder Misión Dos below Misión Tres (beforeId: null) — Misión Uno MUST remain #1!
+  // 1. Reorder Misión Dos below Misión Tres inside Secundarias — Misión Uno MUST remain #1 (and keep "main")!
   const reordered = await act({
     action: "reorder-idea",
     topic: "video-upscaling",
     id: m2.id,
     status: "pipeline",
     beforeId: null,
+    priority: "secondary",
   });
   assert.equal(reordered.status, 200);
 
@@ -1030,7 +1053,9 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
   assert.equal(state.quests?.[0]?.title, "Misión Uno");
   assert.equal(state.quests?.[0]?.tier, "main");
   assert.equal(state.quests?.[1]?.title, "Misión Tres");
+  assert.equal(state.quests?.[1]?.tier, "secondary");
   assert.equal(state.quests?.[2]?.title, "Misión Dos");
+  assert.equal(state.quests?.[2]?.tier, "secondary");
 
   // Reorder Misión Dos back before Misión Tres — Misión Uno STILL stays #1
   await act({
@@ -1039,6 +1064,7 @@ test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to
     id: m2.id,
     status: "pipeline",
     beforeId: m3.id,
+    priority: "secondary",
   });
   focus = readStudio(p, "video-upscaling").items.filter((i) => i.status === "pipeline");
   assert.deepEqual(focus.map((i) => i.title), ["Misión Uno", "Misión Dos", "Misión Tres"]);

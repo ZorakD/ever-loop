@@ -1,10 +1,10 @@
 import {
+  ArrowUp,
   Brain,
   Check,
   ChevronDown,
   ChevronRight,
   Compass,
-  Crown,
   FileText,
   HelpCircle,
   MapPin,
@@ -125,31 +125,64 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
 
       {!collapsed && (
         <ul className="poe-list">
-          {quests.map((q) => {
+          {quests.map((q, idx) => {
             const open = expandedId === q.id;
+            const canToggleTier = Boolean(q.ideaId && (q.tier === "main" || q.tier === "secondary"));
             return (
               <li key={q.id} className="poe-item" data-tier={q.tier} data-open={open}>
-                <button
-                  type="button"
-                  className="poe-row"
-                  aria-expanded={open}
-                  onClick={() => {
-                    playClick();
-                    setQuickCtx("");
-                    setExpandedId(open ? null : q.id);
-                  }}
-                >
-                  <i className="poe-glyph" aria-hidden>
-                    {q.tier === "main" ? "◆" : q.tier === "secondary" ? "◇" : "•"}
-                  </i>
-                  <div className="poe-copy">
-                    <div className="poe-title-line">
-                      <b>{q.title}</b>
-                      {q.overdueLabel && <em className="poe-overdue">{q.overdueLabel}</em>}
+                <div className="poe-row-wrap">
+                  {canToggleTier ? (
+                    <button
+                      type="button"
+                      className="poe-glyph-btn"
+                      disabled={busy}
+                      title={
+                        q.tier === "main"
+                          ? "Misión Principal (dorada) · Clic para cambiar a Secundaria (azul)"
+                          : "Misión Secundaria (azul) · Clic para marcar como Principal (dorada)"
+                      }
+                      aria-label={q.tier === "main" ? "Cambiar a Misión Secundaria" : "Marcar como Misión Principal"}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void act(
+                          {
+                            action: "update-idea",
+                            topic,
+                            id: q.ideaId!,
+                            priority: q.tier === "main" ? "secondary" : "main",
+                          },
+                          "stay",
+                        );
+                      }}
+                    >
+                      {q.tier === "main" ? "◆" : "◇"}
+                    </button>
+                  ) : (
+                    <i className="poe-glyph" aria-hidden>
+                      {q.tier === "main" ? "◆" : q.tier === "secondary" ? "◇" : "•"}
+                    </i>
+                  )}
+
+                  <button
+                    type="button"
+                    className="poe-row"
+                    aria-expanded={open}
+                    onClick={() => {
+                      playClick();
+                      setQuickCtx("");
+                      setExpandedId(open ? null : q.id);
+                    }}
+                  >
+                    <div className="poe-copy">
+                      <div className="poe-title-line">
+                        <b>{q.title}</b>
+                        {q.isMostRecent && q.tier === "secondary" && <em className="poe-recent">Reciente</em>}
+                        {q.overdueLabel && <em className="poe-overdue">{q.overdueLabel}</em>}
+                      </div>
+                      <small>{q.objective}</small>
                     </div>
-                    <small>{q.objective}</small>
-                  </div>
-                </button>
+                  </button>
+                </div>
 
                 {open && (
                   <div className="poe-drawer">
@@ -233,22 +266,55 @@ export function PoEQuestTracker({ state, onZoomPostIts, onZoomBoard, onOpenView 
 
                     {q.ideaId && (
                       <div className="poe-mini-bar">
-                        {q.tier !== "main" && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          title={
+                            q.tier === "main"
+                              ? "Pasar a Misión Secundaria (azul) para trabajar después"
+                              : "Sumar a tus Misiones Principales (doradas)"
+                          }
+                          onClick={() =>
+                            void act(
+                              {
+                                action: "update-idea",
+                                topic,
+                                id: q.ideaId!,
+                                priority: q.tier === "main" ? "secondary" : "main",
+                              },
+                              "stay",
+                            )
+                          }
+                        >
+                          {q.tier === "main" ? "◇ Hacer Secundaria" : "◆ Hacer Principal"}
+                        </button>
+                        {idx > 0 && (
                           <button
                             type="button"
                             disabled={busy}
-                            title="Subir esta misión al puesto #1 Principal"
-                            onClick={() => void act({ action: "update-idea", topic, id: q.ideaId!, status: q.status === "seed" ? "pipeline" : q.status, promoteFirst: true }, "stay")}
+                            title="Subir al primer lugar de la lista sin cambiar su color"
+                            onClick={() =>
+                              void act(
+                                {
+                                  action: "update-idea",
+                                  topic,
+                                  id: q.ideaId!,
+                                  status: q.status === "seed" ? "pipeline" : q.status,
+                                  promoteFirst: true,
+                                },
+                                "stay",
+                              )
+                            }
                           >
-                            <Crown size={11} aria-hidden />
-                            Subir a #1
+                            <ArrowUp size={11} aria-hidden />
+                            Subir 1.ª
                           </button>
                         )}
                         {q.status !== "seed" && (
                           <button
                             type="button"
                             disabled={busy}
-                            title="Sacar de En foco y guardar en Semillas"
+                            title="Sacar de tus misiones activas y guardar en Semillas"
                             onClick={() => {
                               setExpandedId(null);
                               void act({ action: "update-idea", topic, id: q.ideaId!, status: "seed" }, "stay");
