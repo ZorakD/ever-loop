@@ -76,7 +76,7 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       if (parsed.data.action === "preview" || parsed.data.action === "open-preview" || parsed.data.action === "gcal-key" || parsed.data.action === "gcal-disconnect") {
         return send(res, 200, { said: await act(office, parsed.data) });
       }
-      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "set-cadence", "apply-curation", "gcal-sync", "save-creator-bible", "append-creator-bible"].includes(parsed.data.action);
+      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "reorder-idea", "nudge-idea", "set-auto-nudge", "set-cadence", "apply-curation", "gcal-sync", "save-creator-bible", "append-creator-bible"].includes(parsed.data.action);
       const said = await inTurn(async () => {
         try {
           return await act(office, parsed.data);

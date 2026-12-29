@@ -12,7 +12,8 @@ import { addRule, ensureRules, listRules, removeRule } from "../../src/rules.ts"
 import { ROLES } from "../../src/anthropic/resources.ts";
 import { readState } from "../../src/state.ts";
 import { activeTopic, addDirection, EXPLORATION_TOPIC, IDEAS_PATH, markIdea, parseIdeas } from "../../src/topics.ts";
-import { appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, saveCreatorBible, saveStudio, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { appendCreatorBibleNote, applyCuration, autoCategorize, cleanDates, createMobileQrPage, PILLAR_IDS, PILLAR_STATES, pushMobileAgenda, readStudio, reorderBoardItem, saveCreatorBible, saveStudio, setAutoNudgePref, slugId, STAGES, STATUSES, syncAllMobile } from "./content.ts";
+import { nudgeRawSeeds, nudgeSingleIdea } from "./nudge.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
@@ -90,6 +91,15 @@ export const actionSchema = z.discriminatedUnion("action", [
     promoteFirst: z.boolean().optional(),
   }),
   z.object({ action: z.literal("delete-idea"), topic: name, id: z.string().min(1) }),
+  z.object({
+    action: z.literal("reorder-idea"),
+    topic: name,
+    id: z.string().min(1),
+    status: z.enum(STATUSES),
+    beforeId: z.string().max(120).nullable().optional(),
+  }),
+  z.object({ action: z.literal("nudge-idea"), topic: name, id: z.string().max(120).optional() }),
+  z.object({ action: z.literal("set-auto-nudge"), topic: name, enabled: z.boolean() }),
   z.object({ action: z.literal("set-cadence"), topic: name, current: text(120).min(1), target: text(120).min(1), horizon: text(120).min(1), notes: text(500).optional() }),
   z.object({ action: z.literal("sync-mobile"), topic: name }),
   z.object({ action: z.literal("open-mobile-qr") }),
@@ -329,7 +339,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       board.items.unshift(item);
       await saveStudio(o, a.topic, board);
       void pushMobileAgenda(o, a.topic).catch(() => {});
-      return `Idea "${item.title}" guardada en ${group}.`;
+      const autoNudgeOn = board.autoNudge !== false;
+      if (autoNudgeOn && !item.note.trim() && !process.env.NODE_TEST_CONTEXT) {
+        void nudgeSingleIdea(o, a.topic, item.id).catch(() => {});
+      }
+      return autoNudgeOn && !item.note.trim()
+        ? `Idea "${item.title}" guardada en ${group} (dándole un empujón inicial rápido...).`
+        : `Idea "${item.title}" guardada en ${group}.`;
     }
 
     case "update-idea": {
@@ -356,6 +372,8 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         computedNote !== undefined ||
         (a.status !== undefined && a.status !== "seed" && a.status !== "discarded") ||
         (a.stage !== undefined && a.stage !== prev.stage);
+      const maxBoardTs = board.items.reduce((m, i) => Math.max(m, i.touchedAt ?? 0), 0);
+      const nextTouchTs = Math.max(Date.now(), maxBoardTs + 1);
       const updatedItem = {
         ...prev,
         ...(a.title !== undefined ? { title: a.title } : {}),
@@ -371,7 +389,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         ...(a.nextStep !== undefined ? { nextStep: a.nextStep } : {}),
         ...(a.discardReason !== undefined ? { discardReason: a.discardReason } : {}),
         updatedAt: new Date().toISOString().slice(0, 10),
-        ...(shouldTouch ? { touchedAt: Date.now() } : {}),
+        ...(shouldTouch ? { touchedAt: nextTouchTs } : {}),
       };
       if (a.promoteFirst) {
         board.items.splice(idx, 1);
@@ -399,6 +417,41 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       return `Eliminada: "${found.title}".`;
     }
 
+    case "reorder-idea": {
+      requireTopic(a.topic, paths);
+      const board = readStudio(paths, a.topic);
+      const moved = reorderBoardItem(board, a.id, a.status, a.beforeId);
+      await saveStudio(o, a.topic, board);
+      void pushMobileAgenda(o, a.topic).catch(() => {});
+      if (a.status === "discarded") return `Descartada: "${moved.title}".`;
+      if (a.status === "seed") return `"${moved.title}" quedó en Semillas.`;
+      const firstFocus = board.items.find((i) => i.status === "pipeline");
+      return firstFocus?.id === moved.id
+        ? `"${moved.title}" quedó de primera como tu Misión #1.`
+        : `Orden actualizado para "${moved.title}".`;
+    }
+
+    case "nudge-idea": {
+      requireTopic(a.topic, paths);
+      if (a.id) {
+        const ok = await nudgeSingleIdea(o, a.topic, a.id);
+        return ok ? "Empujón inicial listo en la semilla." : "No se pudo generar el empujón para esa semilla.";
+      }
+      const n = await nudgeRawSeeds(o, a.topic, 5);
+      return n > 0
+        ? `Listo: ${n} semilla${n === 1 ? "" : "s"} nueva${n === 1 ? "" : "s"} recibieron un empujón corto para arrancar.`
+        : "Todas tus semillas actuales ya tienen un punto de partida.";
+    }
+
+    case "set-auto-nudge": {
+      requireTopic(a.topic, paths);
+      setAutoNudgePref(paths, a.topic, a.enabled);
+      scheduleVaultBackup(paths);
+      return a.enabled
+        ? "Auto-empujón activado: cada idea nueva recibirá 2 líneas cortas de enfoque inicial (~$0.001)."
+        : "Auto-empujón desactivado: las ideas nuevas quedarán en blanco hasta que tú las trabajes.";
+    }
+
     case "set-cadence": {
       requireTopic(a.topic, paths);
       const board = readStudio(paths, a.topic);
@@ -411,6 +464,9 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "sync-mobile": {
       requireTopic(a.topic, paths);
       const r = await syncAllMobile(o, a.topic);
+      if (r.added > 0 && readStudio(paths, a.topic).autoNudge !== false && !process.env.NODE_TEST_CONTEXT) {
+        void nudgeRawSeeds(o, a.topic, Math.min(5, r.added)).catch(() => {});
+      }
       if (isGCalReady(paths) && !process.env.NODE_TEST_CONTEXT) {
         await syncGoogleCalendar(o, a.topic).catch(() => {});
       }

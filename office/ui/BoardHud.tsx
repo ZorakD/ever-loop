@@ -312,7 +312,7 @@ export function BoardHud({
                     onClick={() =>
                       onStartWithNote(
                         effectiveTopic,
-                        `Sobre "${cleanHeadlinePaths(activeTold.text)}": elijo el camino `,
+                        cleanHeadlinePaths(activeTold.text),
                       )
                     }
                   >

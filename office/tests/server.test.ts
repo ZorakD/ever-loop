@@ -994,3 +994,89 @@ test("phonetic STT normalizer and living Creator Bible (/creator/perfil.md) sync
   assert.match(bible.text, /suelo preparar café filtrado antes de editar/);
   assert.match(bible.text, /Auto-aprendido por Showrunner/);
 });
+
+test("intra-column reorder-idea preserves Mission #1, filmed seeds never jump to Step 5, and Haiku auto-nudge enriches blank seeds", async (t) => {
+  const { o, p, f, act } = await office(t);
+  appendFileSync(join(p.topics, "video-upscaling", "everloop.yaml"), "\nmode: content\n");
+  await o.reload();
+
+  // Add 3 items in focus: add-idea unshifts, so adding C, then B, then A puts [A, B, C] in order #1, #2, #3
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Tres", note: "Contexto detallado para la tercera idea en foco del tablero.", toPipeline: true });
+  await new Promise((r) => setTimeout(r, 5));
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Dos", note: "Contexto detallado para la segunda idea en foco del tablero.", toPipeline: true });
+  await new Promise((r) => setTimeout(r, 5));
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Misión Uno", note: "Contexto detallado para la misión principal número uno.", toPipeline: true });
+
+  let focus = readStudio(p, "video-upscaling").items.filter((i) => i.status === "pipeline");
+  assert.deepEqual(focus.map((i) => i.title), ["Misión Uno", "Misión Dos", "Misión Tres"]);
+  const m1 = focus[0]!;
+  const m2 = focus[1]!;
+  const m3 = focus[2]!;
+
+  // 1. Reorder Misión Dos below Misión Tres (beforeId: null) — Misión Uno MUST remain #1!
+  const reordered = await act({
+    action: "reorder-idea",
+    topic: "video-upscaling",
+    id: m2.id,
+    status: "pipeline",
+    beforeId: null,
+  });
+  assert.equal(reordered.status, 200);
+
+  focus = readStudio(p, "video-upscaling").items.filter((i) => i.status === "pipeline");
+  assert.deepEqual(focus.map((i) => i.title), ["Misión Uno", "Misión Tres", "Misión Dos"]);
+
+  let state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests?.[0]?.title, "Misión Uno");
+  assert.equal(state.quests?.[0]?.tier, "main");
+  assert.equal(state.quests?.[1]?.title, "Misión Tres");
+  assert.equal(state.quests?.[2]?.title, "Misión Dos");
+
+  // Reorder Misión Dos back before Misión Tres — Misión Uno STILL stays #1
+  await act({
+    action: "reorder-idea",
+    topic: "video-upscaling",
+    id: m2.id,
+    status: "pipeline",
+    beforeId: m3.id,
+  });
+  focus = readStudio(p, "video-upscaling").items.filter((i) => i.status === "pipeline");
+  assert.deepEqual(focus.map((i) => i.title), ["Misión Uno", "Misión Dos", "Misión Tres"]);
+
+  // 2. Stage mapping: a seed with B-roll clips (status="filmed", stage="idea") or stage="rundown" NEVER jumps to Step 5 (Publish Kit)
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Crónica con clips", note: "Tengo varios clips de viaje grabados en el teléfono.", toPipeline: false });
+  const clipsItem = readStudio(p, "video-upscaling").items.find((i) => i.title === "Crónica con clips")!;
+  await act({ action: "update-idea", topic: "video-upscaling", id: clipsItem.id, status: "filmed", stage: "idea", promoteFirst: true });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests?.[0]?.title, "Crónica con clips");
+  assert.equal(state.quests?.[0]?.stepNum, 2); // Step 2 (Pedir 3 caminos), NOT Step 5!
+
+  await act({ action: "update-idea", topic: "video-upscaling", id: clipsItem.id, status: "filmed", stage: "rundown", promoteFirst: true });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests?.[0]?.stepNum, 4); // Step 4 (Guion), NOT Step 5!
+
+  await act({ action: "update-idea", topic: "video-upscaling", id: clipsItem.id, status: "filmed", stage: "edit", promoteFirst: true });
+  state = await o.state({ session: null, seq: 0, screens: 0 });
+  assert.equal(state.quests?.[0]?.stepNum, 5); // Only stage="edit" reaches Step 5 (Kit + Portada)!
+
+  // 3. Toggle autoNudge preference and run lightweight Haiku nudge on a blank seed
+  await act({ action: "set-auto-nudge", topic: "video-upscaling", enabled: false });
+  assert.equal(readStudio(p, "video-upscaling").autoNudge, false);
+  await act({ action: "set-auto-nudge", topic: "video-upscaling", enabled: true });
+  assert.equal(readStudio(p, "video-upscaling").autoNudge, true);
+
+  await act({ action: "add-idea", topic: "video-upscaling", title: "Semilla fría sin contexto", note: "Capturada desde el celular", toPipeline: false });
+  const rawSeed = readStudio(p, "video-upscaling").items.find((i) => i.title === "Semilla fría sin contexto")!;
+
+  f.calls.length = 0;
+  const nudged = await act({ action: "nudge-idea", topic: "video-upscaling", id: rawSeed.id });
+  assert.equal(nudged.status, 200);
+  assert.ok(f.ops().includes("messages.create"));
+
+  const enriched = readStudio(p, "video-upscaling").items.find((i) => i.id === rawSeed.id)!;
+  assert.match(enriched.note, /💡 /);
+  assert.match(enriched.note, /❓ /);
+  assert.ok(!/Capturada desde el celular/i.test(enriched.note));
+  assert.equal(enriched.group, "Tecnología");
+  assert.equal(enriched.questions?.length, 1);
+});

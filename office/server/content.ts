@@ -137,13 +137,17 @@ function channelLabel(id: string): string {
   return CHANNEL_LABELS[id] ?? id;
 }
 
-function readSharedStore(paths: Paths): { items: StudioItem[]; handledCuration?: string } {
+function readSharedStore(paths: Paths): { items: StudioItem[]; handledCuration?: string; autoNudge?: boolean } {
   const file = sharedIdeasFile(paths);
   if (existsSync(file)) {
-    const raw = JSON.parse(readFileSync(file, "utf8")) as { items?: StudioItem[]; handledCuration?: string };
-    return { items: Array.isArray(raw.items) ? raw.items : [], handledCuration: raw.handledCuration };
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { items?: StudioItem[]; handledCuration?: string; autoNudge?: boolean };
+    return {
+      items: Array.isArray(raw.items) ? raw.items : [],
+      handledCuration: raw.handledCuration,
+      autoNudge: raw.autoNudge ?? true,
+    };
   }
-  return { items: ensureSharedItems(paths) };
+  return { items: ensureSharedItems(paths), autoNudge: true };
 }
 
 function readHandledCuration(paths: Paths, topic: string): string | undefined {
@@ -169,12 +173,13 @@ function writeHandledCuration(paths: Paths, topic: string, fingerprint: string):
 }
 function readLocalBoard(paths: Paths, topic: string): StudioBoard {
   const file = boardFile(paths, topic);
-  if (!existsSync(file)) return { topic, cadence: { ...DEFAULT_CADENCE }, items: [] };
+  if (!existsSync(file)) return { topic, cadence: { ...DEFAULT_CADENCE }, items: [], autoNudge: true };
   const raw = JSON.parse(readFileSync(file, "utf8")) as Partial<StudioBoard>;
   return {
     topic,
     cadence: { ...DEFAULT_CADENCE, ...(raw.cadence ?? {}) },
     items: Array.isArray(raw.items) ? raw.items : [],
+    autoNudge: raw.autoNudge ?? true,
   };
 }
 
@@ -223,13 +228,72 @@ export function readStudio(paths: Paths, topic: string): StudioBoard {
     } catch {}
     return { id, label: channelLabel(id), ...(title ? { title } : {}) };
   });
+  const sharedStore = readSharedStore(paths);
   return {
     topic,
     cadence: local.cadence,
-    items: ensureSharedItems(paths),
+    items: sharedStore.items,
     shared: true,
     availableChannels: channels,
+    autoNudge: sharedStore.autoNudge ?? true,
   };
+}
+
+export function setAutoNudgePref(paths: Paths, topic: string, enabled: boolean): void {
+  if (isSharedContentTopic(paths, topic)) {
+    const store = readSharedStore(paths);
+    writeAtomic(sharedIdeasFile(paths), JSON.stringify({ ...store, autoNudge: enabled }, null, 2) + "\n");
+    return;
+  }
+  const file = boardFile(paths, topic);
+  const prev = existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>) : readLocalBoard(paths, topic);
+  writeAtomic(file, JSON.stringify({ ...prev, autoNudge: enabled }, null, 2) + "\n");
+}
+
+/**
+ * Reordena un post-it a la posición exacta (antes de `beforeId`, o al final de la
+ * columna `targetStatus`) y alinea `touchedAt` para que el orden manual elegido se
+ * respete 100% en el Muro de Post-its y en el Rastreador de Misiones sin saltar a #1 por accidente.
+ */
+export function reorderBoardItem(board: StudioBoard, id: string, targetStatus: ContentStatus, beforeId?: string | null): StudioItem {
+  const idx = board.items.findIndex((i) => i.id === id);
+  if (idx < 0) throw new Error("esa idea ya no está en el tablero");
+  const prev = board.items[idx]!;
+  const moved: StudioItem = {
+    ...prev,
+    status: targetStatus,
+    ...(targetStatus === "discarded" && !prev.discardReason ? { discardReason: "Descartada en el Muro de Post-its" } : {}),
+    updatedAt: new Date().toISOString().slice(0, 10),
+  };
+  board.items.splice(idx, 1);
+
+  if (beforeId && beforeId !== id) {
+    const targetIdx = board.items.findIndex((i) => i.id === beforeId);
+    if (targetIdx >= 0) {
+      board.items.splice(targetIdx, 0, moved);
+    } else {
+      board.items.push(moved);
+    }
+  } else {
+    // Insertar al final de los ítems de `targetStatus` (o al inicio si es el primero de ese estado)
+    let lastSame = -1;
+    for (let i = 0; i < board.items.length; i++) {
+      if (board.items[i]!.status === targetStatus) lastSame = i;
+    }
+    if (lastSame >= 0) board.items.splice(lastSame + 1, 0, moved);
+    else board.items.unshift(moved);
+  }
+
+  // Alinea `touchedAt` de arriba hacia abajo dentro de `targetStatus` sin adelantar el reloj al futuro
+  const baseTs = Date.now();
+  let rank = 0;
+  for (const it of board.items) {
+    if (it.status === targetStatus) {
+      it.touchedAt = baseTs - rank * 10;
+      rank++;
+    }
+  }
+  return moved;
 }
 
 function writeAtomic(file: string, content: string): void {
@@ -346,8 +410,19 @@ export async function saveStudio(o: Office, topic: string, board: StudioBoard, o
   }
 
   // Guarda el banco compartido una vez y mantiene la cadencia propia de cada canal.
-  const handledCuration = readHandledCuration(o.paths, topic);
-  writeAtomic(sharedIdeasFile(o.paths), JSON.stringify({ items: board.items, ...(handledCuration ? { handledCuration } : {}) }, null, 2) + "\n");
+  const prevStore = readSharedStore(o.paths);
+  writeAtomic(
+    sharedIdeasFile(o.paths),
+    JSON.stringify(
+      {
+        items: board.items,
+        ...(prevStore.handledCuration ? { handledCuration: prevStore.handledCuration } : {}),
+        autoNudge: board.autoNudge ?? prevStore.autoNudge ?? true,
+      },
+      null,
+      2,
+    ) + "\n",
+  );
   const localOnly: StudioBoard = { topic, cadence: board.cadence, items: [] };
   writeAtomic(boardFile(o.paths, topic), JSON.stringify(localOnly, null, 2) + "\n");
 
@@ -916,16 +991,17 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
   }
 
   if (item.stage === "idea") {
+    const hasClips = item.status === "filmed";
     if (hasQuestions) {
       return {
         id: `q-${item.id}`,
         tier,
         tierLabel,
         title: item.title,
-        objective: `Paso 1/5 · Responde ${item.questions!.length} pregunta${item.questions!.length === 1 ? "" : "s"} del Showrunner`,
+        objective: `Paso 1/5 · Responde ${item.questions!.length} pregunta${item.questions!.length === 1 ? "" : "s"}`,
         stepNum: 1,
         totalSteps: 5,
-        guide: "El Showrunner te dejó preguntas concretas para destrabar el enfoque. Respóndelas por voz (gratis) y luego lanza los 3 caminos.",
+        guide: "Responde por voz la pregunta disparadora para aterrizar el enfoque y luego lanza los 3 caminos.",
         cta: "🎙️ Responder por voz",
         costTag: "Gratis · $0",
         action: "context",
@@ -943,10 +1019,12 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
         tier,
         tierLabel,
         title: item.title,
-        objective: "Paso 1/5 · Cuéntale contexto rápido por voz",
+        objective: hasClips ? "Paso 1/5 · Tienes clips: cuenta qué quieres enfocar" : "Paso 1/5 · Cuéntale contexto rápido por voz",
         stepNum: 1,
         totalSteps: 5,
-        guide: "Háblale 30 segundos por voz contando qué pasó realmente para que el equipo no invente hechos (o pide preguntas en Modo psicólogo si aún dudas).",
+        guide: hasClips
+          ? "Ya tienes clips grabados, pero aún no hemos hecho los 3 caminos. Cuenta brevemente qué clips tienes o qué quieres destacar."
+          : "Háblale 30 segundos por voz contando qué pasó realmente para que el equipo no invente hechos.",
         cta: "🎙️ Dar contexto",
         costTag: "Gratis · $0",
         action: "context",
@@ -963,10 +1041,12 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
       tier,
       tierLabel,
       title: item.title,
-      objective: "Paso 2/5 · Pedir los 3 caminos (Fase 1)",
+      objective: hasClips ? "Paso 2/5 · Tienes clips: pedir los 3 caminos" : "Paso 2/5 · Pedir los 3 caminos (Fase 1)",
       stepNum: 2,
       totalSteps: 5,
-      guide: "Ya tiene tu contexto real guardado. Lanza la Fase 1 para que el equipo investigue y te proponga 3 caminos narrativos con ganchos en el Tablero.",
+      guide: hasClips
+        ? "Ya tienes material grabado y nota base. Pide la Fase 1 para que el equipo investigue y arme 3 caminos que aprovechen tus clips."
+        : "Ya tiene tu contexto real guardado. Lanza la Fase 1 para que el equipo investigue y te proponga 3 caminos narrativos en el Tablero.",
       cta: "▶ Pedir 3 caminos",
       costTag: "~$0.30–$0.80",
       action: "launch-phase",
@@ -1021,17 +1101,17 @@ function buildPieceQuestEntry(item: StudioItem, tier: QuestTier, today: string):
     };
   }
 
-  if (item.stage === "rundown" && item.status !== "filmed") {
+  if (item.stage === "rundown") {
     return {
       id: `q-${item.id}`,
       tier,
       tierLabel,
       title: item.title,
-      objective: "Paso 4/5 · Tu turno: grabar video y foto de portada",
+      objective: "Paso 4/5 · Escaleta lista: grabar y pasar a Edición",
       stepNum: 4,
       totalSteps: 5,
-      guide: "Tu escaleta ya está lista. Graba el video (¡y recuerda tomar la foto fija para el Thumbnail!) y márcala aquí como Grabada.",
-      cta: "🎥 Marcar como Grabada",
+      guide: "Tu escaleta ya está lista. Cuando termines de grabar tu A-roll/VO (y la foto fija para el Thumbnail), pásala a Edición.",
+      cta: "🎥 Ya grabé · Pasar a Edición",
       costTag: "Gratis · $0",
       action: "mark-filmed",
       ideaId: item.id,

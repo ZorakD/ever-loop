@@ -376,6 +376,8 @@ export interface StudioBoard {
   mobileAppUrl?: string | null;
   curation?: CurationProposal | null;
   gcalConnected?: boolean;
+  /** Whether newly added seeds automatically receive a lightweight 2-line Haiku spark (~$0.001). */
+  autoNudge?: boolean;
 }
 
 export interface GCalInfo {

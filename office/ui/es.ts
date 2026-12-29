@@ -17,7 +17,7 @@ const LABELS: Record<string, string> = {
 
   "Message the team": "Escribirle al equipo",
   "Continue a session": "Retomar jornada anterior",
-  "Research your topic": "Trabajar en el canal activo",
+  "Research your topic": "Iniciar jornada",
   "Explore new ideas": "Explorar nuevas ideas",
   "The brief": "El brief",
   "The full log": "El log completo",

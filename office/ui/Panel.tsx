@@ -78,7 +78,11 @@ export function titleOf(view: View, { state }: OfficeTools): string {
     case "answer":
       return view.name;
     case "start-on":
-      return view.topic === state.topic?.name ? t(PLACES.run.label) : view.topic === "exploration" ? t(PLACES.explore.label) : nameOf(view.topic);
+      if (view.preset === "psychologist-batch") return "Modo psicólogo (semillas)";
+      if (view.preset === "profile-bank") return "Perfilar banco de ideas";
+      if (view.preset === "choose-path") return "Elegir camino y continuar";
+      if (view.preset === "publish-kit") return "Kit de publicación + Portada";
+      return view.topic === "exploration" ? t(PLACES.explore.label) : `${t(PLACES.run.label)} · ${nameOf(view.topic)}`;
     case "rules-of":
       return `Reglas: ${roleNameEs(view.role)}`;
     default:
@@ -114,7 +118,17 @@ export function Panel({ view }: { view: View }) {
         />
       );
     case "start-on":
-      return <StartOn topic={view.topic} initialNote={view.initialNote} ideaId={view.ideaId} defaultMode={view.defaultMode} suggestedUsd={view.suggestedUsd} />;
+      return (
+        <StartOn
+          topic={view.topic}
+          initialNote={view.initialNote}
+          ideaId={view.ideaId}
+          defaultMode={view.defaultMode}
+          preset={view.preset}
+          presetTitle={view.presetTitle}
+          suggestedUsd={view.suggestedUsd}
+        />
+      );
     case "new-build":
       return <NewBuild />;
     case "continue":

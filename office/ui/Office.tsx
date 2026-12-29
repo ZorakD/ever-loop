@@ -316,9 +316,15 @@ export function Office() {
     view?.at === "notes" ||
     view?.at === "creator-bible" ||
     (view?.at === "page" && ["note", "brief", "report", "instructions", "direction"].includes(view.query.name ?? ""));
+  const formWide =
+    view?.at === "start" ||
+    view?.at === "start-on" ||
+    view?.at === "continue-one" ||
+    view?.at === "raise" ||
+    view?.at === "direction";
   const widePanel = studioWide || readerWide;
   const screenOrPrePanel = view?.at === "screen" || (view?.at === "page" && !readerWide);
-  const panelWidth = studioWide ? (expanded ? 1040 : 740) : readerWide ? (expanded ? 980 : 660) : view?.at === "screen" ? 1040 : screenOrPrePanel ? 860 : PANEL;
+  const panelWidth = studioWide ? (expanded ? 1040 : 740) : readerWide ? (expanded ? 980 : 660) : view?.at === "screen" ? 1040 : screenOrPrePanel ? 860 : formWide ? 560 : PANEL;
   const [dock, setDock] = useState(130);
   const composer = useRef<HTMLTextAreaElement>(null);
   const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
@@ -708,7 +714,9 @@ export function Office() {
                 setBoardFocus(false);
                 setTimeout(() => composer.current?.focus(), 40);
               }}
-              onStartWithNote={(targetTopic, initialNote) => open({ at: "start-on", topic: targetTopic, initialNote })}
+              onStartWithNote={(targetTopic, headlineTitle) =>
+                open({ at: "start-on", topic: targetTopic, preset: "choose-path", presetTitle: headlineTitle })
+              }
               onOpenPipeline={() => open({ at: "pipeline" })}
               onOpenIdeaBank={() => open({ at: "idea-bank" })}
               onStartSession={() => open({ at: "start" })}
@@ -748,7 +756,7 @@ export function Office() {
           )}
 
           {view && (
-            <aside className="panel" data-wide={widePanel} data-reader={readerWide} data-expanded={widePanel && expanded} aria-label={titleOf(view, tools)}>
+            <aside className="panel" data-wide={widePanel} data-form={formWide} data-reader={readerWide} data-expanded={widePanel && expanded} aria-label={titleOf(view, tools)}>
               <header>
                 {views.length > 1 && (
                   <button type="button" className="plain" aria-label="Volver" onClick={back}>

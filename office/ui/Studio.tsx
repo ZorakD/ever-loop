@@ -74,10 +74,6 @@ function shortDate(iso: string): string {
   return `${Number(d)} ${month}`;
 }
 
-function publishKitPrompt(item: StudioItem): string {
-  return `Genera la Fase 4 (Kit de Publicación Final + 3 Recomendaciones de Thumbnail/Portada listo para copiar) en /kits/ para: "${item.title}". Incluye: (1) 3 recomendaciones accionables de Thumbnail/Portada fotografiables por mí (encuadre, expresión natural, contraste y texto de 0-4 palabras que NO repita el título; o portada 9:16 con zona segura 4:5 + Fotograma 0 si es vertical), y (2) bloques copiables separados por plataforma (YouTube largo: 3 títulos, descripción con capítulos/timestamps iniciando en 00:00, tags SEO y comentario fijado; vertical corto: caption de Instagram Reels + hashtags aparte del texto con keywords SEO de TikTok). Si pegué abajo mi duración final o .srt de edición, usa esos tiempos exactos.`;
-}
-
 const STAGE_GUIDE: Record<ContentStage, string> = {
   idea: "Etapa 1 · Semilla: graba tu nota de voz de contexto o usa Modo psicólogo (~$0.05–$0.12) si aún no la tienes clara; luego lanza Fase 1 (3 caminos · ~$0.30–$0.80).",
   premise: "Etapa 2 · Premisa: elige tu camino favorito en Guiones y archivos y pasa a Fase 2 (Guion + 3 ganchos + ideas de foto de portada · ~$0.35–$0.80).",
@@ -88,10 +84,10 @@ const STAGE_GUIDE: Record<ContentStage, string> = {
 };
 
 function nextActionLabel(stage: ContentStage): string {
-  if (stage === "idea") return "Arrancar Fase 1 (3 caminos)";
-  if (stage === "premise") return "Pasar a Fase 2 (Guion)";
-  if (stage === "script") return "Armar Fase 3 (Escaleta)";
-  if (stage === "rundown" || stage === "edit") return "Generar Kit de publicación + Portada";
+  if (stage === "idea") return "Pedir 3 caminos (Fase 1)";
+  if (stage === "premise") return "Pasar a Guion (Fase 2)";
+  if (stage === "script" || stage === "rundown") return "Armar Escaleta (Fase 3)";
+  if (stage === "edit") return "Generar Kit de publicación + Portada";
   return "Trabajar en jornada";
 }
 
@@ -122,6 +118,7 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
       setQuickTitle("");
       setQuickGroup("");
       board.again();
+      setTimeout(() => board.again(), 2400);
     }
   };
 
@@ -130,17 +127,11 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
   };
 
   const profileBank = () => {
-    const prompt = `Jornada de Perfilado del Banco y Sinergias (corta y barata, sin escribir guiones completos): lee todo /ideas/banco.md, convierte las ideas semilla (nuevas del celular, PC y crudas) en mini-premisas cortas (enfoque, punto de entrada, desarrollo de fondo y material clave) sin borrar la semilla original, sugiere cuáles de los 7 Pilares aplican ("yes" vs "skip" a propósito), agrega 1-3 preguntas en "questions" cuando una idea sea ambigua, propón "branches" si una semilla da para varios videos distintos o conectados, y 3-5 "synergies" + Top 5-10 priorizado según las reglas de mis canales. Guarda el resultado en /ideas/curaduria.json (usando los (#id) exactos) y en /ideas/sinergias.md para aplicarlo en 1 clic.`;
-    go({ at: "start-on", topic, initialNote: prompt });
+    go({ at: "start-on", topic, preset: "profile-bank", suggestedUsd: 2 });
   };
 
-  const askPsychologistBatch = (flaggedCount: number) => {
-    const scopeHint =
-      flaggedCount > 0
-        ? `Prioriza especialmente las ${flaggedCount} semilla(s) marcadas con \`[pide preguntas]\` en /ideas/banco.md (y suma hasta completar 5-8 semillas crudas si ves otras muy ambiguas).`
-        : `Examina por encima las semillas más crudas o ambiguas de /ideas/banco.md (elige las 5-8 con mayor potencial que aún no tengan contexto claro).`;
-    const prompt = `SESIÓN DE ORGANIZACIÓN Y MODO PSICÓLOGO EN LOTE (ULTRA CORTA Y ECONÓMICA — PROHIBIDO DELEGAR A INVESTIGADOR, GUIONISTA O DIRECTOR CREATIVO): trabaja ÚNICAMENTE tú como Showrunner actuando como psicólogo editorial. ${scopeHint} Para cada una: (1) no inventes ni asumas hechos personales que no estén escritos, (2) deja en "reason" 1-2 hipótesis breves de ángulos posibles, y (3) escribe en "questions" de 2 a 4 preguntas afiladas y fáciles de responder por voz desde mi celular en tiempos muertos para destrabar qué quiero contar. Guarda todo en /ideas/curaduria.json bajo "updates" usando los (#id) exactos (sin sobrescribir mis notas originales) y cierra la jornada de inmediato para que se sincronicen con mi celular.`;
-    go({ at: "start-on", topic, initialNote: prompt, suggestedUsd: 1 });
+  const askPsychologistBatch = () => {
+    go({ at: "start-on", topic, preset: "psychologist-batch", suggestedUsd: 1 });
   };
 
   const toggleGroup = (name: string) => {
@@ -268,7 +259,16 @@ export function IdeaBank({ initialIdeaId }: { initialIdeaId?: string } = {}) {
                 )}
                 <button
                   type="button"
-                  onClick={() => askPsychologistBatch(flaggedForQuestions)}
+                  disabled={busy}
+                  onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(board.again)}
+                  title="Da un empujón cortico de 2 líneas (~$0.001 con Haiku) a tus semillas en blanco"
+                >
+                  <Sparkles size={15} aria-hidden />
+                  Empujar semillas crudas
+                </button>
+                <button
+                  type="button"
+                  onClick={askPsychologistBatch}
                   title="Sesión ultra barata solo con el Showrunner: prepara preguntas afiladas para tus semillas dudosas y las envía a tu celular"
                 >
                   <Brain size={15} aria-hidden />
@@ -740,17 +740,28 @@ function IdeaDetail({
               </button>
             )}
             {item.status !== "discarded" && item.status !== "published" && item.stage === "idea" && (
-              <button
-                type="button"
-                onClick={() => go({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "questions" })}
-                title="Solo entra el Showrunner (~$0.05–$0.12) a hacerte 3–5 preguntas afiladas para ayudarte a descubrir qué quieres contar"
-              >
-                <Brain size={14} aria-hidden />
-                Modo psicólogo (solo preguntas)
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => go({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "questions" })}
+                  title="Solo entra el Showrunner (~$0.05–$0.12) a hacerte 3–5 preguntas afiladas para ayudarte a descubrir qué quieres contar"
+                >
+                  <Brain size={14} aria-hidden />
+                  Modo psicólogo
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void act({ action: "nudge-idea", topic, id: item.id }, "stay").then(onChanged)}
+                  title="Genera en 2 segundos un empujón corto de 2 líneas + 1 pregunta (~$0.001)"
+                >
+                  <Sparkles size={14} aria-hidden />
+                  Dar empujoncito
+                </button>
+              </>
             )}
-            {item.status !== "discarded" && item.status !== "published" && item.stage === "script" && (
-              <button type="button" onClick={() => go({ at: "start-on", topic: launchTopic, initialNote: publishKitPrompt(item) })} title="Saltar directo al Kit de publicación y recomendaciones de Thumbnail/Portada">
+            {item.status !== "discarded" && item.status !== "published" && (item.stage === "script" || item.stage === "rundown") && (
+              <button type="button" onClick={() => go({ at: "start-on", topic: launchTopic, ideaId: item.id, preset: "publish-kit" })} title="Saltar directo al Kit de publicación y recomendaciones de Thumbnail/Portada">
                 <Sparkles size={14} aria-hidden />
                 Kit de publicación + Portada
               </button>

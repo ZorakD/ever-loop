@@ -1,11 +1,12 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Brain,
   Check,
   Clock,
   Crown,
   Film,
   Flame,
-  HelpCircle,
   List,
   Minimize2,
   Pause,
@@ -18,8 +19,9 @@ import {
   Sprout,
   Trash2,
   X,
+  Zap,
 } from "lucide-react";
-import { useMemo, useState, type DragEvent } from "react";
+import { useMemo, useState, type CSSProperties, type DragEvent } from "react";
 import type { ContentStage, ContentStatus, StudioItem } from "../server/types.ts";
 import { readList } from "./api.ts";
 import { Loaded, nameOf, useLoaded } from "./bits.tsx";
@@ -35,6 +37,12 @@ export interface PinBoardHudProps {
 }
 
 type DropZone = "top-main" | "pipeline" | "filmed" | "seed" | "discarded";
+
+interface CardDropTarget {
+  id: string;
+  status: ContentStatus;
+  pos: "before" | "after";
+}
 
 const STAGE_SHORT: Record<ContentStage, string> = {
   idea: "Idea",
@@ -53,6 +61,14 @@ const CHANNEL_LABEL: Record<string, string> = {
 function cleanNote(raw: string | undefined): string {
   const s = (raw ?? "").trim();
   return /^capturada desde el celular$/i.test(s) ? "" : s;
+}
+
+function isBlankSeedUi(item: StudioItem): boolean {
+  if (item.status === "discarded" || item.status === "published" || item.stage !== "idea") return false;
+  const n = cleanNote(item.note);
+  if (!n) return true;
+  if (n.includes("💡") || n.includes("Empujón")) return false;
+  return n.length < 28;
 }
 
 function sortByTrajectory(list: StudioItem[]): StudioItem[] {
@@ -78,49 +94,39 @@ function tiltAngle(id: string): number {
   return steps[Math.abs(hash) % steps.length]!;
 }
 
-function nextStepSummary(item: StudioItem): { step: string; cta: string; mode: "paths" | "questions" | "filmed" } {
-  const hasCtx = cleanNote(item.note).length >= 40 && !(item.questions && item.questions.length > 0);
+function nextStepSummary(item: StudioItem): { label: string; cta: string; kind: "launch" | "to-edit" | "kit" } {
   if (item.stage === "idea") {
-    if (!hasCtx) {
-      return {
-        step: item.questions?.length
-          ? `Paso 1/5 · Responde las ${item.questions.length} preguntas del Showrunner abajo (por voz o texto).`
-          : "Paso 1/5 · Cuéntale abajo 30 seg de contexto real por voz, o lanza ya los 3 caminos.",
-        cta: "Pedir 3 caminos (Fase 1)",
-        mode: "paths",
-      };
-    }
     return {
-      step: "Paso 2/5 · Ya tiene tu contexto real. Pide los 3 caminos narrativos con ganchos.",
-      cta: "Pedir 3 caminos (Fase 1)",
-      mode: "paths",
+      label: item.status === "filmed" ? "Etapa 1 · Tienes clips grabados (falta armar los 3 caminos)" : "Etapa 1 · Semilla",
+      cta: "Pedir 3 caminos",
+      kind: "launch",
     };
   }
   if (item.stage === "premise") {
     return {
-      step: "Paso 3/5 · Elige tu camino favorito y lanza la Fase 2 (Guion + 3 ganchos + ideas de portada).",
-      cta: "Pasar a Guion (Fase 2)",
-      mode: "paths",
+      label: "Etapa 2 · Ya tiene 3 caminos",
+      cta: "Pasar a Guion",
+      kind: "launch",
     };
   }
   if (item.stage === "script") {
     return {
-      step: "Paso 4/5 · Valida el guion y genera la Escaleta técnica A/V a 2 columnas.",
-      cta: "Armar Escaleta A/V (Fase 3)",
-      mode: "paths",
+      label: "Etapa 3 · Guion en borrador",
+      cta: "Armar Escaleta A/V",
+      kind: "launch",
     };
   }
-  if (item.stage === "rundown" && item.status !== "filmed") {
+  if (item.stage === "rundown") {
     return {
-      step: "Paso 4/5 · Tu turno de grabar el video (y foto de portada). Luego márcala como Grabada.",
-      cta: "Marcar como Grabada ✓",
-      mode: "filmed",
+      label: "Etapa 4 · Escaleta lista para grabar / montar",
+      cta: "Pasar a Edición final",
+      kind: "to-edit",
     };
   }
   return {
-    step: "Paso 5/5 · Genera tu Kit de publicación final + 3 recomendaciones de Thumbnail/Portada.",
+    label: "Etapa 5 · En edición final",
     cta: "Generar Kit + Portada",
-    mode: "paths",
+    kind: "kit",
   };
 }
 
@@ -133,6 +139,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
   const [quickChannel, setQuickChannel] = useState<string>(topic);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overZone, setOverZone] = useState<DropZone | null>(null);
+  const [cardDrop, setCardDrop] = useState<CardDropTarget | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [voiceDraft, setVoiceDraft] = useState("");
 
@@ -143,28 +150,27 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
     if (await act({ action: "add-idea", topic, title: t, note: "", group: "", channels, toPipeline: toFocus }, "stay")) {
       setQuickTitle("");
       board.again();
+      // Refresh again after ~2.2s if auto-nudge runs in background.
+      setTimeout(() => board.again(), 2400);
     }
   };
 
-  const moveIdea = async (id: string, zone: DropZone) => {
+  const reorderTo = async (id: string, status: ContentStatus, beforeId: string | null) => {
     setDraggingId(null);
     setOverZone(null);
-    let patch: { status: ContentStatus; promoteFirst?: boolean; discardReason?: string };
-    if (zone === "top-main") {
-      patch = { status: "pipeline", promoteFirst: true };
-    } else if (zone === "pipeline") {
-      patch = { status: "pipeline" };
-    } else if (zone === "filmed") {
-      patch = { status: "filmed" };
-    } else if (zone === "seed") {
-      patch = { status: "seed" };
-    } else {
-      patch = { status: "discarded", discardReason: "Descartada en el Muro de Post-its" };
-    }
-    if (await act({ action: "update-idea", topic, id, ...patch }, "stay")) {
-      if (zone === "discarded" && selectedId === id) setSelectedId(null);
+    setCardDrop(null);
+    if (await act({ action: "reorder-idea", topic, id, status, beforeId }, "stay")) {
+      if (status === "discarded" && selectedId === id) setSelectedId(null);
       board.again();
     }
+  };
+
+  const moveZone = (id: string, zone: DropZone, firstFocusId?: string) => {
+    if (zone === "top-main") return void reorderTo(id, "pipeline", firstFocusId && firstFocusId !== id ? firstFocusId : null);
+    if (zone === "pipeline") return void reorderTo(id, "pipeline", null);
+    if (zone === "filmed") return void reorderTo(id, "filmed", null);
+    if (zone === "seed") return void reorderTo(id, "seed", null);
+    return void reorderTo(id, "discarded", null);
   };
 
   const onDragStart = (e: DragEvent<HTMLElement>, id: string) => {
@@ -176,9 +182,10 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
   const onDragEnd = () => {
     setDraggingId(null);
     setOverZone(null);
+    setCardDrop(null);
   };
 
-  const zoneHandlers = (zone: DropZone) => ({
+  const zoneHandlers = (zone: DropZone, firstFocusId?: string) => ({
     onDragOver: (e: DragEvent<HTMLElement>) => {
       e.preventDefault();
       e.dataTransfer.dropEffect = "move";
@@ -192,23 +199,9 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
     onDrop: (e: DragEvent<HTMLElement>) => {
       e.preventDefault();
       const id = e.dataTransfer.getData("text/plain") || draggingId;
-      if (id) void moveIdea(id, zone);
+      if (id) moveZone(id, zone, firstFocusId);
     },
   });
-
-  const runBatchPsychologist = (flaggedCount: number) => {
-    const scopeHint =
-      flaggedCount > 0
-        ? `Prioriza especialmente las ${flaggedCount} semilla(s) marcadas con \`[pide preguntas]\` en /ideas/banco.md (y suma hasta completar 5-8 semillas crudas).`
-        : `Examina por encima las 5-8 semillas más crudas o ambiguas de /ideas/banco.md que aún no tengan enfoque claro.`;
-    const prompt = `SESIÓN DE ORGANIZACIÓN Y MODO PSICÓLOGO EN LOTE (ULTRA CORTA Y ECONÓMICA — PROHIBIDO DELEGAR A INVESTIGADOR, GUIONISTA O DIRECTOR CREATIVO): trabaja ÚNICAMENTE tú como Showrunner actuando como psicólogo editorial. ${scopeHint} Para cada una deja 1-2 hipótesis de ángulo en "reason" y de 2 a 4 preguntas concretas y fáciles de responder por voz en "questions" dentro de /ideas/curaduria.json (usando los (#id) exactos, sin borrar notas originales) y cierra la jornada de inmediato.`;
-    onOpenView({ at: "start-on", topic, initialNote: prompt, suggestedUsd: 1 });
-  };
-
-  const runProfileBank = () => {
-    const prompt = `Jornada de Perfilado del Banco y Sinergias (corta y barata, sin escribir guiones completos): lee /ideas/banco.md, convierte las semillas crudas en mini-premisas cortas sin borrar la nota original, sugiere 7 Pilares, agrega preguntas en "questions" si alguna es ambigua y propón sinergias en /ideas/curaduria.json.`;
-    onOpenView({ at: "start-on", topic, initialNote: prompt });
-  };
 
   return (
     <div
@@ -223,7 +216,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
       <section className="pinboard-cork" aria-label="Muro interactivo de Post-its">
         <header className="pinboard-head">
           <div className="pinboard-title">
-            <span className="pinboard-kicker">Muro de Post-its · Arrastra para priorizar, posponer o descartar</span>
+            <span className="pinboard-kicker">Muro de Post-its · Arrastra arriba o abajo de cualquier tarjeta para ordenar</span>
             <div className="pinboard-channel-pills" role="group" aria-label="Filtrar post-its por canal">
               {([
                 ["all", "Todos"],
@@ -264,20 +257,41 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             <Loaded from={board}>
               {(data) => {
                 const flagged = data.items.filter((i) => i.status !== "discarded" && i.status !== "published" && i.needsQuestions).length;
+                const blankCount = data.items.filter(isBlankSeedUi).length;
+                const autoOn = data.autoNudge !== false;
                 return (
                   <>
+                    {blankCount > 0 && (
+                      <button
+                        type="button"
+                        className="pinboard-tool accent"
+                        disabled={busy}
+                        onClick={() => void act({ action: "nudge-idea", topic }, "stay").then(() => board.again())}
+                        title="Da un empujón cortico de 2 líneas (~$0.001 con Haiku en 2 seg) a tus semillas en blanco"
+                      >
+                        <Sparkles size={13} aria-hidden />
+                        Dar empujón ({Math.min(5, blankCount)})
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="pinboard-tool"
-                      onClick={() => runBatchPsychologist(flagged)}
-                      title="El Showrunner revisa tus semillas dudosas y te prepara preguntas afiladas (~$0.08–$0.20)"
+                      aria-pressed={autoOn}
+                      disabled={busy}
+                      onClick={() => void act({ action: "set-auto-nudge", topic, enabled: !autoOn }, "stay").then(() => board.again())}
+                      title="Cuando está activo, cada idea nueva que agregues recibe automáticamente 2 líneas cortas de enfoque y 1 pregunta (~$0.001)"
+                    >
+                      <Zap size={13} aria-hidden />
+                      Auto-empujón: {autoOn ? "ON" : "OFF"}
+                    </button>
+                    <button
+                      type="button"
+                      className="pinboard-tool"
+                      onClick={() => onOpenView({ at: "start-on", topic, preset: "psychologist-batch", suggestedUsd: 1 })}
+                      title="Sesión profunda con el Showrunner para destrabar semillas dudosas"
                     >
                       <Brain size={14} aria-hidden />
                       Modo psicólogo{flagged > 0 ? ` (${flagged})` : ""}
-                    </button>
-                    <button type="button" className="pinboard-tool" onClick={runProfileBank} title="Perfilar semillas y buscar sinergias">
-                      <Sparkles size={14} aria-hidden />
-                      Perfilar
                     </button>
                   </>
                 );
@@ -322,7 +336,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
         >
           <input
             type="text"
-            placeholder="Pegar nuevo post-it rápido (escribe o usa el micrófono)..."
+            placeholder="Pegar nuevo post-it rápido (recibe un empujón corto automático si Auto-empujón está ON)..."
             value={quickTitle}
             onChange={(e) => setQuickTitle(e.target.value)}
           />
@@ -372,7 +386,59 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
             const focusItems = sortByTrajectory(activeItems.filter((i) => i.status === "pipeline"));
             const filmedItems = sortByTrajectory(activeItems.filter((i) => i.status === "filmed"));
             const seedItems = sortByTrajectory(activeItems.filter((i) => i.status === "seed"));
+            const firstFocusId = focusItems[0]?.id;
             const selected = selectedId ? data.items.find((i) => i.id === selectedId) ?? null : null;
+
+            const renderOrderedCard = (item: StudioItem, idx: number, colList: StudioItem[], colStatus: ContentStatus, isTopMain: boolean) => {
+              const dropState = cardDrop?.id === item.id ? cardDrop.pos : null;
+              return (
+                <PostItNote
+                  key={item.id}
+                  item={item}
+                  isTopMain={isTopMain}
+                  dragging={draggingId === item.id}
+                  dropIndicator={dropState}
+                  busy={busy}
+                  onDragStart={(e) => onDragStart(e, item.id)}
+                  onDragEnd={onDragEnd}
+                  onCardDragOver={(e) => {
+                    if (!draggingId || draggingId === item.id) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    e.dataTransfer.dropEffect = "move";
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                    if (overZone !== null) setOverZone(null);
+                    if (cardDrop?.id !== item.id || cardDrop.pos !== pos) {
+                      setCardDrop({ id: item.id, status: colStatus, pos });
+                    }
+                  }}
+                  onCardDrop={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const id = e.dataTransfer.getData("text/plain") || draggingId;
+                    if (!id || id === item.id) {
+                      setCardDrop(null);
+                      return;
+                    }
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const pos: "before" | "after" = e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+                    const beforeId = pos === "before" ? item.id : colList[idx + 1]?.id ?? null;
+                    void reorderTo(id, colStatus, beforeId);
+                  }}
+                  onOpen={() => {
+                    playClick();
+                    setVoiceDraft("");
+                    setSelectedId(item.id);
+                  }}
+                  onMoveUp={idx > 0 ? () => void reorderTo(item.id, colStatus, colList[idx - 1]!.id) : undefined}
+                  onMoveDown={idx < colList.length - 1 ? () => void reorderTo(item.id, colStatus, colList[idx + 2]?.id ?? null) : undefined}
+                  onMakeTop={!isTopMain ? () => moveZone(item.id, "top-main", firstFocusId) : undefined}
+                  onPostpone={colStatus !== "seed" ? () => moveZone(item.id, "seed") : undefined}
+                  onDiscard={() => moveZone(item.id, "discarded")}
+                />
+              );
+            };
 
             return (
               <>
@@ -410,7 +476,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     className="pinboard-col"
                     data-col="focus"
                     data-over={overZone === "pipeline" || overZone === "top-main"}
-                    {...zoneHandlers("pipeline")}
+                    {...zoneHandlers("pipeline", firstFocusId)}
                   >
                     <header className="pinboard-col-head">
                       <span>
@@ -419,83 +485,47 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                       </span>
                       <em>{focusItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">La #1 arriba es tu Misión Principal activa. Arrastra aquí la que quieras atacar hoy.</p>
+                    <p className="pinboard-col-tip">Arrastra una tarjeta encima o debajo de otra para cambiar su orden libremente.</p>
 
                     <div
                       className="pinboard-top-slot"
                       data-over={overZone === "top-main"}
-                      {...zoneHandlers("top-main")}
+                      {...zoneHandlers("top-main", firstFocusId)}
                     >
                       <Crown size={13} aria-hidden />
-                      <span>Suelta aquí cualquier post-it para ponerlo de <b>Misión #1</b></span>
+                      <span>Suelta aquí para poner de <b>Misión #1</b></span>
                     </div>
 
                     <div className="postit-stack">
                       {focusItems.length === 0 ? (
                         <div className="pinboard-empty">Arrastra una semilla aquí para empezar tu misión paso a paso.</div>
                       ) : (
-                        focusItems.map((item, idx) => (
-                          <PostItNote
-                            key={item.id}
-                            item={item}
-                            isTopMain={idx === 0}
-                            dragging={draggingId === item.id}
-                            busy={busy}
-                            onDragStart={(e) => onDragStart(e, item.id)}
-                            onDragEnd={onDragEnd}
-                            onOpen={() => {
-                              playClick();
-                              setVoiceDraft("");
-                              setSelectedId(item.id);
-                            }}
-                            onMakeTop={idx > 0 ? () => void moveIdea(item.id, "top-main") : undefined}
-                            onPostpone={() => void moveIdea(item.id, "seed")}
-                            onDiscard={() => void moveIdea(item.id, "discarded")}
-                          />
-                        ))
+                        focusItems.map((item, idx) => renderOrderedCard(item, idx, focusItems, "pipeline", idx === 0))
                       )}
                     </div>
                   </section>
 
-                  {/* COLUMNA 2: GRABADAS / EN EDICIÓN (SECUNDARIAS) */}
+                  {/* COLUMNA 2: CON CLIPS / GRABADAS */}
                   <section
                     className="pinboard-col"
                     data-col="filmed"
                     data-over={overZone === "filmed"}
-                    {...zoneHandlers("filmed")}
+                    {...zoneHandlers("filmed", firstFocusId)}
                   >
                     <header className="pinboard-col-head">
                       <span>
                         <Film size={15} aria-hidden />
-                        <b>Grabadas / En edición</b>
+                        <b>Con clips / Grabadas</b>
                       </span>
                       <em>{filmedItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">Piezas con material ya grabado listas para montar o sacar Kit de publicación.</p>
+                    <p className="pinboard-col-tip">Ideas de las que ya tienes clips de viaje o material grabado.</p>
 
                     <div className="postit-stack">
                       {filmedItems.length === 0 ? (
-                        <div className="pinboard-empty">Suelta aquí un post-it cuando ya hayas grabado su material.</div>
+                        <div className="pinboard-empty">Suelta aquí un post-it cuando ya tengas clips o material grabado.</div>
                       ) : (
-                        filmedItems.map((item) => (
-                          <PostItNote
-                            key={item.id}
-                            item={item}
-                            isTopMain={false}
-                            dragging={draggingId === item.id}
-                            busy={busy}
-                            onDragStart={(e) => onDragStart(e, item.id)}
-                            onDragEnd={onDragEnd}
-                            onOpen={() => {
-                              playClick();
-                              setVoiceDraft("");
-                              setSelectedId(item.id);
-                            }}
-                            onMakeTop={() => void moveIdea(item.id, "top-main")}
-                            onPostpone={() => void moveIdea(item.id, "seed")}
-                            onDiscard={() => void moveIdea(item.id, "discarded")}
-                          />
-                        ))
+                        filmedItems.map((item, idx) => renderOrderedCard(item, idx, filmedItems, "filmed", false))
                       )}
                     </div>
                   </section>
@@ -505,7 +535,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     className="pinboard-col pinboard-col-wide"
                     data-col="seed"
                     data-over={overZone === "seed"}
-                    {...zoneHandlers("seed")}
+                    {...zoneHandlers("seed", firstFocusId)}
                   >
                     <header className="pinboard-col-head">
                       <span>
@@ -514,30 +544,13 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                       </span>
                       <em>{seedItems.length}</em>
                     </header>
-                    <p className="pinboard-col-tip">Arrastra aquí cualquier misión que quieras posponer sin perder su contexto.</p>
+                    <p className="pinboard-col-tip">Arrastra aquí para posponer o reordena tus semillas favoritas arriba.</p>
 
                     <div className="postit-grid">
                       {seedItems.length === 0 ? (
                         <div className="pinboard-empty">No hay semillas con este filtro.</div>
                       ) : (
-                        seedItems.map((item) => (
-                          <PostItNote
-                            key={item.id}
-                            item={item}
-                            isTopMain={false}
-                            dragging={draggingId === item.id}
-                            busy={busy}
-                            onDragStart={(e) => onDragStart(e, item.id)}
-                            onDragEnd={onDragEnd}
-                            onOpen={() => {
-                              playClick();
-                              setVoiceDraft("");
-                              setSelectedId(item.id);
-                            }}
-                            onMakeTop={() => void moveIdea(item.id, "top-main")}
-                            onDiscard={() => void moveIdea(item.id, "discarded")}
-                          />
-                        ))
+                        seedItems.map((item, idx) => renderOrderedCard(item, idx, seedItems, "seed", false))
                       )}
                     </div>
                   </section>
@@ -545,21 +558,21 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
 
                 {/* Bandeja inferior de zonas rápidas al arrastrar */}
                 <footer className="pinboard-dropbar" data-dragging={draggingId !== null}>
-                  <div className="drop-pill" data-zone="top" data-over={overZone === "top-main"} {...zoneHandlers("top-main")}>
+                  <div className="drop-pill" data-zone="top" data-over={overZone === "top-main"} {...zoneHandlers("top-main", firstFocusId)}>
                     <Crown size={15} aria-hidden />
-                    <span>Soltar para fijar como <b>Misión #1</b></span>
+                    <span>Soltar para <b>Misión #1</b></span>
                   </div>
-                  <div className="drop-pill" data-zone="postpone" data-over={overZone === "seed"} {...zoneHandlers("seed")}>
+                  <div className="drop-pill" data-zone="postpone" data-over={overZone === "seed"} {...zoneHandlers("seed", firstFocusId)}>
                     <Clock size={15} aria-hidden />
                     <span>Soltar para <b>Posponer a Semillas</b></span>
                   </div>
-                  <div className="drop-pill" data-zone="discard" data-over={overZone === "discarded"} {...zoneHandlers("discarded")}>
+                  <div className="drop-pill" data-zone="discard" data-over={overZone === "discarded"} {...zoneHandlers("discarded", firstFocusId)}>
                     <Trash2 size={15} aria-hidden />
                     <span>Soltar para <b>Descartar</b></span>
                   </div>
                 </footer>
 
-                {/* Modal limpio de Post-it ampliado al hacer clic en uno */}
+                {/* Modal limpio y minimalista de Post-it ampliado (cero pared de texto) */}
                 {selected && (
                   <PostItInspector
                     topic={topic}
@@ -571,7 +584,7 @@ export function PinBoardHud({ topic, onZoomOut, onOpenView }: PinBoardHudProps) 
                     onClose={() => setSelectedId(null)}
                     onChanged={() => board.again()}
                     onOpenView={onOpenView}
-                    onMove={(zone) => void moveIdea(selected.id, zone)}
+                    onMove={(zone) => moveZone(selected.id, zone, firstFocusId)}
                   />
                 )}
               </>
@@ -587,10 +600,15 @@ function PostItNote({
   item,
   isTopMain,
   dragging,
+  dropIndicator,
   busy,
   onDragStart,
   onDragEnd,
+  onCardDragOver,
+  onCardDrop,
   onOpen,
+  onMoveUp,
+  onMoveDown,
   onMakeTop,
   onPostpone,
   onDiscard,
@@ -598,10 +616,15 @@ function PostItNote({
   item: StudioItem;
   isTopMain: boolean;
   dragging: boolean;
+  dropIndicator: "before" | "after" | null;
   busy: boolean;
   onDragStart(e: DragEvent<HTMLElement>): void;
   onDragEnd(): void;
+  onCardDragOver(e: DragEvent<HTMLElement>): void;
+  onCardDrop(e: DragEvent<HTMLElement>): void;
   onOpen(): void;
+  onMoveUp?(): void;
+  onMoveDown?(): void;
   onMakeTop?(): void;
   onPostpone?(): void;
   onDiscard(): void;
@@ -619,10 +642,13 @@ function PostItNote({
       data-paper={paper}
       data-top={isTopMain}
       data-dragging={dragging}
+      data-drop={dropIndicator ?? undefined}
       draggable={!busy}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
-      style={{ "--tilt": `${tilt}deg` } as React.CSSProperties}
+      onDragOver={onCardDragOver}
+      onDrop={onCardDrop}
+      style={{ "--tilt": `${tilt}deg` } as CSSProperties}
     >
       <i className="postit-pin" aria-hidden />
 
@@ -631,13 +657,23 @@ function PostItNote({
           {isTopMain && <em className="postit-crown">★ Misión #1</em>}
           <span className="postit-ch">{chTag}</span>
           <span className="postit-stage">{STAGE_SHORT[item.stage]}</span>
+          {item.status === "filmed" && item.stage === "idea" && <span className="postit-stage">📹 Clips</span>}
           {qCount > 0 && <span className="postit-q">🧠 {qCount}</span>}
-          {!qCount && item.needsQuestions && <span className="postit-q">❓</span>}
         </span>
 
         <div className="postit-quick-btns" onClick={(e) => e.stopPropagation()}>
+          {onMoveUp && (
+            <button type="button" disabled={busy} title="Subir una posición" onClick={onMoveUp}>
+              <ArrowUp size={11} aria-hidden />
+            </button>
+          )}
+          {onMoveDown && (
+            <button type="button" disabled={busy} title="Bajar una posición" onClick={onMoveDown}>
+              <ArrowDown size={11} aria-hidden />
+            </button>
+          )}
           {onMakeTop && (
-            <button type="button" disabled={busy} title="Subir a Misión #1 Principal" onClick={onMakeTop}>
+            <button type="button" disabled={busy} title="Fijar como Misión #1 Principal" onClick={onMakeTop}>
               ★
             </button>
           )}
@@ -654,7 +690,7 @@ function PostItNote({
 
       <button type="button" className="postit-body" onClick={onOpen}>
         <b>{item.title}</b>
-        <p>{noteText ? (noteText.length > 105 ? `${noteText.slice(0, 105)}…` : noteText) : "Sin contexto aún · clic para hablarle o avanzar"}</p>
+        <p>{noteText ? (noteText.length > 110 ? `${noteText.slice(0, 110)}…` : noteText) : "En blanco · clic para darle un empujón o hablarle"}</p>
       </button>
     </article>
   );
@@ -688,7 +724,7 @@ function PostItInspector({
   const stepInfo = nextStepSummary(item);
   const existing = cleanNote(item.note);
   const hasQuestions = Boolean(item.questions && item.questions.length > 0);
-  const guides = hasQuestions ? item.questions! : VOICE_CONTEXT_GUIDES;
+  const isBlank = isBlankSeedUi(item);
 
   const toggleChannel = async (chId: string) => {
     const cur = item.channels ?? [];
@@ -717,12 +753,20 @@ function PostItInspector({
     }
   };
 
+  const giveNudgeNow = async () => {
+    if (await act({ action: "nudge-idea", topic, id: item.id }, "stay")) onChanged();
+  };
+
   const runPrimaryAction = async () => {
     if (voiceDraft.trim()) await saveContextOnly();
-    if (stepInfo.mode === "filmed") {
-      if (await act({ action: "update-idea", topic, id: item.id, status: "filmed", stage: "edit", promoteFirst: true }, "stay")) {
+    if (stepInfo.kind === "to-edit") {
+      if (await act({ action: "update-idea", topic, id: item.id, status: "filmed", stage: "edit" }, "stay")) {
         onChanged();
       }
+      return;
+    }
+    if (stepInfo.kind === "kit") {
+      onOpenView({ at: "start-on", topic: launchTopic, ideaId: item.id, preset: "publish-kit" });
       return;
     }
     onOpenView({ at: "start-on", topic: launchTopic, ideaId: item.id, defaultMode: "paths" });
@@ -739,8 +783,8 @@ function PostItInspector({
         <header className="postit-modal-head">
           <div>
             <span className="postit-modal-kicker">
-              {isTopMain ? "★ Misión #1 Principal" : item.status === "pipeline" ? "En foco" : item.status === "filmed" ? "Grabada" : "Semilla"} ·{" "}
-              {STAGE_SHORT[item.stage]}
+              {isTopMain ? "★ Misión #1 · " : ""}
+              {stepInfo.label}
             </span>
             <h3>{item.title}</h3>
           </div>
@@ -761,15 +805,74 @@ function PostItInspector({
           })}
         </div>
 
-        {/* Paso guiado único ("Ahora te toca esto") */}
-        <div className="postit-next-box">
-          <p>{stepInfo.step}</p>
-          <div className="postit-next-btns">
-            <button type="button" className="primary" disabled={busy} onClick={() => void runPrimaryAction()}>
-              <Play size={14} aria-hidden />
-              {stepInfo.cta}
+        {/* Nota actual limpia (o botón de empujón de 2 líneas si aún está en blanco) */}
+        {existing ? (
+          <div className="postit-clean-note">
+            <p>{existing}</p>
+          </div>
+        ) : (
+          <div className="postit-nudge-empty">
+            <span>Esta semilla aún está en blanco.</span>
+            <button type="button" disabled={busy} onClick={() => void giveNudgeNow()}>
+              <Sparkles size={13} aria-hidden />
+              {busy ? "Pensando..." : "Darle un empujoncito (2 líneas · ~$0.001)"}
             </button>
-            {item.stage === "idea" && (
+          </div>
+        )}
+
+        {hasQuestions && (
+          <div className="postit-q-strip">
+            {item.questions!.map((q, i) => (
+              <p key={i}>🧠 {q}</p>
+            ))}
+          </div>
+        )}
+
+        {/* Un solo campo limpio y amplio para hablar o escribir */}
+        <div className="postit-voice-box">
+          <div className="context-free-top">
+            <span>Agregar nota o contexto (opcional)</span>
+            <MicButton
+              label="Hablar"
+              onText={(spoken) => setVoiceDraft((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
+            />
+          </div>
+
+          <textarea
+            rows={4}
+            placeholder="Habla tranquilo o escribe aquí lo que quieras sumar..."
+            value={voiceDraft}
+            onChange={(e) => setVoiceDraft(e.target.value)}
+          />
+
+          <div className="postit-voice-sub">
+            <details className="mini-guide-fold">
+              <summary>💡 ¿No sabes qué contar? Ver 3 ideas guía</summary>
+              <ul>
+                {VOICE_CONTEXT_GUIDES.map((g, i) => (
+                  <li key={i}>{g}</li>
+                ))}
+              </ul>
+            </details>
+
+            {voiceDraft.trim() && (
+              <button type="button" className="save-ctx-btn" disabled={busy} onClick={() => void saveContextOnly()}>
+                <Check size={14} aria-hidden />
+                Guardar nota
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Acciones principales claras sin saturar */}
+        <div className="postit-main-actions">
+          <button type="button" className="primary" disabled={busy} onClick={() => void runPrimaryAction()}>
+            <Play size={14} aria-hidden />
+            {stepInfo.cta}
+          </button>
+
+          {item.stage === "idea" && (
+            <>
               <button
                 type="button"
                 disabled={busy}
@@ -777,74 +880,37 @@ function PostItInspector({
                 title="Solo entra el Showrunner (~$0.05–$0.12) a hacerte 3–5 preguntas para centrar qué quieres contar"
               >
                 <Brain size={14} aria-hidden />
-                Modo psicólogo (solo preguntas)
+                Modo psicólogo
               </button>
-            )}
-          </div>
-        </div>
-
-        {existing && (
-          <div className="context-saved-box">
-            <small>Contexto ya acumulado en este post-it:</small>
-            <p>{existing}</p>
-          </div>
-        )}
-
-        <div className="postit-voice-box">
-          <div className="context-guide" data-agent={hasQuestions}>
-            <span>
-              <HelpCircle size={13} aria-hidden />
-              {hasQuestions ? "Preguntas del Showrunner para responder por voz:" : "Guía rápida para agregar una nota de voz ($0):"}
-            </span>
-            <ul>
-              {guides.map((g, i) => (
-                <li key={i}>{g}</li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="context-free-top">
-            <span>Agregar más contexto (se acumula sin borrar lo anterior)</span>
-            <MicButton
-              label="Hablar por voz"
-              onText={(spoken) => setVoiceDraft((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken))}
-            />
-          </div>
-
-          <textarea
-            rows={3}
-            placeholder="Toca 'Hablar por voz' o escribe aquí hechos reales, detalles o ideas..."
-            value={voiceDraft}
-            onChange={(e) => setVoiceDraft(e.target.value)}
-          />
-
-          {voiceDraft.trim() && (
-            <button type="button" className="save-ctx-btn" disabled={busy} onClick={() => void saveContextOnly()}>
-              <Check size={14} aria-hidden />
-              Guardar nota en este post-it (gratis)
-            </button>
+              {!isBlank && (
+                <button type="button" disabled={busy} onClick={() => void giveNudgeNow()} title="Genera un mini-enfoque corto de 2 líneas (~$0.001)">
+                  <Sparkles size={13} aria-hidden />
+                  Empujón rápido
+                </button>
+              )}
+            </>
           )}
         </div>
 
         <footer className="postit-modal-foot">
           {!isTopMain && (
             <button type="button" disabled={busy} onClick={() => onMove("top-main")}>
-              <Crown size={14} aria-hidden />
-              Poner de Misión #1
+              <Crown size={13} aria-hidden />
+              Misión #1
             </button>
           )}
           {item.status !== "seed" && (
             <button type="button" disabled={busy} onClick={() => onMove("seed")}>
-              <Pause size={14} aria-hidden />
-              Posponer a Semillas
+              <Pause size={13} aria-hidden />
+              Posponer
             </button>
           )}
           <button type="button" onClick={() => onOpenView({ at: "idea-bank", ideaId: item.id })}>
-            <SlidersHorizontal size={14} aria-hidden />
-            Pilares y fechas
+            <SlidersHorizontal size={13} aria-hidden />
+            Fechas y pilares
           </button>
           <button type="button" className="danger-lite" disabled={busy} onClick={() => onMove("discarded")}>
-            <Trash2 size={14} aria-hidden />
+            <Trash2 size={13} aria-hidden />
             Descartar
           </button>
         </footer>

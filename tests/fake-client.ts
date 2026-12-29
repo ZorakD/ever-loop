@@ -52,6 +52,24 @@ export function fakeClient() {
 
   const client = {
     files: { upload: async () => ({ id: "file_1" }) },
+    messages: {
+      create: async (p: any) => {
+        log("messages.create", p);
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                spark: "Conectar lo cotidiano del objeto con la ciencia oculta de cómo funciona de verdad.",
+                question: "¿Qué situación real en tu cocina o día a día te hizo notar esto?",
+                channels: ["oiga-esto"],
+                group: "Tecnología",
+              }),
+            },
+          ],
+        };
+      },
+    },
     beta: {
       environments: {
         create: async (p: any) => (log("environments.create", p), { id: "env_1" }),

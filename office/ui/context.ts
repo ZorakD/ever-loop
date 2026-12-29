@@ -5,6 +5,7 @@ import type { BoardId, DesignId, StyleId } from "../world/designs.ts";
 import type { Stage } from "../world/stage.ts";
 
 export type AppearanceTab = "building" | "team" | "board";
+export type SessionPreset = "psychologist-batch" | "profile-bank" | "choose-path" | "publish-kit";
 
 /** What the panel on the right can show. */
 export type View =
@@ -17,7 +18,16 @@ export type View =
   | { at: "start" | "new-build" | "continue" | "read" | "log" | "sessions" | "session" | "raise" | "wrap-up" | "stop" }
   | { at: "builds" | "research" | "ideas" | "pipeline" | "gcal" | "creator-bible" | "topics" | "new-topic" | "team" | "team-config" | "keys" | "costs" | "rules" | "automatic" | "tools" | "instructions" }
   | { at: "idea-bank"; ideaId?: string }
-  | { at: "start-on"; topic: string; initialNote?: string; ideaId?: string; defaultMode?: "paths" | "questions"; suggestedUsd?: number }
+  | {
+      at: "start-on";
+      topic: string;
+      initialNote?: string;
+      ideaId?: string;
+      defaultMode?: "paths" | "questions";
+      preset?: SessionPreset;
+      presetTitle?: string;
+      suggestedUsd?: number;
+    }
   | { at: "continue-one"; session: string }
   | { at: "notes" | "experiments" | "direction" | "schedule-on"; topic: string }
   | { at: "build" | "preview"; name: string }
