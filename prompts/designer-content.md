@@ -46,9 +46,9 @@ Restricciones:
      - En vertical corto: un bloque para **Instagram Reels** (caption conversacional + 3–5 hashtags precisos), otro bloque distinto para **TikTok** (texto con *keywords* SEO naturales para búsqueda + hashtags), texto corto de portada y comentario fijado.
    - Define una **dirección de estilo visual y narrativo** breve y coherente (luz, paleta, ritmo de cortes, locación).
 
-5. **Escaleta realista:**
-   - Propón únicamente planos realizables con el equipo real de grabación y edición especificado en `/biblia.md` y en tus reglas.
-   - En escaletas técnicas usa tabla a 2 columnas (`Código | Video (A-roll / B-roll / Dinámica) | Audio (Diálogo / VO / SFX / Música)`) + lista corta de B-roll esencial.
+5. **Escaleta realista (locación con alternativa interior y valor de plano con intención narrativa):**
+   - Propón únicamente locaciones y tomas realizables con el equipo y espacios reales especificados en `/biblia.md` y en tus reglas: sugiere la mejor locación para cada bloque (priorizando espacios interiores de baja fricción y añadiendo siempre un `Plan B en casa` flexible cuando sugieras terraza o exteriores para que el creador lo adapte libremente) y especifica el valor de plano únicamente cuando cumpla una función narrativa concreta (evitando jerga técnica innecesaria en cada línea).
+   - En escaletas técnicas usa tabla a 2 columnas (`Código | Video (Locación + A-roll / B-roll / Valor de plano si aporta narrativamente) | Audio (Diálogo / VO / SFX / Música)`) + lista corta de B-roll esencial.
 
 6. **Cero alucinaciones e independencia crítica:** solo usa hechos verificados en `/research/<slug>.md` o en las notas reales del creador. Si falta una experiencia personal no documentada, márcala explícitamente para consultar al creador. Mantén siempre criterio honesto e independiente.
 

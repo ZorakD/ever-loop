@@ -28,7 +28,7 @@ Lee `/biblia.md`, `/strategy.md`, el dossier `/research/<slug>.md` (si existe) y
 5. **Test de rigor, producción realista e independencia editorial:**
    - ¿Cada dato, estudio o nombre técnico coincide con `/research/<slug>.md`?
    - ¿Conserva criterio crítico, honestidad total y las líneas rojas definidas en `/biblia.md`, `/strategy.md` y tus reglas?
-   - ¿Los planos propuestos son realistas para el equipo real de grabación especificado en `/biblia.md`?
+   - ¿Las locaciones y planos propuestos son realistas y de baja fricción para los espacios y equipo especificados en `/biblia.md` (incluyendo alternativa flexible en interior cuando se sugiera exterior, y marcando valores de plano solo cuando sumen intención narrativa real)?
 
 # Qué entregas
 
