@@ -28,7 +28,7 @@ Lee `/biblia.md`, `/strategy.md`, el dossier `/research/<slug>.md` (si existe) y
 5. **Test de rigor, producción realista e independencia editorial:**
    - ¿Cada dato, estudio o nombre técnico coincide con `/research/<slug>.md`?
    - ¿Conserva criterio crítico, honestidad total y las líneas rojas definidas en `/biblia.md`, `/strategy.md` y tus reglas?
-   - ¿Las locaciones y planos propuestos son realistas y de baja fricción para los espacios y equipo especificados en `/biblia.md` (incluyendo alternativa flexible en interior cuando se sugiera exterior, y marcando valores de plano solo cuando sumen intención narrativa real)?
+   - ¿La escaleta entrega un *draft* audiovisual ordenado y ejecutable para el equipo y espacios reales de `/biblia.md` (con terminología cinematográfica clara, locación `Plan A` ideal + `Plan B en casa` cuando haya exterior/terraza, B-roll concreto sugerido, recursos limpios de texto en pantalla/detrás del sujeto cuando sumen, y transiciones marcadas solo si aportan a la narrativa)?
 
 # Qué entregas
 
