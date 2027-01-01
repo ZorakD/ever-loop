@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, Clapperboard, Download, Home, KeyRound, Lightbulb, Maximize2, Menu as MenuIcon, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, SlidersHorizontal, Sun, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ArrowUp, BookOpen, Building2, CalendarDays, Clapperboard, Download, Home, KeyRound, Lightbulb, Maximize2, Menu as MenuIcon, Minimize2, Moon, Palette, Pause, Play, RefreshCw, Scan, ShieldAlert, SlidersHorizontal, Sun, Volume2, VolumeX, X, type LucideIcon } from "lucide-react";
 import { Component, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import { MENUS, PLACES } from "../../src/cli/live/menu.ts";
 import { Scene } from "../scene/Scene.tsx";
@@ -22,6 +22,7 @@ import { Opening } from "./Opening.tsx";
 import { Panel, titleOf } from "./Panel.tsx";
 import { PinBoardHud } from "./PinBoardHud.tsx";
 import { PoEQuestTracker, StudioGuideNpc } from "./QuestHud.tsx";
+import { isGuestBrowserSession, RemoteLoginModal, wipeGuestBrowserSession } from "./RemoteLogin.tsx";
 import { SITE } from "./site.ts";
 import { isSoundOn, playClick, playPurr, playQuestAdvance, playSave, setSoundOn } from "./sound.ts";
 
@@ -112,6 +113,7 @@ export function Office() {
   const [boardDossierOpen, setBoardDossierOpen] = useState(false);
   const [helpLens, setHelpLens] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [manualKeysRequested, setManualKeysRequested] = useState(false);
   const [seenMsgId, setSeenMsgId] = useState<string | null>(() => localStorage.getItem("office seen msg"));
   const markMessageSeen = useCallback((id: string | undefined | null) => {
     if (!id) return;
@@ -219,9 +221,9 @@ export function Office() {
   const back = useCallback(() => (playClick(), setViews((v) => v.slice(0, -1))), []);
   const open = useCallback((view: View) => (playClick(), setRetroFocus(false), setBoardFocus(false), setIdeasFocus(false), setBoardDossierOpen(false), setViews([view])), []);
 
-  // On a freshly formatted/cloned PC without local channels or GitHub token, open the GitHub permission & restore panel automatically once.
+  // On a freshly formatted/cloned local PC without channels or GitHub token, open the GitHub permission & restore panel automatically once.
   useEffect(() => {
-    if (autoPromptedVault.current) return;
+    if (SITE || autoPromptedVault.current) return;
     if (state?.vault?.needsRestore && !state.vault.hasToken) {
       autoPromptedVault.current = true;
       setViews([{ at: "keys" }]);
@@ -796,13 +798,41 @@ export function Office() {
                 </button>
               </div>
             </header>
+            {SITE && isGuestBrowserSession() && (
+              <div style={{ padding: "0 14px 8px" }}>
+                <button
+                  type="button"
+                  className="wide"
+                  style={{
+                    background: "rgba(224, 138, 60, 0.16)",
+                    border: "1px solid rgba(224, 138, 60, 0.45)",
+                    color: "#f4b36c",
+                    fontSize: 12.5,
+                    fontWeight: 620,
+                    padding: "8px 10px",
+                  }}
+                  title="Borra todas tus llaves, canales e ideas guardadas en este navegador"
+                  onClick={() => void wipeGuestBrowserSession()}
+                >
+                  <ShieldAlert size={14} aria-hidden />
+                  Equipo prestado · Cerrar y limpiar
+                </button>
+              </div>
+            )}
             <Attention
               state={state}
               replay={stage.replay}
               busy={busy}
               onSetupTeam={(topic) => void act({ action: "update-team", topic }, "stay")}
               onAnswer={(name) => open({ at: "build", name })}
-              onOpenKeys={() => open({ at: "keys" })}
+              onOpenKeys={() => {
+                if (SITE && state.vault?.needsRestore && !state.vault.hasToken) {
+                  setManualKeysRequested(false);
+                  setViews([]);
+                } else {
+                  open({ at: "keys" });
+                }
+              }}
               onRestoreVault={() => void act({ action: "restore-vault" }, "stay")}
             />
             <Team people={stage.people} chosen={chosen} powerOut={powerOut} onChoose={(name) => toggle({ at: "person", name })} />
@@ -1024,6 +1054,15 @@ export function Office() {
                 <Panel view={view} />
               </div>
             </aside>
+          )}
+          {SITE && !entrance && state.vault?.needsRestore && !state.vault.hasToken && !manualKeysRequested && (
+            <RemoteLoginModal
+              onUnlocked={() => ask.current()}
+              onManualKeys={() => {
+                setManualKeysRequested(true);
+                setViews([{ at: "keys" }]);
+              }}
+            />
           )}
         </main>
       </OfficeProvider>

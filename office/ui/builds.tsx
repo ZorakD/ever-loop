@@ -118,24 +118,13 @@ export function BuildView({ name }: { name: string }) {
   );
 }
 
-/** What has to be right before a session can start. The team is set up or updated first, which is free. */
+/** What has to be right before a session can start. Team setup and updates now run automatically ($0) on start. */
 function WhenReady({ topic, children }: { topic: string; children(ready: Ready): ReactNode }) {
-  const { act, busy } = useOffice();
   const ready = useLoaded(() => readList("ready", { topic }), topic);
   return (
     <Loaded from={ready}>
       {(r) => {
         if (r.running) return <p>Ya hay una jornada corriendo, y solo puede correr una a la vez. Ciérrala o párala primero; luego puedes retomarla.</p>;
-        if (r.team) {
-          return (
-            <div className="form">
-              <p>{r.team === "setup" ? "Este equipo todavía no está creado en tu cuenta de Anthropic. Crearlo es gratis." : "Hay cambios nuevos en ajustes, reglas o instrucciones. Actualiza el equipo primero (es gratis)."}</p>
-              <button type="button" className="primary wide" disabled={busy} onClick={() => void act({ action: "update-team", topic }, "stay").then(ready.again)}>
-                {busy ? "Un momento" : r.team === "setup" ? "Crear el equipo (gratis)" : "Actualizar el equipo (gratis)"}
-              </button>
-            </div>
-          );
-        }
         return children(r);
       }}
     </Loaded>

@@ -337,17 +337,12 @@ export class Office {
         })
         .catch(() => {});
     }
-    const needs = running ? null : this.teamNeeds(this.project);
     const errors = this.project.findings.filter((f) => f.severity === "error");
     this.#attention = errors.length
       ? `${this.project.file} tiene problemas: ${errors.map((f) => f.message).join("; ")}`
-      : needs === "setup"
-        ? "El equipo de este canal aún no está creado en tu cuenta de Anthropic. Crearlo es gratis ($0) al iniciar tu primera jornada."
-        : needs === "update"
-          ? "Cambiaron ajustes, reglas o instrucciones. El equipo se actualizará gratis ($0) al iniciar la próxima jornada."
-          : !running && readState(paths, topic).paused
-            ? "Este canal está en pausa. Puedes reanudarlo en Equipo y ajustes."
-            : null;
+      : !running && readState(paths, topic).paused
+        ? "Este canal está en pausa. Puedes reanudarlo en Equipo y ajustes."
+        : null;
     this.#overviewAt = Date.now();
   }
 

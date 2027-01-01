@@ -1524,3 +1524,116 @@ test("deliverable matcher connects memory premises and research to matching piec
   assert.equal(synced[1]!.stage, "idea");
   assert.equal(synced[1]!.deliverables, undefined);
 });
+
+test("budget limits editor, YouTube 2-day maturity metrics formatter, and zero-knowledge QR + Master Password WebCrypto round-trip work end-to-end", async (t) => {
+  const { p, act } = await office(t);
+
+  // 1. Inline budget limits editor updates lab.yaml cleanly
+  await act({
+    action: "set-budget-limits",
+    sessionUsd: 6,
+    dailyUsd: 18,
+    monthlyUsd: 90,
+  });
+  const labYaml = readFileSync(join(p.root, "lab.yaml"), "utf8");
+  assert.match(labYaml, /session_usd:\s*6/);
+  assert.match(labYaml, /daily_usd:\s*18/);
+  assert.match(labYaml, /monthly_usd:\s*90/);
+
+  // 2. YouTube read-only formatter enforces 2-day maturity rule before benchmarking
+  const { formatYouTubeMetricsMarkdown } = await import("../server/youtube.ts");
+  const now = Date.UTC(2027, 0, 10, 12, 0, 0);
+  const md = formatYouTubeMetricsMarkdown(
+    "ZorakD",
+    [
+      {
+        id: "vid_mature",
+        title: "El síndrome de París explicado",
+        publishedAt: new Date(now - 5 * 86_400_000).toISOString(),
+        views: 12450,
+        likes: 980,
+        comments: 142,
+      },
+      {
+        id: "vid_fresh",
+        title: "Video recién subido hoy",
+        publishedAt: new Date(now - 4 * 3_600_000).toISOString(),
+        views: 120,
+        likes: 18,
+        comments: 3,
+      },
+    ],
+    now,
+  );
+  assert.ok(md);
+  assert.match(md, /El síndrome de París explicado/);
+  assert.doesNotMatch(md, /Video recién subido hoy/);
+
+  // 3. Master Password PBKDF2 (600,000 iter) + AES-256-GCM Node <-> WebCrypto byte compatibility
+  const { encryptMasterVaultBundle, decryptMasterVaultBundle } = await import("../server/remoteAuth.ts");
+  const bundle = {
+    anthropicKey: "sk-ant-test-key-1234567890",
+    githubToken: "ghp_test_token_1234567890",
+    geminiKey: "AIzaSyTestGeminiKey12345",
+  };
+  const envelope = await encryptMasterVaultBundle(bundle, "clave-segura-pedro-2027");
+  assert.equal(envelope.v, 1);
+  assert.equal(envelope.iter, 600_000);
+  assert.deepEqual(await decryptMasterVaultBundle(envelope, "clave-segura-pedro-2027"), bundle);
+  await assert.rejects(() => decryptMasterVaultBundle(envelope, "clave-incorrecta"), /incorrecta/i);
+
+  // Verify browser WebCrypto (`crypto.subtle`) decrypts the exact Node envelope
+  const fromB64Url = (s: string) => new Uint8Array(Buffer.from(s, "base64url"));
+  const enc = new TextEncoder();
+  const keyMat = await globalThis.crypto.subtle.importKey("raw", enc.encode("clave-segura-pedro-2027"), "PBKDF2", false, ["deriveKey"]);
+  const webAesKey = await globalThis.crypto.subtle.deriveKey(
+    { name: "PBKDF2", salt: fromB64Url(envelope.salt), iterations: envelope.iter, hash: "SHA-256" },
+    keyMat,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const webPlain = await globalThis.crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: fromB64Url(envelope.iv) },
+    webAesKey,
+    fromB64Url(envelope.ct),
+  );
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(webPlain)), bundle);
+
+  // 4. Ephemeral ECDH P-256 + HKDF-SHA256 + AES-256-GCM QR handshake round-trip (Android WebView <-> Vercel Web)
+  const challengeId = "0123456789abcdef0123456789abcdef";
+  const webPair = await globalThis.crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  const webRawPub = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", webPair.publicKey));
+
+  // Phone side imports web's raw P-256 public key, generates ephemeral keypair, encrypts bundle
+  const phoneImportedWebPub = await globalThis.crypto.subtle.importKey("raw", webRawPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const phonePair = await globalThis.crypto.subtle.generateKey({ name: "ECDH", namedCurve: "P-256" }, false, ["deriveBits"]);
+  const phoneRawPub = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", phonePair.publicKey));
+  const phoneShared = await globalThis.crypto.subtle.deriveBits({ name: "ECDH", public: phoneImportedWebPub }, phonePair.privateKey, 256);
+  const phoneHkdf = await globalThis.crypto.subtle.importKey("raw", phoneShared, "HKDF", false, ["deriveKey"]);
+  const phoneAes = await globalThis.crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode(challengeId), info: enc.encode("everloop-qr-auth-v1") },
+    phoneHkdf,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const qrIv = globalThis.crypto.getRandomValues(new Uint8Array(12));
+  const qrCt = new Uint8Array(
+    await globalThis.crypto.subtle.encrypt({ name: "AES-GCM", iv: qrIv }, phoneAes, enc.encode(JSON.stringify(bundle))),
+  );
+
+  // Web side derives the exact same AES-256-GCM key and decrypts
+  const webImportedPhonePub = await globalThis.crypto.subtle.importKey("raw", phoneRawPub, { name: "ECDH", namedCurve: "P-256" }, false, []);
+  const webShared = await globalThis.crypto.subtle.deriveBits({ name: "ECDH", public: webImportedPhonePub }, webPair.privateKey, 256);
+  const webHkdf = await globalThis.crypto.subtle.importKey("raw", webShared, "HKDF", false, ["deriveKey"]);
+  const webQrAes = await globalThis.crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: enc.encode(challengeId), info: enc.encode("everloop-qr-auth-v1") },
+    webHkdf,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const qrDecrypted = await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv: qrIv }, webQrAes, qrCt);
+  assert.deepEqual(JSON.parse(new TextDecoder().decode(qrDecrypted)), bundle);
+});

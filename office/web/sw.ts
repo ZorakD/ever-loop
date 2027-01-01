@@ -71,10 +71,12 @@ async function answer(request: Request): Promise<Response> {
   });
 }
 
+const CLOUD_API = /^\/api\/(google-oauth|qr-relay)(?:\/|$)/;
+
 me.addEventListener("fetch", (event) => {
   const e = event as FetchEvent;
   const { pathname, origin } = new URL(e.request.url);
-  if (origin !== location.origin || !/^\/(api\/|files\/|google$)/.test(pathname)) return;
+  if (origin !== location.origin || CLOUD_API.test(pathname) || !/^\/(api\/|files\/|google$)/.test(pathname)) return;
   if (e.request.mode === "navigate" && e.request.method !== "GET") return;
   e.respondWith(answer(e.request));
 });

@@ -10,6 +10,7 @@ import { activeTopic, addDirection } from "../../src/topics.ts";
 import type { Office } from "./office.ts";
 import { floorShortLabel, visibleContentChannels } from "./floors.ts";
 import { scheduleGCalPush } from "./gcal.ts";
+import { buildMobileConnectParams } from "./remoteAuth.ts";
 import type { ActiveQuest, CadenceGoal, ContentDates, ContentStage, ContentStatus, CurationProposal, DeliverableKind, IdeaDeliverable, PillarId, PillarState, QuestLogEntry, QuestPriority, QuestTier, StudioBoard, StudioItem, StudioSuggestion } from "./types.ts";
 import { scheduleVaultBackup } from "./vault.ts";
 
@@ -744,9 +745,10 @@ export async function createMobileQrPage(o: Office): Promise<string> {
   const token = process.env.EVERLOOP_GITHUB_TOKEN?.trim();
   if (!token) throw new Error("falta EVERLOOP_GITHUB_TOKEN en Equipo y ajustes -> Llaves y tokens");
 
+  const connectQuery = buildMobileConnectParams(o.paths.root).toString();
   const bridgeUrl = appUrl
-    ? `${appUrl}/open.html#token=${encodeURIComponent(token)}`
-    : `everloop://connect?token=${encodeURIComponent(token)}`;
+    ? `${appUrl}/open.html#${connectQuery}`
+    : `everloop://connect?${connectQuery}`;
   const androidQrSvg = await QRCode.toString(bridgeUrl, { type: "svg", margin: 2, width: 260, color: { dark: "#171412", light: "#ffffff" } });
   const webQrSvg = appUrl
     ? await QRCode.toString(`${appUrl}/#token=${encodeURIComponent(token)}`, { type: "svg", margin: 2, width: 210, color: { dark: "#171412", light: "#ffffff" } })

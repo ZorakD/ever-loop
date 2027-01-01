@@ -121,6 +121,14 @@ recent-radar:
   url: https://github.com/mvanhorn/last30days-skill
   license: MIT
 
+free-media-archive:
+  title: Archivo fotográfico libre (CC0 / CC-BY)
+  group: research
+  what: "Busca fotografías reales libres de reclamos de copyright en Wikimedia Commons y Openverse con atribución lista para Premiere Pro."
+  by: EverLoop Studio
+  url: https://github.com/ZorakD/ever-loop
+  license: Apache-2.0
+
 experimental-design:
   title: Diseño de experimentos
   group: research

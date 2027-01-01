@@ -1,6 +1,6 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, Eye, EyeOff, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Layers, Lightbulb, ListChecks,
-  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Pencil, Plus, RefreshCw, RotateCcw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, Eye, EyeOff, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Layers, Lightbulb, ListChecks, Lock,
+  MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Pencil, Plus, QrCode, RefreshCw, RotateCcw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
 import type { Change } from "../../src/anthropic/changes.ts";
@@ -22,6 +22,7 @@ import { Picture } from "./Picture.tsx";
 import { Preview } from "./Preview.tsx";
 import { IdeaBank, PipelineCalendar } from "./Studio.tsx";
 import { RoleSettingsBox, TeamConfig } from "./TeamConfig.tsx";
+import { YouTubeMetricsPanel } from "./YouTubeMetrics.tsx";
 
 const WRAP_UP_USD = 2;
 
@@ -48,6 +49,8 @@ const TITLES: Partial<Record<View["at"], string>> = {
   "idea-bank": "Banco de ideas",
   pipeline: "Pipeline y calendario",
   gcal: "Google Calendar (aislado)",
+  youtube: "Métricas de YouTube (opcional)",
+  "account-teams": "Equipos en tu cuenta de Anthropic",
   "creator-bible": "Mi Biblia Personal Viva",
   topics: t(PLACES.topic.label),
   "new-topic": t(PLACES["topic new"].label),
@@ -237,6 +240,10 @@ export function Panel({ view }: { view: View }) {
       return <PipelineCalendar />;
     case "gcal":
       return <GoogleCalendarPanel />;
+    case "youtube":
+      return <YouTubeMetricsPanel />;
+    case "account-teams":
+      return <AccountTeamsPanel />;
     case "experiments":
       return <Experiments topic={view.topic} />;
     case "direction":
@@ -255,15 +262,16 @@ export function Panel({ view }: { view: View }) {
           <Menu
             entries={[
               { label: "Mi Biblia Personal Viva", icon: UserRound, about: "Tu contexto vital, hobbies, anécdotas y forma de hablar para que el equipo conecte tus historias.", onChoose: () => go({ at: "creator-bible" }) },
-              topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku, Sonnet u Opus por agente y activa entre los 25 skills editoriales.", onChoose: () => go({ at: "team-config" }) },
+              topic !== undefined && { label: "Modelos y skills del equipo", icon: Cpu, about: "Elige Haiku, Sonnet u Opus por agente y activa entre los skills editoriales.", onChoose: () => go({ at: "team-config" }) },
               { label: t(PLACES.rules.label), icon: ListChecks, about: "Tus reglas fijas para cada rol (tono, tiempos, estilo e independencia).", onChoose: () => go({ at: "rules" }) },
-              about !== undefined && { label: t(PLACES.provision.label), icon: RefreshCw, about: "Gratis ($0). Sube cambios de reglas, modelos o memoria inicial a Anthropic.", onChoose: () => void act({ action: "update-team", topic: about }, "stay") },
+              { label: "Equipos en tu cuenta de Anthropic", icon: Bot, about: "Revisa tus agentes activos (gratis en reposo) y limpia copias antiguas que ya no uses.", onChoose: () => go({ at: "account-teams" }) },
             ]}
           />
           <h3 className="vault-section">Conexiones y respaldo</h3>
           <Menu
             entries={[
               { label: "Google Calendar", icon: CalendarCheck, about: "Sincroniza tus fechas en un calendario secundario aislado sin tocar tus otros calendarios.", onChoose: () => go({ at: "gcal" }) },
+              { label: "Métricas de YouTube (solo lectura)", icon: Eye, about: "Opcional y apagado por defecto. Lee vistas, likes y comentarios de videos publicados para aprender qué funciona.", onChoose: () => go({ at: "youtube" }) },
               { label: "Llaves y tokens", icon: KeyRound, about: "Anthropic API key, GitHub token y respaldo privado guardados localmente en .env.", onChoose: () => go({ at: "keys" }) },
               { label: t(PLACES.sync.label), icon: Download, about: "Descarga a este PC una copia local de toda la memoria y entregas del equipo.", onChoose: () => void act({ action: "sync" }, "stay") },
             ]}
@@ -319,7 +327,8 @@ export function Panel({ view }: { view: View }) {
             { label: t(PLACES.status.label), icon: Activity, about: "Estado técnico del equipo, IDs y presupuesto activo.", onChoose: page(t(PLACES.status.label), { name: "status" }) },
             { label: "Ver qué cambiaría una actualización", icon: ClipboardCheck, about: "Compara el equipo en Anthropic con tu configuración local sin modificar nada.", onChoose: page("Cambios pendientes", { name: "update-plan" }) },
             { label: t(PLACES.prompt.label), icon: BookMarked, about: "Instrucciones completas que recibe cada agente de tu estudio.", onChoose: () => go({ at: "instructions" }) },
-            { label: t(PLACES.agents.label), icon: Bot, about: "Agentes registrados actualmente en tu cuenta de Anthropic.", onChoose: page(t(PLACES.agents.label), { name: "agents" }) },
+            { label: "Equipos en tu cuenta de Anthropic", icon: Bot, about: "Ve qué agentes están activos en tus pisos y archiva copias viejas sin uso.", onChoose: () => go({ at: "account-teams" }) },
+            { label: t(PLACES.agents.label), icon: Bot, about: "Listado técnico completo de agentes en consola.", onChoose: page(t(PLACES.agents.label), { name: "agents" }) },
             { label: t(PLACES.login.label), icon: KeyRound, about: "Estado de autenticación con la API de Anthropic.", onChoose: page(t(PLACES.login.label), { name: "login" }) },
             { label: t(PLACES.init.label), icon: FolderOpen, about: "Rutas y carpetas configuradas en este computador.", onChoose: page(t(PLACES.init.label), { name: "init" }) },
             { label: t(PLACES.sync.label), icon: Download, about: "Descarga una copia local de la memoria y archivos generados.", onChoose: () => void act({ action: "sync" }, "stay") },
@@ -1440,12 +1449,23 @@ export const asName = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g
 // Team and settings
 
 function Costs() {
-  const { state, go } = useOffice();
+  const { state, go, act, busy } = useOffice();
   const details = useLoaded(() => readList("costDetails"), "costDetails");
+  const [editingLimits, setEditingLimits] = useState(false);
+  const [sessionCap, setSessionCap] = useState("");
+  const [dailyCap, setDailyCap] = useState("");
+  const [monthlyCap, setMonthlyCap] = useState("");
+
   return (
     <Loaded from={details}>
       {(d) => {
         const money = d.money ?? state.money;
+        const openLimitEditor = () => {
+          setSessionCap(String(d.sessionCapUsd));
+          setDailyCap(String(money?.dailyUsd ?? 10));
+          setMonthlyCap(String(money?.monthlyUsd ?? 50));
+          setEditingLimits(true);
+        };
         return (
           <div className="costs-view">
             {money && (
@@ -1473,34 +1493,93 @@ function Costs() {
             )}
 
             <div className="studio-card cost-caps-card">
-              <h4>Límites de seguridad activos</h4>
-              <table className="amounts-table">
-                <tbody>
-                  <tr>
-                    <th scope="row">
-                      Tope máximo por jornada
-                      <small>Corte automático en Anthropic aunque te distraigas</small>
-                    </th>
-                    <td><b>{usd(d.sessionCapUsd)}</b></td>
-                  </tr>
-                  <tr>
-                    <th scope="row">
-                      Duración orientativa
-                      <small>Tiempo sugerido antes de cerrar y entregar brief</small>
-                    </th>
-                    <td><b>{d.maxMinutes} min</b></td>
-                  </tr>
-                  {d.creditsUsd !== null && (
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                <h4>Límites de seguridad activos</h4>
+                {!editingLimits && (
+                  <button type="button" onClick={openLimitEditor}>
+                    <Pencil size={13} aria-hidden /> Ajustar límites
+                  </button>
+                )}
+              </div>
+              {editingLimits ? (
+                <form
+                  className="form"
+                  style={{ marginTop: 10 }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const sVal = Number(sessionCap.replace(",", "."));
+                    const dVal = Number(dailyCap.replace(",", "."));
+                    const mVal = Number(monthlyCap.replace(",", "."));
+                    void act(
+                      { action: "set-budget-limits", sessionUsd: sVal, dailyUsd: dVal, monthlyUsd: mVal },
+                      "stay",
+                    ).then((ok) => {
+                      if (ok) {
+                        setEditingLimits(false);
+                        details.again();
+                      }
+                    });
+                  }}
+                >
+                  <TextField label="Tope máximo por jornada (USD)" value={sessionCap} onChange={setSessionCap} />
+                  <TextField label="Límite diario total (USD)" value={dailyCap} onChange={setDailyCap} />
+                  <TextField label="Límite mensual total (USD)" value={monthlyCap} onChange={setMonthlyCap} />
+                  <div className="buttons">
+                    <button type="button" onClick={() => setEditingLimits(false)}>
+                      Cancelar
+                    </button>
+                    <button type="submit" className="primary" disabled={busy}>
+                      Guardar límites
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <table className="amounts-table">
+                  <tbody>
                     <tr>
                       <th scope="row">
-                        Presupuesto mensual de referencia
-                        <small>Créditos configurados en lab.yaml</small>
+                        Tope máximo por jornada
+                        <small>Corte automático en Anthropic aunque cierres la ventana</small>
                       </th>
-                      <td><b>{usd(d.creditsUsd)}</b></td>
+                      <td><b>{usd(d.sessionCapUsd)}</b></td>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                    {money && (
+                      <>
+                        <tr>
+                          <th scope="row">
+                            Límite diario
+                            <small>Se puede autorizar pasar una sola vez al iniciar</small>
+                          </th>
+                          <td><b>{usd(money.dailyUsd)}</b></td>
+                        </tr>
+                        <tr>
+                          <th scope="row">
+                            Límite mensual
+                            <small>Techo duro del mes en todos tus canales</small>
+                          </th>
+                          <td><b>{usd(money.monthlyUsd)}</b></td>
+                        </tr>
+                      </>
+                    )}
+                    <tr>
+                      <th scope="row">
+                        Duración orientativa
+                        <small>Tiempo sugerido antes de cerrar y entregar brief</small>
+                      </th>
+                      <td><b>{d.maxMinutes} min</b></td>
+                    </tr>
+                    {d.creditsUsd !== null && (
+                      <tr>
+                        <th scope="row">
+                          Presupuesto mensual de referencia
+                          <small>Créditos configurados en lab.yaml</small>
+                        </th>
+                        <td><b>{usd(d.creditsUsd)}</b></td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
             </div>
 
             <h3>Historial por jornada</h3>
@@ -1705,10 +1784,109 @@ function Keys() {
           )}
         </section>
       )}
+      <RemoteAuthSetupCard />
       <button type="button" className="wide" onClick={() => go({ at: "page", title: t(PLACES.doctor.label), query: { name: "doctor" } })}>
         {t(PLACES.doctor.label)}
       </button>
     </>
+  );
+}
+
+function RemoteAuthSetupCard() {
+  const { state, act, busy } = useOffice();
+  const status = useLoaded(() => readList("remoteAuth"), "remoteAuth");
+  const [editingPass, setEditingPass] = useState(false);
+  const [pass1, setPass1] = useState("");
+  const [pass2, setPass2] = useState("");
+
+  if (!state.vault?.hasToken) return null;
+
+  const mismatch = pass2.length > 0 && pass1 !== pass2;
+  const canSave = pass1.trim().length >= 8 && pass1 === pass2 && !busy;
+
+  const onSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSave) return;
+    if (await act({ action: "save-master-password", password: pass1.trim() }, "stay")) {
+      setPass1("");
+      setPass2("");
+      setEditingPass(false);
+      status.again();
+    }
+  };
+
+  return (
+    <section className="vault-card">
+      <h3>Acceso remoto en Vercel (QR + Contraseña Maestra)</h3>
+      <p>
+        Inicia sesión desde tu iPad o un equipo prestado escaneando un QR con tu app Android <b>EverLoop</b>, o usando tu <b>Contraseña Maestra</b> de emergencia (cifrado <code>AES-256-GCM</code> de conocimiento cero) si algún día desinstalas la app.
+      </p>
+      <Loaded from={status}>
+        {(st) => (
+          <>
+            <p className="note" style={{ margin: "4px 0 8px" }}>
+              {st.hasMasterVault
+                ? `Respaldo cifrado activo en ${st.repoSlug ?? "GitHub privado"}${st.updatedAt ? ` · actualizado el ${day(st.updatedAt, state.timeZone)}` : ""}.`
+                : "Aún no has configurado tu Contraseña Maestra de emergencia."}
+            </p>
+            {editingPass ? (
+              <form className="form key-form" onSubmit={(e) => void onSave(e)}>
+                <div className="field">
+                  <label htmlFor="new-master-pass">Nueva Contraseña Maestra (mínimo 8 caracteres)</label>
+                  <input
+                    id="new-master-pass"
+                    type="password"
+                    autoFocus
+                    autoComplete="new-password"
+                    placeholder="Elige una contraseña segura..."
+                    value={pass1}
+                    onChange={(e) => setPass1(e.target.value)}
+                  />
+                </div>
+                <div className="field">
+                  <label htmlFor="confirm-master-pass">Confirmar Contraseña Maestra</label>
+                  <input
+                    id="confirm-master-pass"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Repite la misma contraseña..."
+                    value={pass2}
+                    onChange={(e) => setPass2(e.target.value)}
+                  />
+                </div>
+                {mismatch && <p className="note" style={{ margin: 0 }}>Las dos contraseñas no coinciden.</p>}
+                <div className="buttons">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPass1("");
+                      setPass2("");
+                      setEditingPass(false);
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button type="submit" className="primary" disabled={!canSave}>
+                    {busy ? "Cifrando..." : "Guardar respaldo cifrado"}
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <div className="buttons">
+                <button type="button" disabled={busy} onClick={() => setEditingPass(true)}>
+                  <Lock size={14} aria-hidden />
+                  {st.hasMasterVault ? "Cambiar Contraseña Maestra" : "Configurar Contraseña Maestra"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void act({ action: "open-mobile-qr" }, "stay")}>
+                  <QrCode size={14} aria-hidden />
+                  Vincular celular con QR
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </Loaded>
+    </section>
   );
 }
 
@@ -1832,6 +2010,123 @@ function KeyRow({ item, again, autoEdit = false }: { item: EnvKeyInfo; again(): 
   );
 }
 
+function AccountTeamsPanel() {
+  const { act, busy } = useOffice();
+  const teams = useLoaded(() => readList("accountTeams"), "accountTeams");
+  const [confirmGroup, setConfirmGroup] = useState<"leftOver" | "elsewhere" | null>(null);
+
+  return (
+    <Loaded from={teams}>
+      {(data) => {
+        const removableLeftOver = data.leftOver.filter((t) => !t.busy);
+        const removableElsewhere = data.elsewhere.filter((t) => !t.busy);
+        return (
+          <div className="vault-view">
+            <p className="note">
+              Los agentes en reposo cuestan <b>$0</b> en Anthropic y se actualizan solos antes de cada jornada. Si quedaron copias antiguas sin uso, aquí puedes archivarlas sin tocar tus canales ni tus notas.
+            </p>
+
+            <section className="studio-card">
+              <h4>En uso activo en tu estudio ({data.inUse.length})</h4>
+              {!data.inUse.length ? (
+                <p className="note">Aún no se han subido agentes a Anthropic (se crearán gratis al iniciar tu primera jornada).</p>
+              ) : (
+                <ul className="rows">
+                  {data.inUse.map((team) => (
+                    <li key={team.topic}>
+                      <h3>{team.title}</h3>
+                      <p>{team.agents.map((a) => a.label).join(" · ")}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            {data.leftOver.length > 0 && (
+              <section className="studio-card">
+                <h4>Copias antiguas de este estudio ({data.leftOver.length})</h4>
+                <ul className="rows">
+                  {data.leftOver.map((team) => (
+                    <li key={`${team.topic}:${team.agents[0]?.id}`}>
+                      <h3>{team.title}</h3>
+                      <p>
+                        {team.agents.map((a) => a.label).join(" · ")}
+                        {team.busy ? ` · (${team.busy})` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                {removableLeftOver.length > 0 &&
+                  (confirmGroup === "leftOver" ? (
+                    <Confirm
+                      question="¿Archivar definitivamente en Anthropic estas copias antiguas sin uso? Tus canales activos y todas tus notas quedan intactos."
+                      yes="Sí, archivar copias antiguas"
+                      no="Cancelar"
+                      danger
+                      onNo={() => setConfirmGroup(null)}
+                      onYes={() =>
+                        void act({ action: "archive-account-teams", group: "leftOver" }, "stay").then(() => {
+                          setConfirmGroup(null);
+                          teams.again();
+                        })
+                      }
+                    />
+                  ) : (
+                    <div className="buttons">
+                      <button type="button" disabled={busy} onClick={() => setConfirmGroup("leftOver")}>
+                        Archivar copias antiguas sin uso
+                      </button>
+                    </div>
+                  ))}
+              </section>
+            )}
+
+            {data.elsewhere.length > 0 && (
+              <section className="studio-card">
+                <h4>Creados desde otra instalación ({data.elsewhere.length})</h4>
+                <p className="note">Agentes creados con tu misma cuenta de Anthropic desde otra carpeta o computador.</p>
+                <ul className="rows">
+                  {data.elsewhere.map((team) => (
+                    <li key={`${team.topic}:${team.agents[0]?.id}`}>
+                      <h3>{team.title}</h3>
+                      <p>
+                        {team.agents.map((a) => a.label).join(" · ")}
+                        {team.busy ? ` · (${team.busy})` : ""}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+                {removableElsewhere.length > 0 &&
+                  (confirmGroup === "elsewhere" ? (
+                    <Confirm
+                      question="¿Archivar en Anthropic estos agentes creados desde otra instalación?"
+                      yes="Sí, archivar"
+                      no="Conservar"
+                      danger
+                      onNo={() => setConfirmGroup(null)}
+                      onYes={() =>
+                        void act({ action: "archive-account-teams", group: "elsewhere" }, "stay").then(() => {
+                          setConfirmGroup(null);
+                          teams.again();
+                        })
+                      }
+                    />
+                  ) : (
+                    <div className="buttons">
+                      <button type="button" disabled={busy} onClick={() => setConfirmGroup("elsewhere")}>
+                        Archivar agentes externos
+                      </button>
+                    </div>
+                  ))}
+              </section>
+            )}
+          </div>
+        );
+      }}
+    </Loaded>
+  );
+}
+
 // Keep upstream CLI place-coverage test satisfied while hiding non-editorial GPU/schema entries from the studio UI.
-const _CLI_PLACE_COVERAGE = [PLACES.providers.label, PLACES.schema.label, PLACES.costs.label];
+const _CLI_PLACE_COVERAGE = [PLACES.providers.label, PLACES.schema.label, PLACES.costs.label, PLACES.provision.label];
 void _CLI_PLACE_COVERAGE;

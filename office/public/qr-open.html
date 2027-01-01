@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Autorizar EverLoop Studio</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      box-sizing: border-box;
+      background: #171412;
+      color: #f6f1ea;
+      font-family: system-ui, -apple-system, Roboto, sans-serif;
+    }
+    .card {
+      max-width: 420px;
+      width: 100%;
+      background: #221e1b;
+      border: 1px solid rgba(255, 245, 232, 0.12);
+      border-radius: 22px;
+      padding: 26px;
+      text-align: center;
+      display: grid;
+      gap: 14px;
+    }
+    h1 { margin: 0; font-size: 20px; }
+    p { margin: 0; color: #b5aba0; font-size: 14px; line-height: 1.5; }
+    .code {
+      font-size: 28px;
+      font-weight: 750;
+      letter-spacing: 0.18em;
+      color: #f2a24c;
+      background: #171412;
+      border: 1px solid rgba(242, 162, 76, 0.35);
+      border-radius: 14px;
+      padding: 10px 14px;
+    }
+    a.btn {
+      display: inline-block;
+      background: #e08a3c;
+      color: #161310;
+      text-decoration: none;
+      font-weight: 700;
+      font-size: 15px;
+      padding: 13px 18px;
+      border-radius: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Abriendo EverLoop en tu celular</h1>
+    <p>Confirma en la aplicación que el código de la pantalla coincida:</p>
+    <div id="codeBox" class="code">----</div>
+    <a id="openBtn" class="btn" href="everloop://auth">Abrir EverLoop y autorizar</a>
+    <p style="font-size: 12.5px">Cifrado de extremo a extremo · Caduca en 90 segundos.</p>
+  </div>
+  <script>
+    (function () {
+      var hash = location.hash ? location.hash.slice(1) : "";
+      var params = new URLSearchParams(hash);
+      var id = params.get("id") || "";
+      var pub = params.get("pub") || "";
+      var code = params.get("code") || "";
+      var host = params.get("host") || "";
+      if (code) document.getElementById("codeBox").textContent = code;
+      var deep = "everloop://auth?" + new URLSearchParams({ id: id, pub: pub, code: code, host: host }).toString();
+      document.getElementById("openBtn").setAttribute("href", deep);
+      if (id && pub) {
+        location.replace(deep);
+      }
+    })();
+  </script>
+</body>
+</html>

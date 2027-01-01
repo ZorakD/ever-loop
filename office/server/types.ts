@@ -428,6 +428,7 @@ export interface GCalInfo {
   step: "key" | "sign-in" | "api" | "ready";
   connected: boolean;
   signingIn: boolean;
+  oneClickAvailable?: boolean;
   project: string | null;
   apiEnableUrl: string | null;
   calendarId: string | null;
@@ -436,6 +437,52 @@ export interface GCalInfo {
   lastSyncedAt: string | null;
   syncedCount: number;
   problem: string | null;
+}
+
+export interface YouTubeMetricRow {
+  id: string;
+  title: string;
+  publishedAt: string;
+  views: number | null;
+  likes: number | null;
+  comments: number | null;
+}
+
+export interface YouTubeMetricsInfo {
+  step: "key" | "sign-in" | "api" | "ready";
+  connected: boolean;
+  signingIn: boolean;
+  oneClickAvailable: boolean;
+  reusingGCalKey: boolean;
+  project: string | null;
+  apiEnableUrl: string | null;
+  channelTitle: string | null;
+  channelHandle: string | null;
+  learnFromViews: boolean;
+  lastSyncedAt: string | null;
+  videos: YouTubeMetricRow[];
+  problem: string | null;
+}
+
+export type AccountTeamGroup = "inUse" | "leftOver" | "elsewhere";
+
+export interface AccountAgentInfo {
+  id: string;
+  role: Role;
+  label: string;
+}
+
+export interface AccountTeamInfo {
+  topic: string;
+  title: string;
+  agents: AccountAgentInfo[];
+  busy: string | null;
+}
+
+export interface AccountTeamsView {
+  inUse: AccountTeamInfo[];
+  leftOver: AccountTeamInfo[];
+  elsewhere: AccountTeamInfo[];
 }
 
 export interface TeamMemberConfig {
@@ -492,4 +539,19 @@ export interface TeamConfigView {
   models: ModelOption[];
   efforts: EffortOption[];
   skills: SkillOption[];
+}
+
+export interface MasterVaultEnvelope {
+  v: 1;
+  iter: number;
+  salt: string;
+  iv: string;
+  ct: string;
+  updatedAt: string;
+}
+
+export interface RemoteAuthStatus {
+  hasMasterVault: boolean;
+  updatedAt: string | null;
+  repoSlug: string | null;
 }

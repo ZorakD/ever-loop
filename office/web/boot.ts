@@ -91,15 +91,30 @@ const ready = (async () => {
   if (!navigator.locks || !window.indexedDB) {
     throw new Error("Este navegador es demasiado antiguo para EverLoop Studio. Usa una versión reciente de Chrome, Edge, Firefox o Safari.");
   }
+  if (localStorage.getItem("everloop_guest_mode") === "1" && sessionStorage.getItem("everloop_guest_active") !== "1") {
+    try {
+      localStorage.clear();
+      sessionStorage.clear();
+    } catch {}
+    await new Promise<void>((done) => {
+      const req = indexedDB.deleteDatabase("everloop");
+      const timer = setTimeout(done, 1500);
+      req.onsuccess = req.onerror = req.onblocked = () => {
+        clearTimeout(timer);
+        done();
+      };
+    }).catch(() => {});
+  }
   await connect();
   await Promise.race([addresses().catch((e) => console.error(e)), soon(6_000)]);
 })();
 ready.catch(() => {});
 
+const CLOUD_API = /^\/api\/(google-oauth|qr-relay)(?:\/|$)/;
 const plain = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  if (url.origin !== location.origin || !/^\/(api|files)\//.test(url.pathname)) return plain(input, init);
+  if (url.origin !== location.origin || CLOUD_API.test(url.pathname) || !/^\/(api|files)\//.test(url.pathname)) return plain(input, init);
   const request = new Request(url, { ...(input instanceof Request ? input : {}), ...init, signal: null });
   const asked: Asked = {
     method: request.method,

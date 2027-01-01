@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { provision } from "../../src/anthropic/provision.ts";
 import { answerBuild, continueSession, downloadOutputs, messageSession, raiseCap, startSession, stopSession, wrapUpRunning, WRAP_UP_USD } from "../../src/anthropic/sessions.ts";
 import { createBuild, filesDir, nameProblem } from "../../src/builds.ts";
 import { requireTopic, resultsToken } from "../../src/cli/commands.ts";
@@ -16,12 +17,16 @@ import { acceptBoardSuggestion, appendCreatorBibleNote, applyCuration, autoCateg
 import { nudgeRawSeeds, nudgeSingleIdea, suggestIdeasBatch } from "./nudge.ts";
 import { EFFORT_LEVELS, MODEL_IDS, skillId } from "../../src/config/schema.ts";
 import { ENV_KEYS, writeEnvKey } from "./env.ts";
+import { updateBudgetLimits } from "./budget.ts";
 import { renameStudioFloor, setFloorArchived } from "./floors.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
+import { archiveUnusedTeams } from "./leftovers.ts";
+import { saveMasterPasswordToVault } from "./remoteAuth.ts";
 import { checkGeminiKey, generateCoverSketch, SKETCH_ASPECTS } from "./sketch.ts";
 import { evaluateIdeaUpdateMomentum, evaluatePromotionMomentum, evaluateSessionStartMomentum, setPendingMomentum } from "./momentum.ts";
 import { updateTeamMember } from "./team.ts";
 import { backupPrivateVault, restorePrivateVault, scheduleVaultBackup, vaultStatus } from "./vault.ts";
+import { disconnectYouTube, maybeGiveYouTubeNumbersBeforeStart, saveYouTubeKey, setYouTubeLearnFromViews, syncYouTubeMetricsToMemory } from "./youtube.ts";
 import type { Office } from "./office.ts";
 
 /**
@@ -164,6 +169,30 @@ export const actionSchema = z.discriminatedUnion("action", [
     topic: name,
     archived: z.boolean(),
   }),
+  z.object({
+    action: z.literal("archive-account-teams"),
+    group: z.enum(["leftOver", "elsewhere"]),
+  }),
+  z.object({
+    action: z.literal("set-budget-limits"),
+    sessionUsd: z.number().min(0.5).max(1000),
+    dailyUsd: z.number().min(0.5).max(5000),
+    monthlyUsd: z.number().min(0.5).max(20000),
+  }),
+  z.object({ action: z.literal("youtube-key"), file: z.string().min(1).max(40_000) }),
+  z.object({ action: z.literal("youtube-sync"), topic: name }),
+  z.object({ action: z.literal("youtube-toggle-learn"), topic: name, enabled: z.boolean() }),
+  z.object({ action: z.literal("youtube-disconnect") }),
+  z.object({
+    action: z.literal("save-master-password"),
+    password: z.string().trim().min(8, "elige una Contraseña Maestra de al menos 8 caracteres").max(200),
+  }),
+  z.object({
+    action: z.literal("unlock-remote-session"),
+    anthropicKey: z.string().trim().min(10).max(500),
+    githubToken: z.string().trim().min(10).max(500),
+    geminiKey: z.string().trim().max(500).optional(),
+  }),
 ]);
 
 export type Action = z.input<typeof actionSchema>;
@@ -231,8 +260,13 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       if (!s?.topic) throw new Error("esa jornada no está entre las jornadas recientes de EverLoop");
       if (!o.isBeside(s.topic) && s.topic !== activeTopic(paths)) await o.run(["topic", "switch", s.topic, "--yes"]);
       else await wake(o, s.topic);
+      const contProj = requireTopic(s.topic, paths);
+      if (o.teamNeeds(contProj) === "update") {
+        await provision({ client, paths, project: contProj });
+        scheduleVaultBackup(paths);
+      }
       const addUsd = a.wrapUp ? WRAP_UP_USD : a.usd;
-      await continueSession({ client, paths, project: requireTopic(s.topic, paths), sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
+      await continueSession({ client, paths, project: contProj, sessionId: s.id, addUsd, wrapUp: a.wrapUp, note: a.note || undefined, ignoreDaily: a.overDaily });
       if (!process.env.NODE_TEST_CONTEXT) {
         void nudgeRawSeeds(o, s.topic, 50).catch(() => {});
       }
@@ -634,7 +668,7 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
       requireTopic(a.topic, paths);
       updateTeamMember(paths, a.topic, a.role, { model: a.model, effort: a.effort, skills: a.skills });
       scheduleVaultBackup(paths);
-      return `Ajustes de ${a.role} guardados en ${a.topic}. Dale a "Crear o actualizar el equipo" (gratis, $0) antes de la próxima jornada.`;
+      return `Ajustes de ${a.role} guardados en ${a.topic}. El equipo se actualizará solo y gratis ($0) al iniciar tu próxima jornada.`;
     }
 
     case "backup-vault": {
@@ -694,6 +728,66 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
         ? `Piso "${r.label}" ocultado del edificio (sus archivos siguen intactos; puedes restaurarlo en Estética › Pisos).`
         : `Piso "${r.label}" restaurado en el edificio.`;
     }
+
+    case "archive-account-teams": {
+      const removed = await archiveUnusedTeams(client, paths, a.group, o.sessions);
+      scheduleVaultBackup(paths);
+      return removed > 0
+        ? `${removed} agente${removed === 1 ? "" : "s"} sin uso archivado${removed === 1 ? "" : "s"} en tu cuenta de Anthropic. Tus canales activos siguen intactos.`
+        : "No había agentes pendientes por archivar en ese grupo.";
+    }
+
+    case "set-budget-limits": {
+      const r = updateBudgetLimits(paths, {
+        sessionUsd: a.sessionUsd,
+        dailyUsd: a.dailyUsd,
+        monthlyUsd: a.monthlyUsd,
+      });
+      scheduleVaultBackup(paths);
+      return `Límites actualizados: hasta ${usd(r.sessionUsd)} por jornada, ${usd(r.dailyUsd)} al día y ${usd(r.monthlyUsd)} al mes.`;
+    }
+
+    case "youtube-key": {
+      const k = saveYouTubeKey(paths, a.file);
+      return `Llave OAuth guardada para YouTube (proyecto: ${k.project}). Ahora conecta tu canal en modo solo lectura.`;
+    }
+
+    case "youtube-sync": {
+      requireTopic(a.topic, paths);
+      const r = await syncYouTubeMetricsToMemory(o, a.topic);
+      return `Métricas de YouTube leídas (${r.synced} video${r.synced === 1 ? "" : "s"} reciente${r.synced === 1 ? "" : "s"}).`;
+    }
+
+    case "youtube-toggle-learn": {
+      requireTopic(a.topic, paths);
+      await setYouTubeLearnFromViews(o, a.topic, a.enabled);
+      return a.enabled
+        ? "Activado: antes de cada jornada el equipo leerá las vistas, likes y comentarios de tus videos publicados."
+        : "Desactivado: las tablas temporales de métricas de YouTube fueron limpiadas de la memoria del equipo.";
+    }
+
+    case "youtube-disconnect": {
+      await disconnectYouTube(o);
+      return "YouTube desconectado y métricas temporales limpiadas de la memoria del equipo.";
+    }
+
+    case "save-master-password": {
+      await saveMasterPasswordToVault(paths, a.password);
+      return "Contraseña Maestra guardada con cifrado AES-256-GCM en tu bóveda privada de GitHub.";
+    }
+
+    case "unlock-remote-session": {
+      writeEnvKey(paths.root, "ANTHROPIC_API_KEY", a.anthropicKey);
+      writeEnvKey(paths.root, "EVERLOOP_GITHUB_TOKEN", a.githubToken);
+      if (a.geminiKey) writeEnvKey(paths.root, "GEMINI_API_KEY", a.geminiKey);
+      o.refreshClient();
+      if (!process.env.NODE_TEST_CONTEXT) {
+        const r = await restorePrivateVault(paths);
+        await o.reload();
+        return `Sesión iniciada y estudio restaurado desde ${r.repoSlug} (${r.restored} archivos recuperados).`;
+      }
+      return "Sesión remota desbloqueada.";
+    }
   }
 }
 
@@ -707,9 +801,17 @@ function running(o: Office, id: string) {
 async function getReady(o: Office, topic: string, withoutPublishing: boolean): Promise<LoadedProject> {
   if (o.running()) throw new Error("ya hay una jornada en curso y solo puede correr una jornada a la vez. Ciérrala o párala primero; luego podrás retomarla");
   const project = requireTopic(topic, o.paths);
-  const { publishing } = o.ready(topic);
+  const { team, publishing } = o.ready(topic);
   if (publishing && !withoutPublishing) throw new Error(publishing);
   await wake(o, topic);
+  // Auto-provision silently ($0) whenever an existing team has rule/skill/prompt updates, or on first run of any content channel.
+  if (team === "update" || (team === "setup" && project.config.mode === "content")) {
+    await provision({ client: o.client, paths: o.paths, project });
+    scheduleVaultBackup(o.paths);
+  }
+  if (!process.env.NODE_TEST_CONTEXT && project.config.mode === "content") {
+    await maybeGiveYouTubeNumbersBeforeStart(o, topic).catch(() => {});
+  }
   return project;
 }
 

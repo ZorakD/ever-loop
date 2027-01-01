@@ -88,7 +88,7 @@ export interface SpendProps {
 
 /** Choose an amount, then answer a question that names it. Nothing is spent before that yes. */
 export function Spend({ label, suggested, already = 0, about, question, yes, button, missing, warning, children, onSpend }: SpendProps) {
-  const { state } = useOffice();
+  const { state, go } = useOffice();
   const money = state.money!;
   const max = money.sessionUsd;
   const fits = Math.floor(Math.min(max, money.leftTodayUsd, money.leftMonthUsd) * 100) / 100;
@@ -105,7 +105,11 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
   const own = Number(typed.trim().replace(/^\$/, "").replace(",", "."));
   const amount = chosen === "other" ? (typed.trim() && own >= 0.5 && own <= max ? Math.round(own * 100) / 100 : null) : chosen;
   const over = amount !== null && amount + already > money.leftTodayUsd + 1e-9;
-  const wrong = missing ?? (amount === null ? `Ingresa un monto entre $0.50 y ${usdShort(max)}` : null);
+  /** Unlike today's limit, the monthly limit cannot be overridden for a single session without raising it first. */
+  const overMonth = amount !== null && amount + already > money.leftMonthUsd + 1e-9;
+  const wrong = overMonth
+    ? "Supera tu límite mensual disponible"
+    : missing ?? (amount === null ? `Ingresa un monto entre $0.50 y ${usdShort(max)}` : null);
 
   if (asking && amount !== null) {
     const extra = [over && `Hoy podrías llegar a ${usd(money.todayUsd + amount + already)}, por encima de tu límite diario de ${usdShort(money.dailyUsd)}.`, warning].filter(Boolean).join(" ");
@@ -122,7 +126,9 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
       {children}
       <fieldset className="amounts">
         <legend>{label}</legend>
-        <p>Disponible hoy: {usd(Math.max(0, money.leftTodayUsd))}</p>
+        <p>
+          Disponible hoy: <b>{usd(Math.max(0, money.leftTodayUsd))}</b> · Disponible este mes: <b>{usd(Math.max(0, money.leftMonthUsd))}</b>
+        </p>
         <div>
           {amounts.map((a) => (
             <label key={a} data-checked={chosen === a}>
@@ -137,7 +143,27 @@ export function Spend({ label, suggested, already = 0, about, question, yes, but
           {chosen === "other" && <input aria-label="Cuántos dólares" inputMode="decimal" autoFocus value={typed} placeholder="2.50" onChange={(e) => setTyped(e.target.value)} />}
         </div>
         {amount !== null && about && <p>{about(amount)}</p>}
-        {over && <p className="note">Eso supera tu límite diario de {usdShort(money.dailyUsd)}.</p>}
+        {overMonth ? (
+          <p className="note">
+            {money.leftMonthUsd < 0.5
+              ? `Tu límite mensual de ${usdShort(money.monthlyUsd)} ya se completó (${usd(money.monthUsd)} usados). Para iniciar esta jornada ahora, `
+              : `Solo quedan ${usd(Math.max(0, money.leftMonthUsd))} disponibles de tu límite mensual de ${usdShort(money.monthlyUsd)} (llevas ${usd(money.monthUsd)} usados). Elige un monto menor o `}
+            <button type="button" className="link" style={{ textDecoration: "underline", fontWeight: 600 }} onClick={() => go({ at: "costs" })}>
+              sube el límite mensual aquí
+            </button>
+            .
+          </p>
+        ) : (
+          over && (
+            <p className="note">
+              Eso supera tu límite diario de {usdShort(money.dailyUsd)} (llevas {usd(money.todayUsd)} hoy). Puedes autorizarlo solo para esta jornada en el siguiente paso o{" "}
+              <button type="button" className="link" style={{ textDecoration: "underline", fontWeight: 600 }} onClick={() => go({ at: "costs" })}>
+                ajustar el límite diario
+              </button>
+              .
+            </p>
+          )
+        )}
       </fieldset>
       {/* Not disabled: a button that says why it does not go on is easier to understand. */}
       <button type="submit" className="primary wide" aria-disabled={wrong !== null}>

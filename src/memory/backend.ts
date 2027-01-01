@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import type Anthropic from "@anthropic-ai/sdk";
 
@@ -32,6 +32,7 @@ export interface MemoryBackend {
   read(path: string): Promise<string | null>;
   /** `ifAbsent`: write only when no memory exists at the path (used for seeding). */
   write(path: string, content: string, opts?: { ifAbsent?: boolean }): Promise<WriteResult>;
+  erase?(path: string): Promise<void>;
 }
 
 export function normalizeMemoryPath(path: string): string {
@@ -155,6 +156,13 @@ export class RemoteMemoryBackend implements MemoryBackend {
       precondition: { type: "content_sha256", content_sha256: found.sha256 },
     });
     return "updated";
+  }
+
+  async erase(path: string): Promise<void> {
+    path = normalizeMemoryPath(path);
+    const found = await this.findByPath(path);
+    if (!found) return;
+    await this.client.beta.memoryStores.memories.delete(found.id, { memory_store_id: this.storeId });
   }
 }
 

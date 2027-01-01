@@ -45,6 +45,7 @@ interface LedgerEntry {
 
 interface GCalStateFile {
   key?: DesktopGoogleKey;
+  sharedWebOAuth?: boolean;
   refresh?: string;
   calendarId?: string;
   calendarSummary?: string;
@@ -215,33 +216,68 @@ async function exchangeToken(
   };
 }
 
+async function detectSharedGCalClientId(net: GCalNet = {}): Promise<string | null> {
+  if (!siteOf()) return null;
+  try {
+    const res = await (net.fetcher ?? fetch)("/api/google-oauth", { headers: { accept: "application/json" } });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { configured?: boolean; clientId?: string | null };
+    return data.configured && data.clientId ? data.clientId : null;
+  } catch {
+    return null;
+  }
+}
+
 async function accessTokenFor(paths: Paths, net: GCalNet = {}): Promise<string> {
   const state = readGCalFile(paths);
-  if (!state.key || !state.refresh) throw new Error("Google Calendar aún no está conectado.");
+  if ((!state.key && !state.sharedWebOAuth) || !state.refresh) throw new Error("Google Calendar aún no está conectado.");
   const cached = accessCache.get(state.refresh);
   if (cached && cached.expiresAtMs - Date.now() > 4 * 60_000) return cached.token;
-  const fresh = await exchangeToken(net, {
-    grant_type: "refresh_token",
-    refresh_token: state.refresh,
-    client_id: state.key.id,
-    client_secret: state.key.secret,
-  });
-  accessCache.set(state.refresh, { token: fresh.access, expiresAtMs: fresh.expiresAtMs });
-  return fresh.access;
+  const endpoint = state.sharedWebOAuth && siteOf() ? "/api/google-oauth" : GOOGLE_TOKEN_URL;
+  const form: Record<string, string> =
+    state.sharedWebOAuth && siteOf()
+      ? { grant_type: "refresh_token", refresh_token: state.refresh }
+      : {
+          grant_type: "refresh_token",
+          refresh_token: state.refresh,
+          client_id: state.key!.id,
+          client_secret: state.key!.secret,
+        };
+  let res: Response;
+  try {
+    res = await (net.fetcher ?? fetch)(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(form),
+      signal: AbortSignal.timeout(20_000),
+    });
+  } catch {
+    throw new Error("No se pudo conectar con Google. Revisa tu conexión a internet.");
+  }
+  const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!res.ok || typeof body?.access_token !== "string") {
+    throw new Error(`Google rechazó renovar la sesión (${String(body?.error_description ?? body?.error ?? res.status)}).`);
+  }
+  const expiresAtMs = Date.now() + Number(body.expires_in ?? 3600) * 1000;
+  accessCache.set(state.refresh, { token: body.access_token, expiresAtMs });
+  return body.access_token;
 }
 
 const callbackHtml = (title: string, text: string) => `<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
 <style>:root{color-scheme:dark}body{display:grid;place-content:center;min-height:100vh;margin:0;padding:24px;box-sizing:border-box;font:17px/1.5 system-ui,sans-serif;background:#171412;color:#f6f1ea}div{max-width:420px;background:#221e1b;border:1px solid rgba(255,245,232,.12);border-radius:20px;padding:26px}h1{margin:0 0 8px;font-size:23px;color:#f2a24c}p{margin:0;color:#c7bdb2}</style>
 <div><h1>${title}</h1><p>${text}</p></div></html>`;
 
-/** Starts a local loopback PKCE sign-in and returns Google's authorization URL to open in a browser tab. */
+/** Starts a local loopback or Vercel Web PKCE sign-in and returns Google's authorization URL to open in a browser tab. */
 export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<string> {
   const cur = readGCalFile(o.paths);
-  if (!cur.key) throw new Error("Primero sube el archivo JSON de cliente OAuth de Google en el Paso 1.");
+  const site = siteOf();
+  const sharedClientId = site ? await detectSharedGCalClientId(net) : null;
+  if (!cur.key && !sharedClientId) throw new Error("Primero sube el archivo JSON de cliente OAuth de Google en el Paso 1.");
   if (activeSignIn) return activeSignIn.url;
 
   const key = cur.key;
-  const site = siteOf();
+  const useShared = Boolean(sharedClientId);
+  const clientId = sharedClientId ?? key!.id;
   const stateToken = randomBytes(24).toString("base64url");
   const verifier = randomBytes(48).toString("base64url");
   const server = createServer();
@@ -257,7 +293,7 @@ export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<str
     } catch {}
   };
   const timer = setTimeout(closeAll, SIGN_IN_TIMEOUT_MS);
-  timer.unref();
+  timer.unref?.();
 
   server.on("request", (req, res) => {
     const q = new URL(req.url ?? "/", redirectUri).searchParams;
@@ -280,19 +316,37 @@ export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<str
       closeAll();
       return;
     }
-    exchangeToken(net, {
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: redirectUri,
-      client_id: key.id,
-      client_secret: key.secret,
-      code_verifier: verifier,
-    })
+    const finishPromise =
+      useShared && site
+        ? (net.fetcher ?? fetch)("/api/google-oauth", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "authorization_code",
+              code,
+              redirect_uri: redirectUri,
+              code_verifier: verifier,
+            }),
+          }).then(async (r) => {
+            const b = (await r.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; error_description?: string };
+            if (!r.ok || !b.access_token) throw new Error(b.error_description ?? "No se pudo completar el inicio de sesión.");
+            return { access: b.access_token, expiresAtMs: Date.now() + Number(b.expires_in ?? 3600) * 1000, refresh: b.refresh_token };
+          })
+        : exchangeToken(net, {
+            grant_type: "authorization_code",
+            code,
+            redirect_uri: redirectUri,
+            client_id: key!.id,
+            client_secret: key!.secret,
+            code_verifier: verifier,
+          });
+
+    finishPromise
       .then(async (tok) => {
         if (!tok.refresh) throw new Error("Google no entregó token persistente; intenta de nuevo.");
         accessCache.set(tok.refresh, { token: tok.access, expiresAtMs: tok.expiresAtMs });
         const latest = readGCalFile(o.paths);
-        writeGCalFile(o.paths, { ...latest, key, refresh: tok.refresh });
+        writeGCalFile(o.paths, { ...latest, ...(key ? { key } : {}), sharedWebOAuth: useShared, refresh: tok.refresh });
         reply(
           200,
           "¡Google Calendar conectado!",
@@ -310,7 +364,7 @@ export async function startGCalSignIn(o: Office, net: GCalNet = {}): Promise<str
   });
 
   const url = `${GOOGLE_AUTH_URL}?${new URLSearchParams({
-    client_id: key.id,
+    client_id: clientId,
     redirect_uri: redirectUri,
     response_type: "code",
     scope: GCAL_SCOPE,
@@ -632,9 +686,11 @@ export async function syncGoogleCalendar(
 
 export async function readGCalStatus(o: Office, net: GCalNet = {}): Promise<GCalInfo> {
   const cur = readGCalFile(o.paths);
+  const sharedClientId = siteOf() ? await detectSharedGCalClientId(net) : null;
   const project = cur.key?.project ?? null;
   const base: Omit<GCalInfo, "step" | "connected" | "problem"> = {
     signingIn: activeSignIn !== null,
+    oneClickAvailable: Boolean(sharedClientId),
     project,
     apiEnableUrl: project ? gcalEnableUrl(project) : null,
     calendarId: cur.calendarId ?? null,
@@ -644,7 +700,7 @@ export async function readGCalStatus(o: Office, net: GCalNet = {}): Promise<GCal
     syncedCount: Object.keys(cur.ledger ?? {}).length,
   };
 
-  if (!cur.key) return { ...base, step: "key", connected: false, problem: null };
+  if (!cur.key && !sharedClientId && !cur.sharedWebOAuth) return { ...base, step: "key", connected: false, problem: null };
   if (!cur.refresh) return { ...base, step: "sign-in", connected: false, problem: null };
 
   try {
@@ -680,7 +736,7 @@ export async function readGCalStatus(o: Office, net: GCalNet = {}): Promise<GCal
 
 export function isGCalReady(paths: Paths): boolean {
   const cur = readGCalFile(paths);
-  return Boolean(cur.key && cur.refresh && cur.calendarId);
+  return Boolean((cur.key || cur.sharedWebOAuth) && cur.refresh && cur.calendarId);
 }
 
 const gcalTimers = new Map<string, ReturnType<typeof setTimeout>>();

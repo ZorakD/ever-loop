@@ -5,6 +5,7 @@ import { startGCalSignIn } from "./gcal.ts";
 import { consumePendingMomentum, setPendingMomentum } from "./momentum.ts";
 import type { Office } from "./office.ts";
 import { readList, readPage } from "./reads.ts";
+import { startYouTubeSignIn } from "./youtube.ts";
 
 /**
  * The office can spend money and shows private work, so it only answers this
@@ -74,10 +75,19 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
       const parsed = actionSchema.safeParse(JSON.parse(await body(req)));
       if (!parsed.success) throw new Error(parsed.error.issues.map((i) => i.message).join("; "));
       // Uploading takes a while and has nothing to do with sessions, so stopping one never waits for it.
-      if (parsed.data.action === "preview" || parsed.data.action === "open-preview" || parsed.data.action === "gcal-key" || parsed.data.action === "gcal-disconnect" || parsed.data.action === "test-gemini-key") {
+      if (
+        parsed.data.action === "preview" ||
+        parsed.data.action === "open-preview" ||
+        parsed.data.action === "gcal-key" ||
+        parsed.data.action === "gcal-disconnect" ||
+        parsed.data.action === "youtube-key" ||
+        parsed.data.action === "youtube-disconnect" ||
+        parsed.data.action === "test-gemini-key" ||
+        parsed.data.action === "save-master-password"
+      ) {
         return send(res, 200, { said: await act(office, parsed.data) });
       }
-      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "reorder-idea", "nudge-idea", "set-auto-nudge", "set-cadence", "apply-curation", "gcal-sync", "save-creator-bible", "append-creator-bible", "generate-sketch", "rename-floor", "archive-floor"].includes(parsed.data.action);
+      const localFast = ["switch-topic", "add-idea", "update-idea", "delete-idea", "reorder-idea", "nudge-idea", "set-auto-nudge", "set-cadence", "apply-curation", "gcal-sync", "youtube-sync", "youtube-toggle-learn", "set-budget-limits", "save-creator-bible", "append-creator-bible", "generate-sketch", "rename-floor", "archive-floor"].includes(parsed.data.action);
       const out = await inTurn(async () => {
         setPendingMomentum(null);
         try {
@@ -104,11 +114,13 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         return send(res, 200, await readPage(office, q));
       case "/api/list":
         return send(res, 200, await readList(office, q));
-      case "/api/google":
+      case "/api/google": {
         if (req.headers["sec-fetch-site"] && req.headers["sec-fetch-site"] !== "same-origin") {
           return send(res, 403, { error: "Solo la propia oficina puede iniciar esta conexión" });
         }
-        return void res.writeHead(302, { Location: await startGCalSignIn(office), "Cache-Control": "no-store" }).end();
+        const authUrl = q.get("for") === "youtube" ? await startYouTubeSignIn(office) : await startGCalSignIn(office);
+        return void res.writeHead(302, { Location: authUrl, "Cache-Control": "no-store" }).end();
+      }
       default:
         return send(res, 404, { error: "Ruta no encontrada" });
     }

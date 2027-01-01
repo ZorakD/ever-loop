@@ -18,8 +18,11 @@ import { mobileAppUrl, mobileInboxUrl, readCreatorBible, readCuration, readStudi
 import { readEnvSettings } from "./env.ts";
 import { listStudioFloors } from "./floors.ts";
 import { isGCalReady, readGCalStatus, syncGoogleCalendar } from "./gcal.ts";
+import { readAccountTeams } from "./leftovers.ts";
+import { readRemoteAuthStatus } from "./remoteAuth.ts";
 import { readCoverSketch } from "./sketch.ts";
 import { readTeamConfig } from "./team.ts";
+import { readYouTubeStatus } from "./youtube.ts";
 import type { Office } from "./office.ts";
 import type { BuildInfo, BuildRow, IdeaRow, Page } from "./types.ts";
 
@@ -250,6 +253,9 @@ const LISTS = {
   floors: async (o: Office) => listStudioFloors(o.paths),
   sketch: async (o: Office, q: Query) => readCoverSketch(o.paths, need(q, "id")),
   gcal: async (o: Office) => readGCalStatus(o),
+  youtube: async (o: Office) => readYouTubeStatus(o),
+  remoteAuth: async (o: Office) => readRemoteAuthStatus(o.paths),
+  accountTeams: async (o: Office) => readAccountTeams(o.client, o.paths, o.sessions),
   team: async (o: Office, q: Query) => {
     const topic = q.get("topic") || activeTopic(o.paths) || o.project?.config.name || "oiga-esto";
     return readTeamConfig(o.paths, topic);
