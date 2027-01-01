@@ -141,15 +141,14 @@ export class Picture {
   readonly #size = new Vector2();
   readonly #lastWorld = new Matrix4();
   readonly #lastProj = new Matrix4();
-  #frame = 0;
   #hasShade = false;
 
   constructor() {
     this.#sheet.frustumCulled = false;
   }
 
-  /** `glow` says how much the lamps shine into the picture. */
-  take(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, glow: number): void {
+  /** `glow` says how much the lamps shine into the picture; `frozen` skips SSAO recomputation only when world motion is paused and camera is stationary. */
+  take(gl: WebGLRenderer, scene: Scene, camera: PerspectiveCamera, glow: number, frozen = false): void {
     gl.getDrawingBufferSize(this.#size);
     const { x: w, y: h } = this.#size;
     if (this.#taken.width !== w || this.#taken.height !== h) this.#resize(w, h, gl.getPixelRatio());
@@ -165,7 +164,7 @@ export class Picture {
       this.#lastWorld.copy(camera.matrixWorld);
       this.#lastProj.copy(camera.projectionMatrix);
     }
-    if (!this.#hasShade || camMoved || this.#frame++ % 14 === 0) {
+    if (!this.#hasShade || camMoved || !frozen) {
       const [shades, other] = this.#shades;
       this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
       this.#shade.uniforms.zoom!.value = camera.projectionMatrix.elements[5]! / 2;

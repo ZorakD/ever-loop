@@ -48,9 +48,17 @@ function useMedia(query: string): boolean {
 }
 
 /** The light follows the clock, unless the owner chose day or night. */
-function useLight(at: number, timeZone: string) {
+function useLight(replayAt: number | null, timeZone: string) {
   const [chosen, setChosen] = useState(() => localStorage.getItem("office light"));
-  const hour = chosen === "day" ? NOON : chosen === "night" ? MIDNIGHT : Math.floor(hourIn(timeZone, at) * 20) / 20;
+  const [clockAt, setClockAt] = useState(() => Date.now());
+  useEffect(() => {
+    if (replayAt !== null) return;
+    const t = setInterval(() => setClockAt(Date.now()), 60_000);
+    return () => clearInterval(t);
+  }, [replayAt]);
+  const at = replayAt ?? clockAt;
+  const step = replayAt !== null ? 20 : 4;
+  const hour = chosen === "day" ? NOON : chosen === "night" ? MIDNIGHT : Math.floor(hourIn(timeZone, at) * step) / step;
   const light = useMemo(() => lightAt(hour), [hour]);
   const dark = isDark(light);
   useEffect(() => {
@@ -444,7 +452,7 @@ export function Office() {
             : PANEL;
   const [dock, setDock] = useState(130);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const { light, dark, turn } = useLight(stage.replay?.at ?? Date.now(), state?.timeZone ?? "UTC");
+  const { light, dark, turn } = useLight(stage.replay?.at ?? null, state?.timeZone ?? "UTC");
   // Evening golden-hour light outside during the day so the building windows and street look warm and alive.
   const daylight = useMemo(() => (light.night > 0.4 ? light : lightAt(17.1)), [light]);
   const measure = useCallback((el: HTMLElement | null) => {

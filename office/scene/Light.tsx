@@ -24,7 +24,11 @@ const OUTAGE_FAR = new Color("#080a0f");
  * fragment even at intensity 0, so keeping a fixed pool of 4 pointLights cuts
  * fragment shader cost dramatically with zero shader recompilations.
  */
+const SHADOW_MAP_SIZE = 3072;
 const POOL_LIGHTS = 4;
+const TMP_LIGHT_ORIGIN = new Vector3();
+const TMP_LIGHT_RIGHT = new Vector3();
+const TMP_LIGHT_UP = new Vector3();
 const WARM = "#ffcb97";
 const OUTSIDE = "#ffc98a";
 const HOUSE_SPOTS: ReadonlyArray<{ at: [number, number, number]; strength: number; reach: number }> = [
@@ -132,12 +136,30 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
     key.current.target.position.y = middle;
     key.current.target.updateMatrixWorld();
     const eye = key.current.shadow.camera;
-    const baseAcross = showExterior ? 16 : 13;
-    const baseUp = showExterior ? 13.5 : 11;
-    const [across, up] = [baseAcross + 4.5 * k, baseUp + (1.5 + high / 2) * k];
+    const baseAcross = 13.5;
+    const baseUp = 11.2;
+    const [across, up] = [baseAcross + 7 * k, baseUp + (3.8 + high / 2) * k];
     if (Math.abs(eye.top - up) > 0.002 || Math.abs(eye.right - across) > 0.002) {
       Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 54 + (28 + high) * k });
       eye.updateProjectionMatrix();
+    }
+    // Lock the orthographic shadow frustum origin to exact shadow-map texel steps so static edges never shimmer.
+    key.current.updateMatrixWorld();
+    eye.updateMatrixWorld();
+    const texelX = (across * 2) / SHADOW_MAP_SIZE;
+    const texelY = (up * 2) / SHADOW_MAP_SIZE;
+    if (texelX > 0 && texelY > 0) {
+      const originInLight = TMP_LIGHT_ORIGIN.set(0, middle, 0).applyMatrix4(eye.matrixWorldInverse);
+      const snapDx = Math.round(originInLight.x / texelX) * texelX - originInLight.x;
+      const snapDy = Math.round(originInLight.y / texelY) * texelY - originInLight.y;
+      if (Math.abs(snapDx) > 1e-6 || Math.abs(snapDy) > 1e-6) {
+        TMP_LIGHT_RIGHT.setFromMatrixColumn(eye.matrixWorld, 0).multiplyScalar(-snapDx);
+        TMP_LIGHT_UP.setFromMatrixColumn(eye.matrixWorld, 1).multiplyScalar(-snapDy);
+        key.current.position.add(TMP_LIGHT_RIGHT).add(TMP_LIGHT_UP);
+        key.current.target.position.add(TMP_LIGHT_RIGHT).add(TMP_LIGHT_UP);
+        key.current.updateMatrixWorld();
+        key.current.target.updateMatrixWorld();
+      }
     }
     key.current.color.set(l.key).lerp(OUTAGE_KEY, out * 0.78);
     key.current.intensity = l.keyStrength * (1 - out * 0.84);
@@ -195,7 +217,13 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
 
     // Update the single directional shadow map every frame so character/Ori shadows match 60+ FPS motion and building transitions never pop.
     gl.shadowMap.needsUpdate = true;
-    picture.take(gl, scene, camera, ((0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k) * power);
+    picture.take(
+      gl,
+      scene,
+      camera,
+      ((0.35 + l.night * 0.65) * (1 - k) + (0.1 + dark * 0.75) * k) * power,
+      still || powerOut,
+    );
   }, 1);
 
   return (
@@ -204,14 +232,13 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
       <directionalLight
         ref={key}
         castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0003}
-        shadow-normalBias={0.025}
-        shadow-radius={2.6}
-        shadow-camera-left={-13}
-        shadow-camera-right={13}
-        shadow-camera-top={11}
-        shadow-camera-bottom={-11}
+        shadow-mapSize={[SHADOW_MAP_SIZE, SHADOW_MAP_SIZE]}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.022}
+        shadow-camera-left={-13.5}
+        shadow-camera-right={13.5}
+        shadow-camera-top={11.2}
+        shadow-camera-bottom={-11.2}
         shadow-camera-near={4}
         shadow-camera-far={48}
       />

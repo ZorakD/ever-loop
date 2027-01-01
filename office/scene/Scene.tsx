@@ -2,7 +2,7 @@
 
 import { Canvas, events, useFrame, useThree } from "@react-three/fiber";
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Group, Mesh, PCFShadowMap, PerspectiveCamera, Vector3 } from "three";
+import { Group, Mesh, PCFSoftShadowMap, PerspectiveCamera, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import type { FloorInfo } from "../server/types.ts";
 import { pictureAt } from "../ui/api.ts";
@@ -159,7 +159,7 @@ export const Scene = memo(function Scene(props: SceneProps) {
       onClick={handleSceneClick}
     >
       <Canvas
-        shadows={{ type: PCFShadowMap }}
+        shadows={{ type: PCFSoftShadowMap }}
         events={pointing}
         gl={{ antialias: false, powerPreference: "high-performance" }}
         dpr={[1, 1.5]}
