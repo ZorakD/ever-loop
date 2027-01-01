@@ -136,9 +136,9 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
     key.current.target.position.y = middle;
     key.current.target.updateMatrixWorld();
     const eye = key.current.shadow.camera;
-    const baseAcross = 13.5;
-    const baseUp = 11.2;
-    const [across, up] = [baseAcross + 7 * k, baseUp + (3.8 + high / 2) * k];
+    const baseAcross = showExterior ? 19.5 : 13.5;
+    const baseUp = showExterior ? 16.5 : 11.5;
+    const [across, up] = [baseAcross + 3.5 * k, baseUp + (1.5 + high / 2) * k];
     if (Math.abs(eye.top - up) > 0.002 || Math.abs(eye.right - across) > 0.002) {
       Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 54 + (28 + high) * k });
       eye.updateProjectionMatrix();

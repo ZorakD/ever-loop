@@ -31,8 +31,11 @@ float shade(vec3 p, vec3 n, float reach, float spin) {
   for (int i = 0; i < TAPS; i++) {
     float k = (float(i) + fract(spin * 7.3)) / float(TAPS);
     float a = float(i) * 2.399963 + spin * 6.283185;
-    vec2 o = vec2(cos(a) * pixel.x / pixel.y, sin(a)) * onScreen * k;
-    vec3 v = placeOf(at + o) - p;
+    vec2 q = at + vec2(cos(a) * pixel.x / pixel.y, sin(a)) * onScreen * k;
+    // Never sample outside the viewport or onto the far-plane backdrop, avoiding dark border bands during pan/zoom.
+    if (q.x <= pixel.x || q.x >= 1. - pixel.x || q.y <= pixel.y || q.y >= 1. - pixel.y) continue;
+    if (texture2D(depths, q).r >= 1.) continue;
+    vec3 v = placeOf(q) - p;
     float vv = dot(v, v);
     float f = max(r2 - vv, 0.);
     sum += f * f * f * max((dot(v, n) - .012 - .0006 * -p.z) / (.004 + vv), 0.);
@@ -41,28 +44,45 @@ float shade(vec3 p, vec3 n, float reach, float spin) {
 }
 void main() {
   if (texture2D(depths, at).r >= 1.) { gl_FragColor = vec4(1.); return; }
-  vec3 p = placeOf(at);
-  vec3 r = placeOf(at + vec2(pixel.x, 0.)) - p, l = p - placeOf(at - vec2(pixel.x, 0.));
-  vec3 u = placeOf(at + vec2(0., pixel.y)) - p, d = p - placeOf(at - vec2(0., pixel.y));
-  vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d));
+  vec2 safeAt = clamp(at, pixel * 1.5, 1. - pixel * 1.5);
+  vec3 p = placeOf(safeAt);
+  vec2 pr = safeAt + vec2(pixel.x, 0.), pl = safeAt - vec2(pixel.x, 0.);
+  vec2 pu = safeAt + vec2(0., pixel.y), pd = safeAt - vec2(0., pixel.y);
+  vec3 r = texture2D(depths, pr).r < 1. ? placeOf(pr) - p : vec3(1e4);
+  vec3 l = texture2D(depths, pl).r < 1. ? p - placeOf(pl) : vec3(1e4);
+  vec3 u = texture2D(depths, pu).r < 1. ? placeOf(pu) - p : vec3(1e4);
+  vec3 d = texture2D(depths, pd).r < 1. ? p - placeOf(pd) : vec3(1e4);
+  vec3 dx = abs(r.z) < abs(l.z) ? r : l;
+  vec3 dy = abs(u.z) < abs(d.z) ? u : d;
+  if (dx.x > 1e3 || dy.x > 1e3) { gl_FragColor = vec4(1.); return; }
+  vec3 cr = cross(dx, dy);
+  float cl = length(cr);
+  if (cl < 1e-7) { gl_FragColor = vec4(1.); return; }
+  vec3 n = cr / cl;
   float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
   float near = shade(p, n, .28, spin);
   float wide = shade(p, n, 1.15, spin);
   float much = mix(.3, 1., smoothstep(12., 34., -p.z));
-  gl_FragColor = vec4(clamp(1. - (near * .16 + wide * .62) * much, 0., 1.));
+  // Smoothly fade SSAO right at the 2.5% outer screen rim so objects entering the frame never pop dark occlusion.
+  vec2 edgeDist = min(at, 1. - at);
+  float rimFade = smoothstep(0.004, 0.028, min(edgeDist.x, edgeDist.y));
+  gl_FragColor = vec4(clamp(1. - (near * .16 + wide * .62) * much * rimFade, 0., 1.));
 }`;
 
-/** Smooth, but not across edges. */
+/** Smooth, but not across edges or off-screen borders. */
 const SOFTEN = /* glsl */ `
 varying vec2 at;
 uniform sampler2D from;
 uniform vec2 along;
 ${DEPTH}
 void main() {
+  if (texture2D(depths, at).r >= 1.) { gl_FragColor = vec4(1.); return; }
   float z = placeOf(at).z;
   float sum = 0., total = 0.;
   for (int i = -4; i <= 4; i++) {
     vec2 p = at + along * float(i);
+    if (p.x <= 0.001 || p.x >= 0.999 || p.y <= 0.001 || p.y >= 0.999) continue;
+    if (texture2D(depths, p).r >= 1.) continue;
     float w = exp(-float(i * i) / 9.) * max(0., 1. - abs(placeOf(p).z - z) * 5.);
     sum += texture2D(from, p).r * w;
     total += w;
@@ -104,7 +124,7 @@ uniform highp sampler2D depths;
 uniform float glows;
 void main() {
   vec3 c = texture2D(from, at).rgb;
-  float s = texture2D(shades, at).r;
+  float s = texture2D(depths, at).r < 1. ? texture2D(shades, at).r : 1.;
   // Shade is never quite black: light bounces, and warm things throw back warm light.
   c *= mix(vec3(.05, .042, .05) + c * .12, vec3(1.), s);
   c += (texture2D(glow, at).rgb * .55 + texture2D(glowWide, at).rgb * .5) * glows;
