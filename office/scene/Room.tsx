@@ -687,8 +687,41 @@ function Shelf() {
   );
 }
 
+/** Oak tambour fluting on the coffee bar: power-of-two mipmapped + 16x anisotropic texture so grazing angles never moiré. */
+const counterFlutes = () =>
+  once("counter-flutes", () => {
+    const random = dice(31);
+    const W = 2048;
+    const H = 512;
+    const count = 36;
+    const step = W / count;
+    const texture = drawn(W, H, (c) => {
+      c.fillStyle = "#3a2a1e";
+      c.fillRect(0, 0, W, H);
+      for (let i = 0; i < count; i++) {
+        const x0 = i * step;
+        const pad = step * 0.085;
+        const w = step - pad * 2;
+        const shade = (random() - 0.5) * 12;
+        const [r, g, b] = [196 + shade, 166 + shade, 129 + shade];
+        const grad = c.createLinearGradient(x0 + pad, 0, x0 + pad + w, 0);
+        grad.addColorStop(0, `rgb(${Math.round(r * 0.74)},${Math.round(g * 0.72)},${Math.round(b * 0.7)})`);
+        grad.addColorStop(0.28, `rgb(${Math.round(r)},${Math.round(g)},${Math.round(b)})`);
+        grad.addColorStop(0.72, `rgb(${Math.round(r * 0.95)},${Math.round(g * 0.94)},${Math.round(b * 0.92)})`);
+        grad.addColorStop(1, `rgb(${Math.round(r * 0.66)},${Math.round(g * 0.64)},${Math.round(b * 0.62)})`);
+        c.fillStyle = grad;
+        c.fillRect(x0 + pad, 0, w, H);
+        for (let k = 0; k < 5; k++) {
+          c.fillStyle = `rgba(98,70,46,${0.04 + random() * 0.07})`;
+          c.fillRect(x0 + pad + random() * (w - 2), 0, 1 + random() * 1.4, H);
+        }
+      }
+    });
+    texture.anisotropy = 16;
+    return new MeshPhysicalMaterial({ map: texture, roughness: 0.54 });
+  });
+
 function Lounge({ world }: { world: World }) {
-  const flutes = useMemo(() => Array.from({ length: 44 }, (_, i) => ({ m: new Matrix4().setPosition(0.29, 0.43, -1.08 + i * 0.0502) })), []);
   const tableSwitch = useRef<Group>(null!);
   useFrame(() => {
     let taken = false;
@@ -754,7 +787,9 @@ function Lounge({ world }: { world: World }) {
       ))}
       <group position={[F.counter.x, 0, F.counter.z]}>
         <Box at={[0, 0.05, 0]} size={[0.56, 0.8, 2.2]} color="#5b4433" finish="wood" round={0.004} />
-        <Many geometry={once("flute", () => new CylinderGeometry(0.023, 0.023, 0.8, 12))} color={OAK} finish="wood" things={flutes} />
+        <mesh position={[0.2815, 0.45, 0]} rotation-y={FACE.right} material={counterFlutes()} receiveShadow>
+          <planeGeometry args={[2.18, 0.78]} />
+        </mesh>
         <Box at={[0.02, 0.85, 0]} size={[0.68, 0.04, 2.28]} color="#dedbd4" finish="gloss" round={0.006} />
         {/* The espresso machine. */}
         <group position={[-0.06, 0.89, -0.5]}>
