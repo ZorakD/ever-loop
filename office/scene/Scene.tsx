@@ -20,6 +20,7 @@ import { Lighting } from "./Light.tsx";
 import { OriCat } from "./Ori.tsx";
 import { PEOPLE } from "./people/index.ts";
 import { Person, topOf } from "./Person.tsx";
+import { isCompactGpuDevice } from "./picture.ts";
 import { Room, THING_AT, type Thing } from "./Room.tsx";
 
 export interface Insets {
@@ -79,6 +80,7 @@ function shortBubbleText(text: string, max: number): string {
 
 export const Scene = memo(function Scene(props: SceneProps) {
   const { stage, chosen, things, onChoose, onMessage } = props;
+  const compactGpu = useMemo(() => isCompactGpuDevice(), []);
   const [, redraw] = useState(0);
   const [hovered, setHovered] = useState<string | null>(null);
   const personTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -161,8 +163,8 @@ export const Scene = memo(function Scene(props: SceneProps) {
       <Canvas
         shadows={{ type: PCFSoftShadowMap }}
         events={pointing}
-        gl={{ antialias: false, powerPreference: "high-performance" }}
-        dpr={[1, 1.5]}
+        gl={{ antialias: false, powerPreference: compactGpu ? "default" : "high-performance" }}
+        dpr={compactGpu ? [1, 1.35] : [1, 1.5]}
         camera={{ fov: 21, near: 2, far: FAR, position: [14, 18, 22] }}
       >
         <Rig {...props} dragging={dragging} movedPx={movedPx} handledClick={handledClick} />

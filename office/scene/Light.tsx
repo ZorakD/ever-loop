@@ -10,7 +10,7 @@ import { groundOf, heightOf, lampsOf } from "./Building.tsx";
 import { mood, setMood } from "./building/materials.ts";
 import { LAND } from "./building/shapes.tsx";
 import { drawn, setPaintPower } from "./kit.tsx";
-import { Picture } from "./picture.ts";
+import { isCompactGpuDevice, Picture } from "./picture.ts";
 
 const OUTAGE_KEY = new Color("#44546e");
 const OUTAGE_SKY = new Color("#222b3a");
@@ -24,7 +24,8 @@ const OUTAGE_FAR = new Color("#080a0f");
  * fragment even at intensity 0, so keeping a fixed pool of 4 pointLights cuts
  * fragment shader cost dramatically with zero shader recompilations.
  */
-const SHADOW_MAP_SIZE = 4096;
+const DESKTOP_SHADOW_MAP_SIZE = 4096;
+const COMPACT_SHADOW_MAP_SIZE = 2048;
 const POOL_LIGHTS = 4;
 const TMP_LIGHT_ORIGIN = new Vector3();
 const TMP_LIGHT_RIGHT = new Vector3();
@@ -71,6 +72,13 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
   const change = useRef({ from: goal, to: goal, done: 1, now: goal });
   const ground = useRef<Mesh>(null!);
   const whole = useRef(-1);
+  const compactGpu = useMemo(() => isCompactGpuDevice(), []);
+  const shadowMapSize = Math.min(
+    compactGpu ? COMPACT_SHADOW_MAP_SIZE : DESKTOP_SHADOW_MAP_SIZE,
+    gl.capabilities.maxTextureSize || DESKTOP_SHADOW_MAP_SIZE,
+  );
+  const shadowBias = shadowMapSize <= 2048 ? -0.00024 : -0.00018;
+  const shadowNormalBias = shadowMapSize <= 2048 ? 0.02 : 0.016;
   const picture = useMemo(() => new Picture(), []);
   const houseVecs = useMemo(() => HOUSE_SPOTS.map((h) => ({ ref: h, vec: new Vector3(...h.at) })), []);
   const backdrop = useMemo(
@@ -88,15 +96,15 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
 
   useLayoutEffect(() => {
     const sh = key.current.shadow;
-    sh.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
-    sh.bias = -0.00018;
-    sh.normalBias = 0.016;
+    sh.mapSize.set(shadowMapSize, shadowMapSize);
+    sh.bias = shadowBias;
+    sh.normalBias = shadowNormalBias;
     if (sh.map) {
       sh.map.dispose();
       sh.map = null;
     }
     sh.needsUpdate = true;
-  }, []);
+  }, [shadowMapSize, shadowBias, shadowNormalBias]);
 
   useEffect(() => {
     gl.toneMapping = NeutralToneMapping;
@@ -158,8 +166,8 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
     // Lock the orthographic shadow frustum origin to exact shadow-map texel steps so static edges never shimmer.
     key.current.updateMatrixWorld();
     eye.updateMatrixWorld();
-    const texelX = (across * 2) / SHADOW_MAP_SIZE;
-    const texelY = (up * 2) / SHADOW_MAP_SIZE;
+    const texelX = (across * 2) / shadowMapSize;
+    const texelY = (up * 2) / shadowMapSize;
     if (texelX > 0 && texelY > 0) {
       const originInLight = TMP_LIGHT_ORIGIN.set(0, middle, 0).applyMatrix4(eye.matrixWorldInverse);
       const snapDx = Math.round(originInLight.x / texelX) * texelX - originInLight.x;
@@ -244,10 +252,10 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
       <directionalLight
         ref={key}
         castShadow
-        shadow-mapSize-width={SHADOW_MAP_SIZE}
-        shadow-mapSize-height={SHADOW_MAP_SIZE}
-        shadow-bias={-0.00018}
-        shadow-normalBias={0.016}
+        shadow-mapSize-width={shadowMapSize}
+        shadow-mapSize-height={shadowMapSize}
+        shadow-bias={shadowBias}
+        shadow-normalBias={shadowNormalBias}
         shadow-camera-left={-13}
         shadow-camera-right={13}
         shadow-camera-top={11}

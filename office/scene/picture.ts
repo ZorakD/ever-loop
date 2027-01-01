@@ -150,8 +150,29 @@ const pass = (fragmentShader: string, uniforms: Record<string, { value: unknown 
 
 const target = (smooth = true) => new WebGLRenderTarget(1, 1, { type: HalfFloatType, format: RGBAFormat, depthBuffer: false, minFilter: smooth ? LinearFilter : NearestFilter, magFilter: smooth ? LinearFilter : NearestFilter });
 
+/**
+ * Detects phones and tablets (Android, iPhone, iPad — including iPadOS 13+ Safari
+ * which reports Macintosh with multi-touch) without false-positiving on Windows
+ * desktops or laptops driven by a mouse.
+ */
+export function isCompactGpuDevice(): boolean {
+  if (typeof window === "undefined" || typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/(Android|iPhone|iPad|iPod|Mobile)/i.test(ua)) return true;
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
+  if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse) and (hover: none)").matches) {
+    return true;
+  }
+  return false;
+}
+
 export class Picture {
-  readonly #taken = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4, depthTexture: new DepthTexture(1, 1, UnsignedIntType) });
+  readonly #compact = isCompactGpuDevice();
+  readonly #taken = new WebGLRenderTarget(1, 1, {
+    type: HalfFloatType,
+    samples: this.#compact ? 2 : 4,
+    depthTexture: new DepthTexture(1, 1, UnsignedIntType),
+  });
   readonly #shades = [target(), target()] as const;
   readonly #glow = [target(), target()] as const;
   readonly #wide = [target(), target()] as const;
@@ -238,8 +259,9 @@ export class Picture {
     this.#taken.setSize(w, h);
     this.#hasShade = false;
     const to = (targets: readonly WebGLRenderTarget[], by: number) => targets.forEach((t) => t.setSize(Math.max(1, Math.round(w / by)), Math.max(1, Math.round(h / by))));
-    // Exact integer 2x downsample avoids NearestFilter depth beat patterns along straight floor-wall seams.
-    to(this.#shades, 2);
+    // Exact integer downsample avoids NearestFilter depth beat patterns along straight floor-wall seams;
+    // phones and tablets use 3x on Retina displays to cut mobile SSAO fill-rate by 55% with zero flicker.
+    to(this.#shades, this.#compact && dense >= 1.25 ? 3 : 2);
     to(this.#glow, dense * 3);
     to(this.#wide, dense * 9);
   }
