@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .everloop/
+.vercel/
 .venv/
 __pycache__/
 *.pyc

@@ -54,25 +54,51 @@
 </head>
 <body>
   <div class="card">
-    <h1>Abriendo EverLoop en tu celular</h1>
-    <p>Confirma en la aplicación que el código de la pantalla coincida:</p>
+    <h1 id="titleBox">Abriendo EverLoop en tu celular</h1>
+    <p id="descBox">Confirma en la aplicación que el código de la pantalla coincida:</p>
     <div id="codeBox" class="code">----</div>
-    <a id="openBtn" class="btn" href="everloop://auth">Abrir EverLoop y autorizar</a>
-    <p style="font-size: 12.5px">Cifrado de extremo a extremo · Caduca en 90 segundos.</p>
+    <a id="openBtn" class="btn" href="everloop://auth">Abrir EverLoop</a>
+    <p id="footBox" style="font-size: 12.5px">Cifrado de extremo a extremo · El fragmento nunca sale de tu dispositivo.</p>
   </div>
   <script>
     (function () {
       var hash = location.hash ? location.hash.slice(1) : "";
+      history.replaceState(null, "", location.pathname);
       var params = new URLSearchParams(hash);
-      var id = params.get("id") || "";
-      var pub = params.get("pub") || "";
-      var code = params.get("code") || "";
-      var host = params.get("host") || "";
+      var isAndroid = /android/i.test(navigator.userAgent || "");
+      var tok = (params.get("token") || "").trim();
+
+      if (tok) {
+        document.getElementById("titleBox").textContent = "Conectando EverLoop Studio";
+        document.getElementById("descBox").textContent = "Toca el botón naranja si la aplicación no se abre sola:";
+        document.getElementById("codeBox").style.display = "none";
+        document.getElementById("openBtn").textContent = "Abrir EverLoop en tu celular";
+        var connectQs = new URLSearchParams();
+        connectQs.set("token", tok);
+        if (params.get("ak")) connectQs.set("ak", params.get("ak"));
+        if (params.get("gk")) connectQs.set("gk", params.get("gk"));
+        var connectDeep = isAndroid
+          ? "intent://connect?" + connectQs.toString() + "#Intent;scheme=everloop;package=com.pedrodiaz.everloopideas;end"
+          : "everloop://connect?" + connectQs.toString();
+        document.getElementById("openBtn").setAttribute("href", connectDeep);
+        setTimeout(function () { location.href = connectDeep; }, 80);
+        return;
+      }
+
+      var id = (params.get("id") || "").trim();
+      var pub = (params.get("pub") || "").trim();
+      var code = (params.get("code") || "").trim();
+      var host = (params.get("host") || "").trim();
       if (code) document.getElementById("codeBox").textContent = code;
-      var deep = "everloop://auth?" + new URLSearchParams({ id: id, pub: pub, code: code, host: host }).toString();
-      document.getElementById("openBtn").setAttribute("href", deep);
+      document.getElementById("openBtn").textContent = "Abrir EverLoop y autorizar";
+      document.getElementById("footBox").textContent = "Cifrado de extremo a extremo · Caduca en 90 segundos.";
+      var authQs = new URLSearchParams({ id: id, pub: pub, code: code, host: host }).toString();
+      var authDeep = isAndroid
+        ? "intent://auth?" + authQs + "#Intent;scheme=everloop;package=com.pedrodiaz.everloopideas;end"
+        : "everloop://auth?" + authQs;
+      document.getElementById("openBtn").setAttribute("href", authDeep);
       if (id && pub) {
-        location.replace(deep);
+        setTimeout(function () { location.href = authDeep; }, 80);
       }
     })();
   </script>

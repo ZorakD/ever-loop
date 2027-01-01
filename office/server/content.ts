@@ -736,19 +736,34 @@ export function mobileAppUrl(paths: Paths): string | null {
   }
 }
 
+function mobileQrBridgeBase(paths: Paths): string | null {
+  const file = join(paths.root, ".everloop", "mobile-app.json");
+  if (!existsSync(file)) return null;
+  try {
+    const raw = JSON.parse(readFileSync(file, "utf8")) as { studioUrl?: string; url?: string };
+    if (raw.studioUrl?.trim()) return `${raw.studioUrl.trim().replace(/\/+$/, "")}/qr-open.html`;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Genera una página HTML local (en .everloop/, ignorado por git) con un QR
  * que conecta la app móvil con el token de GitHub sin enviarlo por red.
  */
 export async function createMobileQrPage(o: Office): Promise<string> {
   const appUrl = mobileAppUrl(o.paths);
+  const qrBridge = mobileQrBridgeBase(o.paths);
   const token = process.env.EVERLOOP_GITHUB_TOKEN?.trim();
   if (!token) throw new Error("falta EVERLOOP_GITHUB_TOKEN en Equipo y ajustes -> Llaves y tokens");
 
   const connectQuery = buildMobileConnectParams(o.paths.root).toString();
-  const bridgeUrl = appUrl
-    ? `${appUrl}/open.html#${connectQuery}`
-    : `everloop://connect?${connectQuery}`;
+  const bridgeUrl = qrBridge
+    ? `${qrBridge}#${connectQuery}`
+    : appUrl
+      ? `${appUrl}/open.html#token=${encodeURIComponent(token)}`
+      : `everloop://connect?${connectQuery}`;
   const androidQrSvg = await QRCode.toString(bridgeUrl, { type: "svg", margin: 2, width: 260, color: { dark: "#171412", light: "#ffffff" } });
   const webQrSvg = appUrl
     ? await QRCode.toString(`${appUrl}/#token=${encodeURIComponent(token)}`, { type: "svg", margin: 2, width: 210, color: { dark: "#171412", light: "#ffffff" } })
