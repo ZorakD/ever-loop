@@ -17,59 +17,65 @@ vec3 placeOf(vec2 p) {
   return v.xyz / v.w;
 }`;
 
-/** How much of the light from everywhere is kept away by what is near. */
+/**
+ * Noise-free symmetric paired-horizon ambient occlusion:
+ * - Zero per-pixel random noise (`gl_FragCoord`), so rotating/dragging the 3D camera never flickers or boils.
+ * - Paired opposite taps (`+o` and `-o`) cancel out on any flat tilted wall, floor, leaf, or book spine (`d1 + d2 == 0`),
+ *   responding only to true concave corners while rejecting thin foreground silhouettes without dark halos or black blotches.
+ */
 const SHADE = /* glsl */ `
 varying vec2 at;
 uniform vec2 pixel;
 uniform float zoom;
 ${DEPTH}
-const int TAPS = 7;
-float shade(vec3 p, vec3 n, float reach, float spin) {
-  float r2 = reach * reach;
-  float onScreen = min(reach * zoom / -p.z, .12);
-  float sum = 0.;
-  for (int i = 0; i < TAPS; i++) {
-    float k = (float(i) + fract(spin * 7.3)) / float(TAPS);
-    float a = float(i) * 2.399963 + spin * 6.283185;
-    vec2 q = at + vec2(cos(a) * pixel.x / pixel.y, sin(a)) * onScreen * k;
-    // Never sample outside the viewport or onto the far-plane backdrop, avoiding dark border bands during pan/zoom.
-    if (q.x <= pixel.x || q.x >= 1. - pixel.x || q.y <= pixel.y || q.y >= 1. - pixel.y) continue;
-    if (texture2D(depths, q).r >= 1.) continue;
-    vec3 v = placeOf(q) - p;
-    float vv = dot(v, v);
-    float f = max(r2 - vv, 0.);
-    sum += f * f * f * max((dot(v, n) - .012 - .0006 * -p.z) / (.004 + vv), 0.);
-  }
-  return sum * 5. / (r2 * r2 * r2 * float(TAPS));
+
+float pairOcc(float z0, vec2 dir, float radiusUv, float maxThick) {
+  vec2 q1 = at + dir * radiusUv;
+  vec2 q2 = at - dir * radiusUv;
+  if (q1.x <= 0.002 || q1.x >= 0.998 || q1.y <= 0.002 || q1.y >= 0.998) return 0.;
+  if (q2.x <= 0.002 || q2.x >= 0.998 || q2.y <= 0.002 || q2.y >= 0.998) return 0.;
+  float r1 = texture2D(depths, q1).r;
+  float r2 = texture2D(depths, q2).r;
+  if (r1 >= 1. || r2 >= 1.) return 0.;
+  float d1 = placeOf(q1).z - z0;
+  float d2 = placeOf(q2).z - z0;
+  // Reject silhouette jumps so foreground chairs, leaves, and shelves never cast dark halos onto backgrounds.
+  float w1 = 1. - smoothstep(maxThick * 0.65, maxThick, abs(d1));
+  float w2 = 1. - smoothstep(maxThick * 0.65, maxThick, abs(d2));
+  float concave = (d1 + d2) * w1 * w2;
+  return smoothstep(0.014, maxThick * 0.52, concave);
 }
+
 void main() {
   if (texture2D(depths, at).r >= 1.) { gl_FragColor = vec4(1.); return; }
-  vec2 safeAt = clamp(at, pixel * 1.5, 1. - pixel * 1.5);
-  vec3 p = placeOf(safeAt);
-  vec2 pr = safeAt + vec2(pixel.x, 0.), pl = safeAt - vec2(pixel.x, 0.);
-  vec2 pu = safeAt + vec2(0., pixel.y), pd = safeAt - vec2(0., pixel.y);
-  vec3 r = texture2D(depths, pr).r < 1. ? placeOf(pr) - p : vec3(1e4);
-  vec3 l = texture2D(depths, pl).r < 1. ? p - placeOf(pl) : vec3(1e4);
-  vec3 u = texture2D(depths, pu).r < 1. ? placeOf(pu) - p : vec3(1e4);
-  vec3 d = texture2D(depths, pd).r < 1. ? p - placeOf(pd) : vec3(1e4);
-  vec3 dx = abs(r.z) < abs(l.z) ? r : l;
-  vec3 dy = abs(u.z) < abs(d.z) ? u : d;
-  if (dx.x > 1e3 || dy.x > 1e3) { gl_FragColor = vec4(1.); return; }
-  vec3 cr = cross(dx, dy);
-  float cl = length(cr);
-  if (cl < 1e-7) { gl_FragColor = vec4(1.); return; }
-  vec3 n = cr / cl;
-  float spin = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))));
-  float near = shade(p, n, .28, spin);
-  float wide = shade(p, n, 1.15, spin);
-  float much = mix(.3, 1., smoothstep(12., 34., -p.z));
-  // Smoothly fade SSAO right at the 2.5% outer screen rim so objects entering the frame never pop dark occlusion.
+  vec3 p = placeOf(at);
+  float z0 = p.z;
+  float aspect = pixel.x / pixel.y;
+
+  float tightUv = clamp(0.16 * zoom / -z0, 0.002, 0.026);
+  float wideUv = clamp(0.42 * zoom / -z0, 0.004, 0.056);
+
+  float sumTight = 0.;
+  float sumWide = 0.;
+  for (int i = 0; i < 8; i++) {
+    float a1 = float(i) * 0.3926991;
+    vec2 dir1 = vec2(cos(a1) * aspect, sin(a1));
+    sumTight += pairOcc(z0, dir1, tightUv, 0.22);
+
+    float a2 = a1 + 0.1963495;
+    vec2 dir2 = vec2(cos(a2) * aspect, sin(a2));
+    sumWide += pairOcc(z0, dir2, wideUv, 0.50);
+  }
+
+  float occ = (sumTight * 0.45 + sumWide * 0.55) * 0.125;
+  float distFade = mix(0.45, 0.85, smoothstep(10., 32., -z0));
   vec2 edgeDist = min(at, 1. - at);
-  float rimFade = smoothstep(0.004, 0.028, min(edgeDist.x, edgeDist.y));
-  gl_FragColor = vec4(clamp(1. - (near * .16 + wide * .62) * much * rimFade, 0., 1.));
+  float rimFade = smoothstep(0.004, 0.03, min(edgeDist.x, edgeDist.y));
+  // Subtle, isotropic architectural corner grounding (never blotchy or dark, zero flicker on 3D orbit).
+  gl_FragColor = vec4(clamp(1. - occ * 0.24 * distFade * rimFade, 0.82, 1.));
 }`;
 
-/** Smooth, but not across edges or off-screen borders. */
+/** Smooth across neighbors on the same surface, never across silhouettes or sky. */
 const SOFTEN = /* glsl */ `
 varying vec2 at;
 uniform sampler2D from;
@@ -83,7 +89,8 @@ void main() {
     vec2 p = at + along * float(i);
     if (p.x <= 0.001 || p.x >= 0.999 || p.y <= 0.001 || p.y >= 0.999) continue;
     if (texture2D(depths, p).r >= 1.) continue;
-    float w = exp(-float(i * i) / 9.) * max(0., 1. - abs(placeOf(p).z - z) * 5.);
+    float dz = abs(placeOf(p).z - z);
+    float w = exp(-float(i * i) / 10.) * (1. - smoothstep(0.06, 0.28, dz));
     sum += texture2D(from, p).r * w;
     total += w;
   }
@@ -189,7 +196,7 @@ export class Picture {
       this.#shade.uniforms.pixel!.value.set(1 / shades.width, 1 / shades.height);
       this.#shade.uniforms.zoom!.value = camera.projectionMatrix.elements[5]! / 2;
       this.#run(gl, this.#shade, shades);
-      this.#twice(gl, this.#soften, shades, other, 1);
+      this.#twice(gl, this.#soften, shades, other, 1.35);
       this.#hasShade = true;
     }
 
@@ -231,7 +238,8 @@ export class Picture {
     this.#taken.setSize(w, h);
     this.#hasShade = false;
     const to = (targets: readonly WebGLRenderTarget[], by: number) => targets.forEach((t) => t.setSize(Math.max(1, Math.round(w / by)), Math.max(1, Math.round(h / by))));
-    to(this.#shades, dense * 1.75);
+    // Exact integer 2x downsample avoids NearestFilter depth beat patterns along straight floor-wall seams.
+    to(this.#shades, 2);
     to(this.#glow, dense * 3);
     to(this.#wide, dense * 9);
   }

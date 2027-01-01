@@ -1,5 +1,5 @@
 import { useFrame, useThree } from "@react-three/fiber";
-import { useEffect, useMemo, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import { BackSide, Color, NeutralToneMapping, PMREMGenerator, ShaderMaterial, SphereGeometry, Vector3, type DirectionalLight, type HemisphereLight, type Mesh, type PerspectiveCamera, type PointLight } from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import type { DesignId } from "../world/designs.ts";
@@ -24,7 +24,7 @@ const OUTAGE_FAR = new Color("#080a0f");
  * fragment even at intensity 0, so keeping a fixed pool of 4 pointLights cuts
  * fragment shader cost dramatically with zero shader recompilations.
  */
-const SHADOW_MAP_SIZE = 3072;
+const SHADOW_MAP_SIZE = 4096;
 const POOL_LIGHTS = 4;
 const TMP_LIGHT_ORIGIN = new Vector3();
 const TMP_LIGHT_RIGHT = new Vector3();
@@ -86,6 +86,18 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
     [],
   );
 
+  useLayoutEffect(() => {
+    const sh = key.current.shadow;
+    sh.mapSize.set(SHADOW_MAP_SIZE, SHADOW_MAP_SIZE);
+    sh.bias = -0.00018;
+    sh.normalBias = 0.016;
+    if (sh.map) {
+      sh.map.dispose();
+      sh.map = null;
+    }
+    sh.needsUpdate = true;
+  }, []);
+
   useEffect(() => {
     gl.toneMapping = NeutralToneMapping;
     gl.shadowMap.autoUpdate = false;
@@ -136,9 +148,9 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
     key.current.target.position.y = middle;
     key.current.target.updateMatrixWorld();
     const eye = key.current.shadow.camera;
-    const baseAcross = showExterior ? 19.5 : 13.5;
-    const baseUp = showExterior ? 16.5 : 11.5;
-    const [across, up] = [baseAcross + 3.5 * k, baseUp + (1.5 + high / 2) * k];
+    const baseAcross = showExterior ? 17.5 : 13.0;
+    const baseUp = showExterior ? 14.8 : 11.0;
+    const [across, up] = [baseAcross + 4.5 * k, baseUp + (2.2 + high / 2) * k];
     if (Math.abs(eye.top - up) > 0.002 || Math.abs(eye.right - across) > 0.002) {
       Object.assign(eye, { left: -across, right: across, top: up, bottom: -up, far: 54 + (28 + high) * k });
       eye.updateProjectionMatrix();
@@ -232,13 +244,14 @@ export function Lighting({ inside, outside, stage, design, showExterior, still, 
       <directionalLight
         ref={key}
         castShadow
-        shadow-mapSize={[SHADOW_MAP_SIZE, SHADOW_MAP_SIZE]}
-        shadow-bias={-0.00025}
-        shadow-normalBias={0.022}
-        shadow-camera-left={-13.5}
-        shadow-camera-right={13.5}
-        shadow-camera-top={11.2}
-        shadow-camera-bottom={-11.2}
+        shadow-mapSize-width={SHADOW_MAP_SIZE}
+        shadow-mapSize-height={SHADOW_MAP_SIZE}
+        shadow-bias={-0.00018}
+        shadow-normalBias={0.016}
+        shadow-camera-left={-13}
+        shadow-camera-right={13}
+        shadow-camera-top={11}
+        shadow-camera-bottom={-11}
         shadow-camera-near={4}
         shadow-camera-far={48}
       />

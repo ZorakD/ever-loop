@@ -135,7 +135,7 @@ function Walls() {
         );
       })}
       {/* A thin line where walls meet the floor. */}
-      <Box at={[cx, 0, back + 0.008]} size={[right - left, 0.07, 0.016]} color={PAPER} finish="satin" round={0.003} />
+      <Box at={[cx, 0, back + 0.008]} size={[right - left, 0.07, 0.016]} color={PAPER} finish="satin" round={0.003} castShadow={false} />
       <Slats />
     </>
   );
@@ -567,7 +567,7 @@ function Fig({ at, tall = 1.7, seed = 3 }: { at: Vec; tall?: number; seed?: numb
     <group position={at}>
       <Pot r={0.24} h={0.4} color="#d6d0c5" />
       <Rod at={[0, 0.34, 0]} r={0.018} top={0.01} h={tall - 0.5} color="#6b5442" />
-      <Many geometry={leaf(0.62)} things={things} finish="satin" sides />
+      <Many geometry={leaf(0.62)} things={things} finish="satin" sides receiveShadow={false} />
     </group>
   );
 }
@@ -590,7 +590,7 @@ function Olive({ at, seed = 8 }: { at: Vec; seed?: number }) {
       <Wire through={[[0, 0.36, 0], [0.03, 0.75, 0.02], [-0.02, 1.1, 0], [0.02, 1.55, 0.01]]} r={0.022} color="#7d6a55" />
       <Wire through={[[-0.01, 1.05, 0], [0.12, 1.3, 0.05], [0.22, 1.55, 0.08]]} r={0.011} color="#7d6a55" />
       <Wire through={[[-0.01, 1.0, 0], [-0.14, 1.28, -0.04], [-0.2, 1.52, -0.1]]} r={0.011} color="#7d6a55" />
-      <Many geometry={leaf(0.34)} things={things} finish="satin" sides />
+      <Many geometry={leaf(0.34)} things={things} finish="satin" sides receiveShadow={false} />
     </group>
   );
 }
@@ -601,7 +601,7 @@ function Fern({ at, size = 1, seed = 4 }: { at: Vec; size?: number; seed?: numbe
   return (
     <group position={at} scale={size}>
       <Pot r={0.09} h={0.17} color={PAPER} />
-      <Many geometry={leaf(0.3)} things={things} finish="satin" sides />
+      <Many geometry={leaf(0.3)} things={things} finish="satin" sides receiveShadow={false} />
     </group>
   );
 }
