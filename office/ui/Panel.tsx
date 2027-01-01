@@ -1,5 +1,5 @@
 import {
-  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, Eye, EyeOff, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Layers, Lightbulb, ListChecks, Lock,
+  Activity, BookMarked, Bot, Building2, CalendarClock, CalendarCheck, Check, ChevronLeft, ChevronRight, CirclePause, CirclePlay, ClipboardCheck, Cpu, DollarSign, Download, Eye, EyeOff, FileText, FolderOpen, HeartPulse, History, Home, KeyRound, Layers, Lightbulb, ListChecks, Lock, Mail,
   MapPin, MessageCircle, NotebookText, Monitor, MonitorPlay, OctagonX, PackageCheck, Palette, Pencil, Plus, QrCode, RefreshCw, RotateCcw, ScrollText, Signpost, TrendingUp, TriangleAlert, UserRound, Wrench,
 } from "lucide-react";
 import { useEffect, useId, useState } from "react";
@@ -1798,11 +1798,15 @@ function RemoteAuthSetupCard() {
   const [editingPass, setEditingPass] = useState(false);
   const [pass1, setPass1] = useState("");
   const [pass2, setPass2] = useState("");
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [appPass, setAppPass] = useState("");
 
   if (!state.vault?.hasToken) return null;
 
   const mismatch = pass2.length > 0 && pass1 !== pass2;
   const canSave = pass1.trim().length >= 8 && pass1 === pass2 && !busy;
+  const cleanAppPassLen = appPass.replace(/\s+/g, "").length;
+  const canSaveEmail = cleanAppPassLen === 16 && !busy;
 
   const onSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1815,19 +1819,36 @@ function RemoteAuthSetupCard() {
     }
   };
 
+  const onSaveEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canSaveEmail) return;
+    if (await act({ action: "save-email-recovery", appPassword: appPass.replace(/\s+/g, "") }, "stay")) {
+      setAppPass("");
+      setEditingEmail(false);
+      status.again();
+    }
+  };
+
   return (
     <section className="vault-card">
-      <h3>Acceso remoto en Vercel (QR + Contraseña Maestra)</h3>
+      <h3>Acceso remoto en Vercel (QR + Correo + Contraseña Maestra)</h3>
       <p>
-        Inicia sesión desde tu iPad o un equipo prestado escaneando un QR con tu app Android <b>EverLoop</b>, o usando tu <b>Contraseña Maestra</b> de emergencia (cifrado <code>AES-256-GCM</code> de conocimiento cero) si algún día desinstalas la app.
+        Entra desde tu iPad o un equipo prestado escaneando un QR con tu app Android <b>EverLoop</b>, recibiendo un <b>código de 6 dígitos en tu Gmail</b> o usando tu <b>Contraseña Maestra</b>.
       </p>
       <Loaded from={status}>
         {(st) => (
           <>
-            <p className="note" style={{ margin: "4px 0 8px" }}>
+            <p className="note" style={{ margin: "4px 0 4px" }}>
+              <b>Contraseña Maestra:</b>{" "}
               {st.hasMasterVault
-                ? `Respaldo cifrado activo en ${st.repoSlug ?? "GitHub privado"}${st.updatedAt ? ` · actualizado el ${day(st.updatedAt, state.timeZone)}` : ""}.`
-                : "Aún no has configurado tu Contraseña Maestra de emergencia."}
+                ? `Activa en ${st.repoSlug ?? "GitHub privado"}${st.updatedAt ? ` · actualizada el ${day(st.updatedAt, state.timeZone)}` : ""} ✓`
+                : "Sin configurar."}
+            </p>
+            <p className="note" style={{ margin: "0 0 8px" }}>
+              <b>Código al correo ({st.ownerEmail}):</b>{" "}
+              {st.hasEmailRecovery
+                ? `Activo y verificado con Google${st.emailUpdatedAt ? ` · actualizado el ${day(st.emailUpdatedAt, state.timeZone)}` : ""} ✓`
+                : "Sin configurar."}
             </p>
             {editingPass ? (
               <form className="form key-form" onSubmit={(e) => void onSave(e)}>
@@ -1871,8 +1892,51 @@ function RemoteAuthSetupCard() {
                   </button>
                 </div>
               </form>
+            ) : editingEmail ? (
+              <form className="form key-form" onSubmit={(e) => void onSaveEmail(e)}>
+                <p className="note" style={{ margin: 0, fontSize: 12.5 }}>
+                  1. Abre{" "}
+                  <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noreferrer noopener">
+                    Contraseñas de aplicación de Google ↗
+                  </a>{" "}
+                  con tu cuenta <b>{st.ownerEmail}</b> (requiere tener activa la Verificación en 2 pasos de Google).
+                  <br />
+                  2. Crea una con el nombre <b>EverLoop</b> y pega abajo las 16 letras (puedes pegarla con o sin espacios):
+                </p>
+                <div className="field">
+                  <label htmlFor="gmail-app-pass">Contraseña de aplicación de Gmail (16 letras)</label>
+                  <input
+                    id="gmail-app-pass"
+                    type="password"
+                    autoFocus
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="abcd efgh ijkl mnop"
+                    value={appPass}
+                    onChange={(e) => setAppPass(e.target.value)}
+                  />
+                </div>
+                <div className="buttons">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAppPass("");
+                      setEditingEmail(false);
+                    }}
+                  >
+                    Cancelar
+                  </button>
+                  <button type="submit" className="primary" disabled={!canSaveEmail}>
+                    {busy ? "Verificando con Gmail..." : "Verificar con Gmail y activar"}
+                  </button>
+                </div>
+              </form>
             ) : (
               <div className="buttons">
+                <button type="button" disabled={busy} onClick={() => setEditingEmail(true)}>
+                  <Mail size={14} aria-hidden />
+                  {st.hasEmailRecovery ? "Cambiar rescate por correo" : "Activar rescate por correo"}
+                </button>
                 <button type="button" disabled={busy} onClick={() => setEditingPass(true)}>
                   <Lock size={14} aria-hidden />
                   {st.hasMasterVault ? "Cambiar Contraseña Maestra" : "Configurar Contraseña Maestra"}

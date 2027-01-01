@@ -21,7 +21,7 @@ import { updateBudgetLimits } from "./budget.ts";
 import { renameStudioFloor, setFloorArchived } from "./floors.ts";
 import { disconnectGCal, isGCalReady, saveGCalKey, syncGoogleCalendar } from "./gcal.ts";
 import { archiveUnusedTeams } from "./leftovers.ts";
-import { saveMasterPasswordToVault } from "./remoteAuth.ts";
+import { OWNER_RECOVERY_EMAIL, saveEmailRecoveryToVault, saveMasterPasswordToVault } from "./remoteAuth.ts";
 import { checkGeminiKey, generateCoverSketch, SKETCH_ASPECTS } from "./sketch.ts";
 import { evaluateIdeaUpdateMomentum, evaluatePromotionMomentum, evaluateSessionStartMomentum, setPendingMomentum } from "./momentum.ts";
 import { updateTeamMember } from "./team.ts";
@@ -186,6 +186,10 @@ export const actionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("save-master-password"),
     password: z.string().trim().min(8, "elige una Contraseña Maestra de al menos 8 caracteres").max(200),
+  }),
+  z.object({
+    action: z.literal("save-email-recovery"),
+    appPassword: z.string().trim().min(16, "pega las 16 letras de tu Contraseña de aplicación de Google").max(64),
   }),
   z.object({
     action: z.literal("unlock-remote-session"),
@@ -774,6 +778,11 @@ export async function act(o: Office, a: z.output<typeof actionSchema>): Promise<
     case "save-master-password": {
       await saveMasterPasswordToVault(paths, a.password);
       return "Contraseña Maestra guardada con cifrado AES-256-GCM en tu bóveda privada de GitHub.";
+    }
+
+    case "save-email-recovery": {
+      await saveEmailRecoveryToVault(paths, a.appPassword);
+      return `Rescate por correo verificado con Google y activado exclusivamente para ${OWNER_RECOVERY_EMAIL}.`;
     }
 
     case "unlock-remote-session": {

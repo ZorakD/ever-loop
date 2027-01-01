@@ -83,7 +83,8 @@ export function handler({ office, port, page, dev }: Handlers): RequestListener 
         parsed.data.action === "youtube-key" ||
         parsed.data.action === "youtube-disconnect" ||
         parsed.data.action === "test-gemini-key" ||
-        parsed.data.action === "save-master-password"
+        parsed.data.action === "save-master-password" ||
+        parsed.data.action === "save-email-recovery"
       ) {
         return send(res, 200, { said: await act(office, parsed.data) });
       }

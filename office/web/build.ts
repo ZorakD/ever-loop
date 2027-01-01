@@ -46,6 +46,7 @@ const HERE: Record<string, string> = {
   http: "http",
   child_process: "child_process",
   net: "small",
+  tls: "small",
   os: "small",
   url: "small",
   util: "small",

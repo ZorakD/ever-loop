@@ -37,3 +37,6 @@ export const createInterface = (): never => {
   throw new Error("there is no terminal here");
 };
 export const emitKeypressEvents = createInterface;
+export const connect = (): never => {
+  throw new Error("TLS sockets only run on the Node.js server");
+};

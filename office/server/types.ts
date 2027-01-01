@@ -553,5 +553,8 @@ export interface MasterVaultEnvelope {
 export interface RemoteAuthStatus {
   hasMasterVault: boolean;
   updatedAt: string | null;
+  hasEmailRecovery: boolean;
+  emailUpdatedAt: string | null;
+  ownerEmail: string;
   repoSlug: string | null;
 }

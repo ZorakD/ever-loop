@@ -1,4 +1,4 @@
-import { KeyRound, Laptop, Lock, QrCode, RefreshCw, ShieldAlert, Smartphone } from "lucide-react";
+import { KeyRound, Laptop, Lock, Mail, QrCode, RefreshCw, ShieldAlert, Smartphone } from "lucide-react";
 import QRCode from "qrcode";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MasterVaultEnvelope } from "../server/types.ts";
@@ -157,7 +157,7 @@ export function RemoteLoginModal({
   onUnlocked(): Promise<void>;
   onManualKeys(): void;
 }) {
-  const [tab, setTab] = useState<"qr" | "master">("qr");
+  const [tab, setTab] = useState<"qr" | "email" | "master">("qr");
   const [deviceMode, setDeviceMode] = useState<"own" | "guest">("own");
   const [qrSvg, setQrSvg] = useState<string | null>(null);
   const [pinCode, setPinCode] = useState<string>("----");
@@ -166,6 +166,14 @@ export function RemoteLoginModal({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+
+  // Email 6-digit OTP tab state
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [maskedEmail, setMaskedEmail] = useState<string>("pj***@gmail.com");
+  const [emailSent, setEmailSent] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [emailCooldown, setEmailCooldown] = useState(0);
+  const [otpCode, setOtpCode] = useState("");
 
   // Master password tab state
   const [masterPass, setMasterPass] = useState("");
@@ -247,7 +255,83 @@ export function RemoteLoginModal({
 
   useEffect(() => {
     void generateNewQr();
+    void fetch("/api/email-auth", { headers: { accept: "application/json" } })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as { configured?: boolean; maskedEmail?: string | null };
+        setEmailConfigured(Boolean(data.configured));
+        if (data.maskedEmail) setMaskedEmail(data.maskedEmail);
+      })
+      .catch(() => setEmailConfigured(false));
   }, [generateNewQr]);
+
+  useEffect(() => {
+    if (emailCooldown <= 0) return;
+    const t = setInterval(() => setEmailCooldown((c) => Math.max(0, c - 1)), 1000);
+    return () => clearInterval(t);
+  }, [emailCooldown]);
+
+  const handleSendEmailCode = async () => {
+    if (sendingEmail || unlocking || emailCooldown > 0) return;
+    setErrorMsg(null);
+    setSendingEmail(true);
+    setStatusMsg(`Enviando código de 6 dígitos a ${maskedEmail}...`);
+    try {
+      const res = await fetch("/api/email-auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ step: "send" }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        sent?: boolean;
+        maskedEmail?: string;
+        cooldownSec?: number;
+        error?: string;
+      };
+      if (!res.ok || !data.sent) {
+        throw new Error(data.error || `No se pudo enviar el código (HTTP ${res.status}).`);
+      }
+      if (data.maskedEmail) setMaskedEmail(data.maskedEmail);
+      setEmailSent(true);
+      setEmailCooldown(data.cooldownSec ?? 45);
+      setOtpCode("");
+      setStatusMsg(`Código enviado a ${data.maskedEmail ?? maskedEmail}. Revisa tu bandeja principal (vence en 5 min).`);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setStatusMsg(null);
+    } finally {
+      setSendingEmail(false);
+    }
+  };
+
+  const handleVerifyEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = otpCode.replace(/\D+/g, "").slice(0, 6);
+    if (clean.length !== 6 || unlocking) return;
+    setErrorMsg(null);
+    setUnlocking(true);
+    setStatusMsg("Verificando código de un solo uso...");
+    try {
+      const res = await fetch("/api/email-auth", {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json" },
+        body: JSON.stringify({ step: "verify", code: clean }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        bundle?: UnlockedPayload;
+        error?: string;
+      };
+      if (!res.ok || !data.ok || !data.bundle) {
+        throw new Error(data.error || "Código inválido.");
+      }
+      await completeUnlock(data.bundle);
+    } catch (err) {
+      setErrorMsg((err as Error).message);
+      setUnlocking(false);
+      setStatusMsg(null);
+    }
+  };
 
   // Countdown & polling while on QR tab
   useEffect(() => {
@@ -438,15 +522,43 @@ export function RemoteLoginModal({
           </p>
         )}
 
-        {/* Pestañas: QR vs Contraseña Maestra */}
+        {/* Pestañas: QR vs Correo vs Contraseña Maestra */}
         <div className="tabs" style={{ margin: 0 }}>
-          <button type="button" aria-pressed={tab === "qr"} onClick={() => setTab("qr")}>
+          <button
+            type="button"
+            aria-pressed={tab === "qr"}
+            onClick={() => {
+              setErrorMsg(null);
+              setStatusMsg(null);
+              setTab("qr");
+            }}
+          >
             <QrCode size={14} aria-hidden style={{ verticalAlign: "-2px", marginRight: 5 }} />
-            Escanear QR (App)
+            QR App
           </button>
-          <button type="button" aria-pressed={tab === "master"} onClick={() => setTab("master")}>
+          <button
+            type="button"
+            aria-pressed={tab === "email"}
+            onClick={() => {
+              setErrorMsg(null);
+              setStatusMsg(null);
+              setTab("email");
+            }}
+          >
+            <Mail size={14} aria-hidden style={{ verticalAlign: "-2px", marginRight: 5 }} />
+            Código al correo
+          </button>
+          <button
+            type="button"
+            aria-pressed={tab === "master"}
+            onClick={() => {
+              setErrorMsg(null);
+              setStatusMsg(null);
+              setTab("master");
+            }}
+          >
             <Lock size={14} aria-hidden style={{ verticalAlign: "-2px", marginRight: 5 }} />
-            Contraseña Maestra
+            Contraseña
           </button>
         </div>
 
@@ -506,6 +618,66 @@ export function RemoteLoginModal({
               </div>
             )}
           </div>
+        ) : tab === "email" ? (
+          emailConfigured === false ? (
+            <div style={{ display: "grid", gap: 10 }}>
+              <p className="note" style={{ margin: 0, fontSize: 13, lineHeight: 1.45 }}>
+                Aún no has activado el rescate por correo. Entra una vez con QR o Contraseña Maestra (o desde tu PC principal), abre <b>Equipo y ajustes › Llaves y tokens</b> y pega las 16 letras de tu Contraseña de aplicación de Google.
+              </p>
+            </div>
+          ) : !emailSent ? (
+            <div style={{ display: "grid", gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--soft)", lineHeight: 1.45 }}>
+                Enviaremos un código de 6 dígitos de un solo uso exclusivamente a tu correo autorizado (<b>{maskedEmail}</b>). Así no tienes que abrir tu cuenta de Google en este navegador.
+              </p>
+              <button
+                type="button"
+                className="primary wide"
+                disabled={sendingEmail || unlocking || emailConfigured === null}
+                onClick={() => void handleSendEmailCode()}
+              >
+                <Mail size={15} aria-hidden />
+                {sendingEmail ? "Enviando código a tu Gmail..." : `Enviar código a ${maskedEmail}`}
+              </button>
+            </div>
+          ) : (
+            <form className="form" onSubmit={(e) => void handleVerifyEmailCode(e)}>
+              <div className="field">
+                <label htmlFor="otp-code-input">Código de 6 dígitos enviado a {maskedEmail}</label>
+                <input
+                  id="otp-code-input"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  autoFocus
+                  maxLength={6}
+                  placeholder="000000"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/\D+/g, "").slice(0, 6))}
+                  style={{
+                    fontSize: 22,
+                    letterSpacing: "0.28em",
+                    textAlign: "center",
+                    fontWeight: 700,
+                  }}
+                />
+              </div>
+              <button type="submit" className="primary wide" disabled={unlocking || otpCode.length !== 6}>
+                {unlocking ? "Verificando y restaurando..." : "Verificar código y restaurar estudio"}
+              </button>
+              <div style={{ display: "flex", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  className="plain"
+                  style={{ width: "auto", fontSize: 12.5, padding: "4px 10px" }}
+                  disabled={sendingEmail || unlocking || emailCooldown > 0}
+                  onClick={() => void handleSendEmailCode()}
+                >
+                  {emailCooldown > 0 ? `Reenviar código (${emailCooldown} s)` : "Enviar otro código"}
+                </button>
+              </div>
+            </form>
+          )
         ) : (
           <form className="form" onSubmit={(e) => void handleMasterUnlock(e)}>
             <p style={{ margin: 0, fontSize: 13, color: "var(--soft)", lineHeight: 1.45 }}>

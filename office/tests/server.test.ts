@@ -1636,4 +1636,20 @@ test("budget limits editor, YouTube 2-day maturity metrics formatter, and zero-k
   );
   const qrDecrypted = await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv: qrIv }, webQrAes, qrCt);
   assert.deepEqual(JSON.parse(new TextDecoder().decode(qrDecrypted)), bundle);
+
+  // 5. Gmail App Password normalizer + AES-256-GCM server-sealed Email OTP recovery round-trip
+  const { normalizeGmailAppPassword } = await import("../../src/smtp.ts");
+  assert.equal(normalizeGmailAppPassword("abcd efgh ijkl mnop"), "abcdefghijklmnop");
+  assert.throws(() => normalizeGmailAppPassword("corta"), /16 letras/i);
+
+  const { sealEmailRecoveryBundle, unsealEmailRecoveryBundle, OWNER_RECOVERY_EMAIL } = await import("../server/remoteAuth.ts");
+  const sealKeyB64 = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+  const emailPayload = {
+    ownerEmail: OWNER_RECOVERY_EMAIL,
+    gmailAppPassword: "abcdefghijklmnop",
+    bundle,
+  };
+  const sealed = await sealEmailRecoveryBundle(emailPayload, sealKeyB64);
+  assert.equal(sealed.v, 1);
+  assert.deepEqual(await unsealEmailRecoveryBundle(sealed, sealKeyB64), emailPayload);
 });

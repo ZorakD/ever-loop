@@ -71,7 +71,7 @@ async function answer(request: Request): Promise<Response> {
   });
 }
 
-const CLOUD_API = /^\/api\/(google-oauth|qr-relay)(?:\/|$)/;
+const CLOUD_API = /^\/api\/(google-oauth|qr-relay|email-auth)(?:\/|$)/;
 
 me.addEventListener("fetch", (event) => {
   const e = event as FetchEvent;

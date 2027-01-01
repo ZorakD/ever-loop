@@ -1,7 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { parseEnv } from "node:util";
 import type { Paths } from "../../src/paths.ts";
+import { normalizeGmailAppPassword, verifyGmailAppPassword } from "../../src/smtp.ts";
+import { SITE } from "../ui/site.ts";
 import { readVaultRepo } from "./vault.ts";
 import type { MasterVaultEnvelope, RemoteAuthStatus } from "./types.ts";
 
@@ -16,6 +18,8 @@ import type { MasterVaultEnvelope, RemoteAuthStatus } from "./types.ts";
  */
 
 export const MASTER_VAULT_REPO_PATH = "mobile/master-vault.enc.json";
+export const EMAIL_RECOVERY_REPO_PATH = "mobile/email-recovery.enc.json";
+export const OWNER_RECOVERY_EMAIL = "pjddll@gmail.com";
 export const PBKDF2_ITERATIONS = 600_000;
 
 export interface UnlockedKeyBundle {
@@ -179,6 +183,195 @@ export async function saveMasterPasswordToVault(
   return { updatedAt: envelope.updatedAt };
 }
 
+export interface SealedEmailRecoveryEnvelope {
+  v: 1;
+  iv: string;
+  ct: string;
+  updatedAt: string;
+}
+
+export interface EmailRecoveryPayload {
+  ownerEmail: string;
+  gmailAppPassword: string;
+  bundle: UnlockedKeyBundle;
+}
+
+export async function sealEmailRecoveryBundle(
+  payload: EmailRecoveryPayload,
+  sealKeyB64Url: string,
+): Promise<SealedEmailRecoveryEnvelope> {
+  const keyBytes = fromBase64Url(sealKeyB64Url.trim());
+  if (keyBytes.length !== 32) {
+    throw new Error("La llave de sellado del servidor debe tener 32 bytes (256 bits).");
+  }
+  const ivBuf = new ArrayBuffer(12);
+  const iv = globalThis.crypto.getRandomValues(new Uint8Array(ivBuf));
+  const aesKey = await globalThis.crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt"],
+  );
+  const ctBuf = await globalThis.crypto.subtle.encrypt(
+    { name: "AES-GCM", iv },
+    aesKey,
+    new TextEncoder().encode(JSON.stringify(payload)),
+  );
+  return {
+    v: 1,
+    iv: toBase64Url(iv),
+    ct: toBase64Url(new Uint8Array(ctBuf)),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export async function unsealEmailRecoveryBundle(
+  env: SealedEmailRecoveryEnvelope,
+  sealKeyB64Url: string,
+): Promise<EmailRecoveryPayload> {
+  const keyBytes = fromBase64Url(sealKeyB64Url.trim());
+  const iv = fromBase64Url(env.iv);
+  const ct = fromBase64Url(env.ct);
+  const aesKey = await globalThis.crypto.subtle.importKey(
+    "raw",
+    keyBytes,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const plainBuf = await globalThis.crypto.subtle.decrypt({ name: "AES-GCM", iv }, aesKey, ct);
+  return JSON.parse(new TextDecoder().decode(plainBuf)) as EmailRecoveryPayload;
+}
+
+async function ensureLocalServerSealKey(paths: Paths, fetcher: typeof fetch = fetch): Promise<string> {
+  const sealFile = join(paths.state, "email-seal.json");
+  if (existsSync(sealFile)) {
+    try {
+      const parsed = JSON.parse(readFileSync(sealFile, "utf8")) as { sealKey?: string };
+      if (parsed.sealKey && fromBase64Url(parsed.sealKey).length === 32) {
+        return parsed.sealKey;
+      }
+    } catch {
+      // Fall through to create & sync.
+    }
+  }
+  const envSeal = process.env.EVERLOOP_SERVER_SEAL_KEY?.trim();
+  const sealKey =
+    envSeal && fromBase64Url(envSeal).length === 32
+      ? envSeal
+      : toBase64Url(globalThis.crypto.getRandomValues(new Uint8Array(new ArrayBuffer(32))));
+
+  mkdirSync(dirname(sealFile), { recursive: true });
+  writeFileSync(sealFile, JSON.stringify({ sealKey, ownerEmail: OWNER_RECOVERY_EMAIL }, null, 2) + "\n", { mode: 0o600 });
+
+  // If local Vercel project link & token exist, push the seal key to Vercel automatically
+  const vercelFile = join(paths.root, ".vercel", "project.json");
+  const envFile = join(paths.root, ".env");
+  const parsedEnv = existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")) : {};
+  const vToken = process.env.EVERLOOP_VERCEL_TOKEN?.trim() || parsedEnv.EVERLOOP_VERCEL_TOKEN?.trim() || "";
+  if (existsSync(vercelFile) && vToken) {
+    try {
+      const proj = JSON.parse(readFileSync(vercelFile, "utf8")) as { orgId?: string; projectId?: string };
+      if (proj.projectId && proj.orgId) {
+        await fetcher(
+          `https://api.vercel.com/v10/projects/${encodeURIComponent(proj.projectId)}/env?upsert=true&teamId=${encodeURIComponent(proj.orgId)}`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${vToken}`,
+              "content-type": "application/json",
+            },
+            body: JSON.stringify({
+              key: "EVERLOOP_SERVER_SEAL_KEY",
+              value: sealKey,
+              type: "sensitive",
+              target: ["production", "preview"],
+            }),
+            signal: AbortSignal.timeout(12_000),
+          },
+        );
+      }
+    } catch {
+      // Non-fatal if already synced during deployment.
+    }
+  }
+  return sealKey;
+}
+
+export async function saveEmailRecoveryToVault(
+  paths: Paths,
+  rawAppPassword: string,
+  fetcher: typeof fetch = fetch,
+): Promise<{ updatedAt: string }> {
+  const cleanAppPass = normalizeGmailAppPassword(rawAppPassword);
+  const bundle = readLocalActiveKeys(paths.root);
+
+  // In browser / Vercel mode (`SITE === true`), delegate SMTP verification & server sealing to `/api/email-auth`
+  if (SITE) {
+    const res = await fetcher("/api/email-auth", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ step: "setup", appPassword: cleanAppPass, bundle }),
+    });
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; updatedAt?: string; error?: string };
+    if (!res.ok || !data.ok) {
+      throw new Error(data.error || `Error ${res.status} al configurar el rescate por correo.`);
+    }
+    return { updatedAt: data.updatedAt ?? new Date().toISOString() };
+  }
+
+  // On local Windows PC (`SITE === false`), verify Gmail App Password directly via TLS SMTP and upload sealed vault
+  const repo = readVaultRepo(paths);
+  if (!repo) throw new Error("No hay repositorio privado configurado en lab.yaml.");
+
+  await verifyGmailAppPassword(OWNER_RECOVERY_EMAIL, cleanAppPass);
+  const sealKey = await ensureLocalServerSealKey(paths, fetcher);
+  const envelope = await sealEmailRecoveryBundle(
+    {
+      ownerEmail: OWNER_RECOVERY_EMAIL,
+      gmailAppPassword: cleanAppPass,
+      bundle,
+    },
+    sealKey,
+  );
+
+  const apiUrl = `https://api.github.com/repos/${repo.slug}/contents/${EMAIL_RECOVERY_REPO_PATH}`;
+  const headers = {
+    authorization: `Bearer ${bundle.githubToken}`,
+    accept: "application/vnd.github+json",
+    "user-agent": "everloop-private-vault",
+  };
+
+  let existingSha: string | undefined;
+  const getRes = await fetcher(`${apiUrl}?ref=${encodeURIComponent(repo.branch)}`, {
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (getRes.ok) {
+    const existing = (await getRes.json()) as { sha?: string };
+    existingSha = existing.sha;
+  } else if (getRes.status !== 404) {
+    throw new Error(`GitHub respondió ${getRes.status} al verificar el respaldo de correo.`);
+  }
+
+  const putRes = await fetcher(apiUrl, {
+    method: "PUT",
+    headers: { ...headers, "content-type": "application/json" },
+    body: JSON.stringify({
+      message: "Update AES-256-GCM sealed email OTP recovery vault",
+      branch: repo.branch,
+      ...(existingSha ? { sha: existingSha } : {}),
+      content: Buffer.from(JSON.stringify(envelope, null, 2) + "\n", "utf8").toString("base64"),
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!putRes.ok) {
+    throw new Error(`GitHub respondió ${putRes.status} al guardar el respaldo de correo.`);
+  }
+  return { updatedAt: envelope.updatedAt };
+}
+
 export async function readRemoteAuthStatus(
   paths: Paths,
   fetcher: typeof fetch = fetch,
@@ -186,29 +379,53 @@ export async function readRemoteAuthStatus(
   const repo = readVaultRepo(paths);
   const token = repo ? process.env[repo.tokenEnv]?.trim() : "";
   if (!repo || !token) {
-    return { hasMasterVault: false, updatedAt: null, repoSlug: repo?.slug ?? null };
-  }
-  try {
-    const apiUrl = `https://api.github.com/repos/${repo.slug}/contents/${MASTER_VAULT_REPO_PATH}?ref=${encodeURIComponent(repo.branch)}`;
-    const res = await fetcher(apiUrl, {
-      headers: {
-        authorization: `Bearer ${token}`,
-        accept: "application/vnd.github+json",
-        "user-agent": "everloop-private-vault",
-      },
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (!res.ok) return { hasMasterVault: false, updatedAt: null, repoSlug: repo.slug };
-    const data = (await res.json()) as { content?: string };
-    const parsed = JSON.parse(Buffer.from((data.content ?? "").replace(/\n/g, ""), "base64").toString("utf8")) as Partial<MasterVaultEnvelope>;
     return {
-      hasMasterVault: parsed.v === 1 && Boolean(parsed.ct),
-      updatedAt: parsed.updatedAt ?? null,
-      repoSlug: repo.slug,
+      hasMasterVault: false,
+      updatedAt: null,
+      hasEmailRecovery: false,
+      emailUpdatedAt: null,
+      ownerEmail: OWNER_RECOVERY_EMAIL,
+      repoSlug: repo?.slug ?? null,
     };
-  } catch {
-    return { hasMasterVault: false, updatedAt: null, repoSlug: repo.slug };
   }
+  const headers = {
+    authorization: `Bearer ${token}`,
+    accept: "application/vnd.github+json",
+    "user-agent": "everloop-private-vault",
+  };
+  const readEnvelopeMeta = async (repoPath: string): Promise<{ ok: boolean; updatedAt: string | null }> => {
+    try {
+      const apiUrl = `https://api.github.com/repos/${repo.slug}/contents/${repoPath}?ref=${encodeURIComponent(repo.branch)}`;
+      const res = await fetcher(apiUrl, { headers, signal: AbortSignal.timeout(10_000) });
+      if (!res.ok) return { ok: false, updatedAt: null };
+      const data = (await res.json()) as { content?: string };
+      const parsed = JSON.parse(Buffer.from((data.content ?? "").replace(/\n/g, ""), "base64").toString("utf8")) as {
+        v?: number;
+        ct?: string;
+        updatedAt?: string;
+      };
+      return {
+        ok: parsed.v === 1 && Boolean(parsed.ct),
+        updatedAt: parsed.updatedAt ?? null,
+      };
+    } catch {
+      return { ok: false, updatedAt: null };
+    }
+  };
+
+  const [masterMeta, emailMeta] = await Promise.all([
+    readEnvelopeMeta(MASTER_VAULT_REPO_PATH),
+    readEnvelopeMeta(EMAIL_RECOVERY_REPO_PATH),
+  ]);
+
+  return {
+    hasMasterVault: masterMeta.ok,
+    updatedAt: masterMeta.updatedAt,
+    hasEmailRecovery: emailMeta.ok,
+    emailUpdatedAt: emailMeta.updatedAt,
+    ownerEmail: OWNER_RECOVERY_EMAIL,
+    repoSlug: repo.slug,
+  };
 }
 
 /** Builds the mobile pairing payload (token + encrypted/encoded local studio keys) for local QR pairing. */

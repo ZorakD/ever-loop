@@ -110,7 +110,7 @@ const ready = (async () => {
 })();
 ready.catch(() => {});
 
-const CLOUD_API = /^\/api\/(google-oauth|qr-relay)(?:\/|$)/;
+const CLOUD_API = /^\/api\/(google-oauth|qr-relay|email-auth)(?:\/|$)/;
 const plain = window.fetch.bind(window);
 window.fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
